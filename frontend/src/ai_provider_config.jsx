@@ -123,10 +123,15 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
       }
     }
     
-    // If provider changed, reset model
+    // If provider changed, reset model to first available
     if (field === 'provider' && value !== updated.stage_providers[stage].provider) {
       const models = providerModels[value] || [];
       updated.stage_providers[stage].model = models.length > 0 ? models[0].name : '';
+    }
+    
+    // If inherit_from_project is false and provider is set, set provider_override
+    if (field === 'inherit_from_project' && value === false) {
+      updated.stage_providers[stage].provider_override = updated.stage_providers[stage].provider;
     }
     
     onSettingsChange(updated);
