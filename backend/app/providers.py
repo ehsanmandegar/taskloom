@@ -99,26 +99,74 @@ class ProviderInterface(ABC):
 
 
 class OllamaProvider(ProviderInterface):
-    """Ollama provider implementation"""
+    """Ollama provider implementation - using existing OllamaAgentRunner from services.py"""
     
     def __init__(self, base_url: str = OLLAMA_BASE_URL):
         self.base_url = base_url.rstrip("/")
-        self.discovery_service = None
-        # Lazy import to avoid circular dependencies
-        from .services import OllamaDiscoveryService
-        self.discovery_service = OllamaDiscoveryService(base_url)
+        self.runner = None
+        # Lazy import
+        self._services_module = None
+    
+    @property
+    def services(self):
+        if self._services_module is None:
+            from . import services as svc
+            self._services_module = svc
+        return self._services_module
+    
+    def get_runner(self, model_name: str):
+        """Get or create an OllamaAgentRunner instance"""
+        if self.runner is None or self.runner.model != model_name or self.runner.base_url != self.base_url:
+            self.runner = self.services.OllamaAgentRunner(base_url=self.base_url, model=model_name)
+        return self.runner
     
     async def check_availability(self) -> bool:
-        """Check if Ollama is reachable"""
+        """Check if Ollama is reachable by trying a simple call"""
         try:
-            return await self.discovery_service.check_connection()
+            # Try a minimal call to verify connection
+            runner = self.get_runner(OLLAMA_MODEL)
+            # We can't do a truly minimal call without context, so just verify base_url is reachable
+            import urllib.request
+            import json
+            req = urllib.request.Request(
+                f"{self.base_url}/api/tags",
+                method="GET",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data = json.loads(resp.read())
+                    # Ollama returns {"models": [...]} if successful
+                    return "models" in data
+            except Exception:
+                return False
         except Exception:
             return False
     
     async def get_available_models(self) -> List[ModelInfo]:
-        """Get list of available Ollama models"""
+        """Get list of available Ollama models using /api/tags endpoint"""
         try:
-            return await self.discovery_service.list_models()
+            import urllib.request
+            import json
+            req = urllib.request.Request(
+                f"{self.base_url}/api/tags",
+                method="GET",
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read())
+                
+            models = []
+            for m in data.get("models", []):
+                # Ollama /api/tags returns list of model info
+                model_info = ModelInfo(
+                    name=m.get("name", ""),
+                    family=m.get("details", {}).get("family", ""),
+                    parameters=m.get("details", {}).get("parameter_size", ""),
+                    quantization=m.get("details", {}).get("quantization_level", ""),
+                    description=m.get("details", {}).get("format", ""),
+                )
+                models.append(model_info)
+            
+            return models
         except Exception as exc:
             raise ProviderError(f"Failed to fetch Ollama models: {exc}")
     
@@ -139,15 +187,55 @@ class OllamaProvider(ProviderInterface):
         timeout_seconds: int = 300,
         **kwargs
     ) -> AgentResult:
-        """Execute an agent request with Ollama"""
+        """Execute an agent request with Ollama using the existing runner"""
         try:
-            # Import here to avoid circular dependencies
-            from .services import OllamaAgentRunner
-            runner = OllamaAgentRunner(base_url=self.base_url, model=model_name)
+            runner = self.get_runner(model_name)
             
-            # For now, we need the full context - this will be integrated with SDLC execution
-            # We'll need to adapt this to work with existing OllamaAgentRunner
-            raise NotImplementedError("Ollama agent execution needs integration with existing SDLC runner")
+            # Map stage to agent key
+            agent_map = {
+                "analysis": "analysis",
+                "backend": "backend",
+                "n8n": "n8n",
+                "frontend": "frontend",
+                "qa": "qa",
+            }
+            agent_key = agent_map.get(stage, "backend")
+            
+            # We need a minimal task and project for the runner
+            # Create minimal objects
+            from .models import SDLCTask, SDLCProjectConfig, AgentConfig, TaskState, RunStatus
+            
+            task = SDLCTask(
+                base_task=TaskState(
+                    id="temp",
+                    task_id="temp",
+                    project_path="",
+                    branch="",
+                    status=RunStatus.queued,
+                    step=stage,
+                ),
+                title="Temp task",
+                description=prompt,
+            )
+            
+            project = SDLCProjectConfig(
+                id="temp",
+                name="Temp Project",
+                agents={
+                    agent_key: AgentConfig(
+                        system_prompt=system_prompt,
+                        timeout_seconds=timeout_seconds,
+                    )
+                },
+            )
+            
+            # Run the agent
+            if agent_key == "analysis":
+                result = runner.run_analysis(task, project)
+            else:
+                result = runner.run_agent(agent_key, task, project, previous_results={})
+            
+            return result
             
         except Exception as exc:
             raise ProviderError(f"Ollama execution failed: {exc}")
