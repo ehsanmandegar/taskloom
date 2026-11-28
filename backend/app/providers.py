@@ -18,9 +18,17 @@ from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any
 import asyncio
 from datetime import datetime
+from enum import Enum
 
 from .models import ModelInfo, AgentResult, StageRunner, AgentType
 from .config import OLLAMA_BASE_URL, OLLAMA_MODEL
+
+
+class AgentType(str, Enum):
+    """Agent implementation type"""
+    codex = "codex"
+    claude = "claude"
+    ollama = "ollama"
 
 
 class ProviderError(Exception):
