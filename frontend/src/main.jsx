@@ -51,9 +51,10 @@ const apiError=(detail,fallback)=>{
 };
 
 function Clock(){
+  const { t } = useTranslation();
   const [now,setNow]=useState(()=>new Date());
   useEffect(()=>{const timer=setInterval(()=>setNow(new Date()),10);return()=>clearInterval(timer)},[]);
-  return <time className="clock" dateTime={now.toISOString()} aria-label="زمان فعلی"><small>زمان فعلی</small><b dir="ltr">{formatTime(now)}</b></time>;
+  return <time className="clock" dateTime={now.toISOString()} aria-label={t('current_time')}><small>{t('current_time')}</small><b dir="ltr">{formatTime(now)}</b></time>;
 }
 
 function DirectionalOutput({text}){
