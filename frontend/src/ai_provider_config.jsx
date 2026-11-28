@@ -15,6 +15,9 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
   const [loading, setLoading] = useState(false);
   const [activeProviderTab, setActiveProviderTab] = useState('project');
   const [expandedStages, setExpandedStages] = useState({});
+  
+  // Agent-level overrides
+  const [agentOverrides, setAgentOverrides] = useState({});
 
   // Load available providers
   useEffect(() => {
@@ -366,6 +369,32 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                               >
                                 <RefreshCw size={14} />
                               </button>
+                            </div>
+                          </div>
+                          
+                          {/* Advanced: Agent override */}
+                          <div className="ai-form-group">
+                            <label style={{fontSize: '0.8rem', color: 'var(--gray-11)'}}>
+                              تنظیمات پیشرفته (override)
+                            </label>
+                            <small style={{display: 'block', margin: '0.25rem 0 0.5rem', color: 'var(--gray-10)'}}>
+                              اگر می‌خوای از provider/model متفاوت استفاده کنی، اینجا وارد کن:
+                            </small>
+                            <div style={{display: 'flex', gap: '0.5rem'}}>
+                              <input
+                                type="text"
+                                placeholder="Provider (ollama/codex/claude)"
+                                value={stageConfig.provider_override || ''}
+                                onChange={(e) => updateStageProvider(stage, 'provider_override', e.target.value)}
+                                style={{flex: 1}}
+                              />
+                              <input
+                                type="text"
+                                placeholder="Model name"
+                                value={stageConfig.model_override || ''}
+                                onChange={(e) => updateStageProvider(stage, 'model_override', e.target.value)}
+                                style={{flex: 1}}
+                              />
                             </div>
                           </div>
                         </>

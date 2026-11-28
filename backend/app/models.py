@@ -414,6 +414,44 @@ class AgentConfig(BaseModel):
         "auto_push": False,
         "auto_pr": False
     })
+    
+    # Provider/Model override fields (new in multi-provider support)
+    provider_override: str | None = Field(default=None, max_length=50)  # "ollama", "codex", "claude"
+    model_override: str | None = Field(default=None, max_length=200)    # specific model name
+    
+    def get_effective_provider(self, ai_settings: "ProjectAISettings", stage: str) -> tuple[str, str, bool]:
+        """Get the effective provider and model for this agent config
+        
+        Priority:
+        1. agent_config.provider_override + model_override (if set)
+        2. ai_settings.stage_providers[stage] (if overridden)
+        3. ai_settings defaults
+        
+        Returns: (provider_id, model_name, is_overridden)
+        """
+        # 1. Agent-level override (highest priority)
+        if self.provider_override:
+            provider = self.provider_override.strip().lower()
+            model = self.model_override.strip() if self.model_override else ""
+            
+            if not model:
+                # Use project default model for this provider
+                model = ai_settings.default_model if provider == ai_settings.default_provider else ""
+                if not model:
+                    # Fallback to provider-specific default
+                    if provider == "ollama":
+                        model = "qwen3.5:0.8b"
+                    elif provider == "codex":
+                        model = "codex"
+                    elif provider == "claude":
+                        model = "claude"
+            
+            return provider, model, True
+        
+        # 2. No agent override, use project settings
+        provider, model, inherited = ai_settings.get_provider_for_stage(stage)
+        is_overridden = stage in ai_settings.stage_providers and not ai_settings.stage_providers[stage].inherit_from_project
+        return provider, model, is_overridden
 
 
 class ProjectWorkflowConfig(BaseModel):
