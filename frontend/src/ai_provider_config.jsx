@@ -157,6 +157,11 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
     frontend: 'فرانت‌اند',
     qa: 'تست و کیفیت'
   };
+  
+  // Get all available models (union of all providers)
+  const allAvailableModels = [...new Set(
+    Object.values(providerModels).flat().map(m => m.name)
+  )];
 
   return (
     <div className="ai-provider-config">
@@ -354,7 +359,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                                 onChange={(e) => updateStageProvider(stage, 'model', e.target.value)}
                                 disabled={!providerModels[stageConfig.provider]?.length}
                               >
-                                <option value="">انتخاب مدل</option>
+                                <option value="">انتخاب مدل از {stageConfig.provider}...</option>
                                 {(providerModels[stageConfig.provider] || []).map(model => (
                                   <option key={model.name} value={model.name}>
                                     {model.name} {model.family ? `(${model.family})` : ''}
@@ -369,32 +374,6 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                               >
                                 <RefreshCw size={14} />
                               </button>
-                            </div>
-                          </div>
-                          
-                          {/* Advanced: Agent override */}
-                          <div className="ai-form-group">
-                            <label style={{fontSize: '0.8rem', color: 'var(--gray-11)'}}>
-                              تنظیمات پیشرفته (override)
-                            </label>
-                            <small style={{display: 'block', margin: '0.25rem 0 0.5rem', color: 'var(--gray-10)'}}>
-                              اگر می‌خوای از provider/model متفاوت استفاده کنی، اینجا وارد کن:
-                            </small>
-                            <div style={{display: 'flex', gap: '0.5rem'}}>
-                              <input
-                                type="text"
-                                placeholder="Provider (ollama/codex/claude)"
-                                value={stageConfig.provider_override || ''}
-                                onChange={(e) => updateStageProvider(stage, 'provider_override', e.target.value)}
-                                style={{flex: 1}}
-                              />
-                              <input
-                                type="text"
-                                placeholder="Model name"
-                                value={stageConfig.model_override || ''}
-                                onChange={(e) => updateStageProvider(stage, 'model_override', e.target.value)}
-                                style={{flex: 1}}
-                              />
                             </div>
                           </div>
                         </>
