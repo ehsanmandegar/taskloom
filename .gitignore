@@ -13,3 +13,10 @@ dist/
 *.log
 graphify-out/
 data/
+.kiro/
+.gitconfig-temp
+oc_help.txt
+oc_err.txt
+test-tool.json
+test_agent_loop.py
+test_branch.py
