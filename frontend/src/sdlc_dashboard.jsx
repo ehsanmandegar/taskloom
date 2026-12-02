@@ -416,6 +416,19 @@ export default function SDLCDashboard() {
       setError(err.message);
     }
   };
+
+  const interventionHints = {
+    analysis_approval: 'تأیید کنید تا مرحله توسعه شروع شود، یا بازخورد بنویسید تا آنالیز دوباره اجرا شود.',
+    agent_question: 'عامل برای ادامه کار به پاسخ شما نیاز دارد.',
+    revision_limit: 'حداکثر تعداد بازبینی رسیده. راهنمایی کنید یا تسک را متوقف کنید.',
+    interrupted: 'سرور حین اجرا ری‌استارت شد. Resume برای ادامه، Stop برای توقف.',
+  };
+
+  const responseOptionLabels = {
+    approve: '✓ تأیید',
+    stop: '✗ توقف',
+    resume: '↺ ادامه',
+  };
   
   // Create new SDLC task
   const handleCreateTask = async () => {

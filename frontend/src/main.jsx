@@ -250,7 +250,7 @@ function TaskWorkspace({workspaceId,onIdentityChange}){
 function App(){
   const [workspaces,setWorkspaces]=useState(loadWorkspaces);
   const [activeWorkspace,setActiveWorkspace]=useState(()=>localStorage.getItem('taskloom-active-workspace')||loadWorkspaces()[0].id);
-  const [view,setView]=useState('overview');
+  const [view,setView]=useState('sdlc');
   const [newTask,setNewTask]=useState({title:'',description:'',project:''});
   const [dashboardTasks,setDashboardTasks]=useState([]);
   const [dashboardLoading,setDashboardLoading]=useState(false);

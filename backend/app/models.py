@@ -589,7 +589,7 @@ class StageProviderConfig(BaseModel):
 class ProjectAISettings(BaseModel):
     """AI provider and model configuration for a project"""
     default_provider: str = "ollama"
-    default_model: str = "qwen3.5:0.8b"
+    default_model: str = "qwen3:4b"
     stage_providers: dict[str, StageProviderConfig] = Field(default_factory=dict)
     ollama_endpoint: str = "http://localhost:11434"
     codex_endpoint: str = ""
@@ -632,7 +632,7 @@ class ProjectAISettings(BaseModel):
 
 class ProjectModelSettings(BaseModel):
     """Legacy AI model configuration for a project (backward compatibility)"""
-    default_model: str = "qwen3.5:0.8b"
+    default_model: str = "qwen3:4b"
     stage_assignments: dict[str, str] = Field(default_factory=dict)
     ollama_endpoint: str = "http://localhost:11434"
     
@@ -684,6 +684,10 @@ class SDLCProjectConfig(BaseModel):
     # Legacy project-level repository (one repo for all stages). On load it is moved into the
     # agents that have neither their own folder nor their own repository; kept only for parsing.
     repository: RepositoryConfig = Field(default_factory=RepositoryConfig)
+    # AI provider and model configuration
+    ai_settings: ProjectAISettings = Field(default_factory=ProjectAISettings)
+    # Legacy model settings (backward compatibility)
+    model_settings: ProjectModelSettings = Field(default_factory=ProjectModelSettings)
 
     @model_validator(mode="after")
     def move_project_repository_to_agents(self) -> "SDLCProjectConfig":

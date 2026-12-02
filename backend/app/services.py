@@ -3002,7 +3002,8 @@ class OllamaCodingAgent:
         messages: list[dict],
         tools: list[dict],
         workdir: Path,
-        max_iterations: int = 10
+        max_iterations: int = 10,
+        extra_read_dirs: list[Path] | None = None,
     ) -> tuple[str, list[Change]]:
         """Call Ollama with tool calling support"""
         import urllib.request
@@ -3043,7 +3044,7 @@ class OllamaCodingAgent:
                             tool_args = json.loads(tool_call.get("function", {}).get("arguments", "{}"))
                             
                             # Execute tool
-                            result = await self._execute_tool(tool_name, tool_args, workdir)
+                            result = await self._execute_tool(tool_name, tool_args, workdir, extra_read_dirs)
                             
                             # Record file changes
                             if tool_name == "write_file":
@@ -3081,40 +3082,70 @@ class OllamaCodingAgent:
         
         raise RuntimeError(f"Maximum iterations ({max_iterations}) reached")
     
-    async def _execute_tool(self, tool_name: str, args: dict, workdir: Path) -> dict:
-        """Execute a tool call"""
+    async def _execute_tool(self, tool_name: str, args: dict, workdir: Path, extra_read_dirs: list[Path] | None = None) -> dict:
+        """Execute a tool call.
+
+        Write operations (write_file, delete_file) are restricted to workdir.
+        Read operations (read_file, list_files, search_files) also allow extra_read_dirs.
+        """
+        def _resolve_read_path(raw: str) -> Path | None:
+            """Resolve a path for reading: try workdir first, then each extra_read_dir."""
+            candidate = (workdir / raw).resolve()
+            if candidate.is_relative_to(workdir):
+                return candidate
+            for extra in (extra_read_dirs or []):
+                candidate = (extra / raw).resolve()
+                if candidate.is_relative_to(extra):
+                    return candidate
+            # Absolute path allowed for reading if it falls under any allowed root
+            abs_candidate = Path(raw).resolve()
+            if abs_candidate.is_relative_to(workdir):
+                return abs_candidate
+            for extra in (extra_read_dirs or []):
+                if abs_candidate.is_relative_to(extra):
+                    return abs_candidate
+            return None
+
         try:
             if tool_name == "read_file":
-                file_path = workdir / args["path"]
+                file_path = _resolve_read_path(args["path"])
+                if file_path is None:
+                    return {"error": f"Path not accessible for reading: {args['path']}"}
                 if not file_path.exists():
                     return {"error": f"File not found: {args['path']}"}
-                if not file_path.is_relative_to(workdir):
-                    return {"error": "Path traversal attempt blocked"}
                 content = file_path.read_text(encoding="utf-8", errors="ignore")
                 return {"content": content}
             
             elif tool_name == "list_files":
-                dir_path = workdir / args.get("path", ".")
+                raw = args.get("path", ".")
+                dir_path = _resolve_read_path(raw)
+                if dir_path is None:
+                    dir_path = workdir / raw
                 if not dir_path.exists():
-                    return {"error": f"Directory not found: {args.get('path', '.')}"}
-                if not dir_path.is_relative_to(workdir):
-                    return {"error": "Path traversal attempt blocked"}
+                    return {"error": f"Directory not found: {raw}"}
+                if not dir_path.is_dir():
+                    return {"error": f"Not a directory: {raw}"}
                 
                 files = []
                 recursive = args.get("recursive", False)
                 
                 if recursive:
                     for root, dirs, filenames in os.walk(dir_path):
-                        # Skip hidden directories
                         dirs[:] = [d for d in dirs if not d.startswith(".")]
                         for filename in filenames:
                             if not filename.startswith("."):
-                                rel_path = (Path(root) / filename).relative_to(workdir)
+                                try:
+                                    rel_path = (Path(root) / filename).relative_to(workdir)
+                                except ValueError:
+                                    rel_path = Path(root) / filename
                                 files.append(str(rel_path))
                 else:
                     for item in dir_path.iterdir():
                         if not item.name.startswith("."):
-                            rel_path = item.relative_to(workdir)
+                            try:
+                                rel_path = item.relative_to(workdir)
+                            except ValueError:
+                                rel_path = item
                             files.append(str(rel_path))
                 
                 return {"files": files}
@@ -3147,17 +3178,17 @@ class OllamaCodingAgent:
                 return {"success": True, "path": str(file_path.relative_to(workdir))}
             
             elif tool_name == "search_files":
-                search_path = workdir / args.get("path", ".")
+                raw_search = args.get("path", ".")
+                search_path = _resolve_read_path(raw_search)
+                if search_path is None:
+                    search_path = workdir / raw_search
                 if not search_path.exists():
-                    return {"error": f"Path not found: {args.get('path', '.')}"}
-                if not search_path.is_relative_to(workdir):
-                    return {"error": "Path traversal attempt blocked"}
+                    return {"error": f"Path not found: {raw_search}"}
                 
                 pattern = args["pattern"]
                 results = []
                 
                 for root, dirs, filenames in os.walk(search_path):
-                    # Skip hidden directories
                     dirs[:] = [d for d in dirs if not d.startswith(".")]
                     for filename in filenames:
                         if filename.startswith("."):
@@ -3166,12 +3197,15 @@ class OllamaCodingAgent:
                         try:
                             content = file_path.read_text(encoding="utf-8", errors="ignore")
                             if pattern in content:
-                                rel_path = file_path.relative_to(workdir)
+                                try:
+                                    rel_path = file_path.relative_to(workdir)
+                                except ValueError:
+                                    rel_path = file_path
                                 results.append({
                                     "file": str(rel_path),
                                     "matches": content.count(pattern)
                                 })
-                        except:
+                        except Exception:
                             continue
                 
                 return {"results": results}
@@ -3236,9 +3270,16 @@ class OllamaCodingAgent:
         ]
         
         try:
+            # Build extra readable directories: knowledge_path + stage doc folder
+            extra_read_dirs: list[Path] = []
+            if config.knowledge_path:
+                kp = Path(config.knowledge_path).expanduser().resolve()
+                if kp.is_dir() and kp != workdir:
+                    extra_read_dirs.append(kp)
+
             # Run Ollama with tool calling
             final_response, changes = await self._call_ollama_with_tools(
-                messages, self.tools, workdir
+                messages, self.tools, workdir, extra_read_dirs=extra_read_dirs
             )
             
             # Parse agent report
