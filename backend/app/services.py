@@ -3002,7 +3002,7 @@ class OllamaCodingAgent:
         messages: list[dict],
         tools: list[dict],
         workdir: Path,
-        max_iterations: int = 10,
+        max_iterations: int = 40,
         extra_read_dirs: list[Path] | None = None,
     ) -> tuple[str, list[Change]]:
         """Call Ollama with tool calling support"""
@@ -3011,6 +3011,7 @@ class OllamaCodingAgent:
         
         changes = []
         iteration = 0
+        nudged = False
         
         while iteration < max_iterations:
             payload = {
@@ -3038,10 +3039,28 @@ class OllamaCodingAgent:
                     tool_calls = message.get("tool_calls", [])
                     
                     if tool_calls:
-                        # Execute tool calls
+                        # Echo the assistant's tool-call message into history (required by the
+                        # chat format), then execute each call and append its result.
+                        messages.append({
+                            "role": "assistant",
+                            "content": message.get("content") or "",
+                            "tool_calls": tool_calls,
+                        })
                         for tool_call in tool_calls:
                             tool_name = tool_call.get("function", {}).get("name")
-                            tool_args = json.loads(tool_call.get("function", {}).get("arguments", "{}"))
+                            # Ollama sends arguments as a JSON object; some versions send a string.
+                            raw_args = tool_call.get("function", {}).get("arguments", {})
+                            if isinstance(raw_args, str):
+                                try:
+                                    tool_args = json.loads(raw_args) if raw_args.strip() else {}
+                                except json.JSONDecodeError:
+                                    tool_args = {}
+                            elif isinstance(raw_args, dict):
+                                tool_args = raw_args
+                            else:
+                                tool_args = {}
+                            if not isinstance(tool_args, dict):
+                                tool_args = {}
                             
                             # Execute tool
                             result = await self._execute_tool(tool_name, tool_args, workdir, extra_read_dirs)
@@ -3064,15 +3083,29 @@ class OllamaCodingAgent:
                                         kind="deleted"
                                     ))
                             
-                            # Add tool result to messages
-                            messages.append({
+                            # Add tool result to messages (Ollama matches by tool_name when id is absent)
+                            tool_msg = {
                                 "role": "tool",
                                 "content": json.dumps(result),
-                                "tool_call_id": tool_call.get("id")
-                            })
+                                "tool_name": tool_name,
+                            }
+                            if tool_call.get("id"):
+                                tool_msg["tool_call_id"] = tool_call["id"]
+                            messages.append(tool_msg)
                     else:
                         # No more tool calls, return final response
-                        final_response = message.get("content", "")
+                        final_response = message.get("content", "") or ""
+                        if final_response.strip():
+                            return final_response, changes
+                        # Empty content after tool use: nudge once for the final report
+                        if not nudged:
+                            nudged = True
+                            messages.append({
+                                "role": "user",
+                                "content": "Output your final answer now as exactly one ```json block. Do not call any more tools.",
+                            })
+                            iteration += 1
+                            continue
                         return final_response, changes
                     
             except Exception as exc:
@@ -3259,6 +3292,20 @@ class OllamaCodingAgent:
         
         # Get system prompt for this stage
         system_prompt = config.system_prompt or self._get_default_system_prompt(stage)
+        
+        # Hard rule: the model must use the tools instead of narrating what it "would" do.
+        # Small local models tend to write plans as text; this makes tool use mandatory.
+        tool_directive = (
+            "## HOW TO WORK — MANDATORY\n"
+            "You have real tools available in this conversation: read_file, list_files, "
+            "write_file, delete_file, search_files, run_command.\n"
+            "You MUST actually CALL these tools to inspect and modify files. Never write "
+            "narrations like \"I need to check...\" or \"we should look at...\" — instead, "
+            "call the tool immediately. Do not produce a plan as your answer; execute it.\n"
+            "Your working directory is the project root. Paths given to tools are relative to it.\n"
+            "Only after the required file changes exist on disk may you write your final report.\n"
+        )
+        system_prompt = system_prompt + "\n\n" + tool_directive
         
         # Build initial messages
         from .sdlc_runner import build_stage_prompt
