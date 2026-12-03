@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle, XCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
+import { t } from './i18n';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -34,7 +35,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
   async function loadProviders() {
     try {
       const response = await fetch(`${API}/api/ai/providers`);
-      if (!response.ok) throw new Error('خطا در بارگذاری ارائه‌دهندگان');
+      if (!response.ok) throw new Error(t('ai_config_error_loading'));
       const data = await response.json();
       setProviders(data);
     } catch (err) {
@@ -63,7 +64,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
       const response = await fetch(`${API}/api/ai/providers/${providerId}/refresh`, {
         method: 'POST'
       });
-      if (!response.ok) throw new Error('خطا در بروزرسانی مدل‌ها');
+      if (!response.ok) throw new Error(t('ai_config_error_refresh'));
       
       // Reload models
       await loadProviderModels(providerId);
@@ -149,18 +150,18 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
 
   // Provider display names
   const providerDisplayNames = {
-    ollama: 'Ollama (محلی)',
-    codex: 'Codex CLI',
-    claude: 'Claude CLI'
+    ollama: t('ai_provider_ollama_local'),
+    codex: t('ai_provider_codex'),
+    claude: t('ai_provider_claude')
   };
 
   // Stage display names
   const stageDisplayNames = {
-    analysis: 'تحلیل',
-    backend: 'بک‌اند',
-    n8n: 'n8n',
-    frontend: 'فرانت‌اند',
-    qa: 'تست و کیفیت'
+    analysis: t('ai_stage_analysis'),
+    backend: t('ai_stage_backend'),
+    n8n: t('ai_stage_n8n'),
+    frontend: t('ai_stage_frontend'),
+    qa: t('ai_stage_qa')
   };
   
   // Get all available models (union of all providers)
@@ -176,21 +177,21 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
           className={`ai-provider-tab ${activeProviderTab === 'project' ? 'active' : ''}`}
           onClick={() => setActiveProviderTab('project')}
         >
-          تنظیمات کلی پروژه
+          {t('ai_config_project_tab')}
         </button>
         <button
           type="button"
           className={`ai-provider-tab ${activeProviderTab === 'stages' ? 'active' : ''}`}
           onClick={() => setActiveProviderTab('stages')}
         >
-          تنظیمات مراحل
+          {t('ai_config_stages_tab')}
         </button>
       </div>
 
       {activeProviderTab === 'project' && (
         <div className="ai-project-config">
           <div className="ai-form-group">
-            <label htmlFor="default-provider">ارائه‌دهنده پیش‌فرض</label>
+            <label htmlFor="default-provider">{t('ai_config_default_provider')}</label>
             <select
               id="default-provider"
               value={aiSettings.default_provider || 'ollama'}
@@ -205,18 +206,18 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
             <div className="ai-provider-status">
               {providers.find(p => p.id === aiSettings.default_provider)?.available ? (
                 <span className="ai-status-success">
-                  <CheckCircle size={14} /> ارائه‌دهنده در دسترس است
+                  <CheckCircle size={14} /> {t('ai_config_provider_available')}
                 </span>
               ) : (
                 <span className="ai-status-error">
-                  <XCircle size={14} /> ارائه‌دهنده در دسترس نیست
+                  <XCircle size={14} /> {t('ai_config_provider_unavailable')}
                 </span>
               )}
             </div>
           </div>
 
           <div className="ai-form-group">
-            <label htmlFor="default-model">مدل پیش‌فرض</label>
+            <label htmlFor="default-model">{t('ai_config_default_model')}</label>
             <div className="ai-model-selector">
               <select
                 id="default-model"
@@ -224,7 +225,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                 onChange={(e) => updateProjectDefaults('default_model', e.target.value)}
                 disabled={!providerModels[aiSettings.default_provider]?.length}
               >
-                <option value="">انتخاب مدل</option>
+                <option value="">{t('ai_config_select_model')}</option>
                 {(providerModels[aiSettings.default_provider] || []).map(model => (
                   <option key={model.name} value={model.name}>
                     {model.name} {model.family ? `(${model.family})` : ''}
@@ -235,7 +236,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                 type="button"
                 className="ai-refresh-btn"
                 onClick={() => refreshProviderModels(aiSettings.default_provider)}
-                title="بروزرسانی لیست مدل‌ها"
+                title={t('ai_config_refresh_models')}
               >
                 <RefreshCw size={14} />
               </button>
@@ -243,7 +244,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
             <div className="ai-model-hint">
               {providerModels[aiSettings.default_provider]?.length === 0 && (
                 <span className="ai-status-warning">
-                  <AlertCircle size={14} /> مدلی یافت نشد
+                  <AlertCircle size={14} /> {t('ai_config_no_models')}
                 </span>
               )}
             </div>
@@ -252,7 +253,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
           {/* Provider-specific settings */}
           {aiSettings.default_provider === 'ollama' && (
             <div className="ai-form-group">
-              <label htmlFor="ollama-endpoint">آدرس Ollama</label>
+              <label htmlFor="ollama-endpoint">{t('ai_config_ollama_endpoint')}</label>
               <input
                 id="ollama-endpoint"
                 type="text"
@@ -265,26 +266,26 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
 
           {aiSettings.default_provider === 'codex' && aiSettings.codex_endpoint && (
             <div className="ai-form-group">
-              <label htmlFor="codex-endpoint">آدرس Codex App Server</label>
+              <label htmlFor="codex-endpoint">{t('ai_config_codex_endpoint')}</label>
               <input
                 id="codex-endpoint"
                 type="text"
                 value={aiSettings.codex_endpoint || ''}
                 onChange={(e) => updateProjectDefaults('codex_endpoint', e.target.value)}
-                placeholder="آدرس سرور Codex"
+                placeholder={t('ai_config_codex_endpoint')}
               />
             </div>
           )}
 
           {aiSettings.default_provider === 'claude' && aiSettings.claude_endpoint && (
             <div className="ai-form-group">
-              <label htmlFor="claude-endpoint">آدرس Claude CLI</label>
+              <label htmlFor="claude-endpoint">{t('ai_config_claude_endpoint')}</label>
               <input
                 id="claude-endpoint"
                 type="text"
                 value={aiSettings.claude_endpoint || ''}
                 onChange={(e) => updateProjectDefaults('claude_endpoint', e.target.value)}
-                placeholder="آدرس Claude CLI"
+                placeholder={t('ai_config_claude_endpoint')}
               />
             </div>
           )}
@@ -316,11 +317,11 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                       <span className="ai-stage-summary">
                         {stageConfig.inherit_from_project ? (
                           <>
-                            از تنظیمات پروژه استفاده می‌کند: {providerDisplayNames[stageConfig.provider]} - {stageConfig.model}
+                            {t('ai_config_stage_use_project').replace('{provider}', providerDisplayNames[stageConfig.provider]).replace('{model}', stageConfig.model)}
                           </>
                         ) : (
                           <>
-                            {providerDisplayNames[stageConfig.provider]} - {stageConfig.model}
+                            {t('ai_config_stage_custom').replace('{provider}', providerDisplayNames[stageConfig.provider]).replace('{model}', stageConfig.model)}
                           </>
                         )}
                       </span>
@@ -336,14 +337,14 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                             checked={!stageConfig.inherit_from_project}
                             onChange={(e) => updateStageProvider(stage, 'inherit_from_project', !e.target.checked)}
                           />
-                          تنظیمات متفاوت از پروژه
+                          {t('ai_config_stage_different')}
                         </label>
                       </div>
 
                       {!stageConfig.inherit_from_project && (
                         <>
                           <div className="ai-form-group">
-                            <label>ارائه‌دهنده</label>
+                            <label>{t('ai_config_stage_provider')}</label>
                             <select
                               value={stageConfig.provider || aiSettings.default_provider}
                               onChange={(e) => updateStageProvider(stage, 'provider', e.target.value)}
@@ -357,14 +358,14 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                           </div>
 
                           <div className="ai-form-group">
-                            <label>مدل</label>
+                            <label>{t('ai_config_stage_model')}</label>
                             <div className="ai-model-selector">
                               <select
                                 value={stageConfig.model || ''}
                                 onChange={(e) => updateStageProvider(stage, 'model', e.target.value)}
                                 disabled={!providerModels[stageConfig.provider]?.length}
                               >
-                                <option value="">انتخاب مدل از {stageConfig.provider}...</option>
+                                <option value="">{t('ai_config_stage_model_select').replace('{provider}', stageConfig.provider)}</option>
                                 {(providerModels[stageConfig.provider] || []).map(model => (
                                   <option key={model.name} value={model.name}>
                                     {model.name} {model.family ? `(${model.family})` : ''}
@@ -375,7 +376,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                                 type="button"
                                 className="ai-refresh-btn"
                                 onClick={() => refreshProviderModels(stageConfig.provider)}
-                                title="بروزرسانی لیست مدل‌ها"
+                                title={t('ai_config_refresh_models')}
                               >
                                 <RefreshCw size={14} />
                               </button>
