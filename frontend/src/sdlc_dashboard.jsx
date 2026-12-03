@@ -409,7 +409,7 @@ export default function SDLCDashboard() {
         body: JSON.stringify({ intervention_id: interventionId, response })
       });
       
-      if (!res.ok) throw new Error('خطا در ارسال پاسخ');
+      if (!res.ok) throw new Error(t('error_sending_response'));
       
       await loadSDLCData();
     } catch (err) {
@@ -418,16 +418,16 @@ export default function SDLCDashboard() {
   };
 
   const interventionHints = {
-    analysis_approval: 'تأیید کنید تا مرحله توسعه شروع شود، یا بازخورد بنویسید تا آنالیز دوباره اجرا شود.',
-    agent_question: 'عامل برای ادامه کار به پاسخ شما نیاز دارد.',
-    revision_limit: 'حداکثر تعداد بازبینی رسیده. راهنمایی کنید یا تسک را متوقف کنید.',
-    interrupted: 'سرور حین اجرا ری‌استارت شد. Resume برای ادامه، Stop برای توقف.',
+    analysis_approval: t('hint_analysis_approval'),
+    agent_question: t('hint_agent_question'),
+    revision_limit: t('hint_revision_limit'),
+    interrupted: t('hint_interrupted'),
   };
 
   const responseOptionLabels = {
-    approve: '✓ تأیید',
-    stop: '✗ توقف',
-    resume: '↺ ادامه',
+    approve: t('option_approve'),
+    stop: t('option_stop'),
+    resume: t('option_resume'),
   };
   
   // Create new SDLC task
@@ -897,7 +897,7 @@ export default function SDLCDashboard() {
           onClick={() => setActiveTab('pipeline')}
         >
           <BarChart3 size={16} />
-          خط تولید
+          {t('pipeline')}
         </button>
         
         <button 
@@ -905,7 +905,7 @@ export default function SDLCDashboard() {
           onClick={() => setActiveTab('tasks')}
         >
           <ClipboardList size={16} />
-          همه تسک‌ها
+          {t('all_tasks')}
         </button>
         
         <button 
@@ -913,7 +913,7 @@ export default function SDLCDashboard() {
           onClick={() => setActiveTab('interventions')}
         >
           <MessageCircle size={16} />
-          درخواست‌های انسانی
+          {t('human_requests')}
           {pendingInterventions.length > 0 && (
             <span className="sdlc-badge">{pendingInterventions.length}</span>
           )}
@@ -924,7 +924,7 @@ export default function SDLCDashboard() {
           onClick={() => setActiveTab('projects')}
         >
           <Settings size={16} />
-          پروژه‌ها
+          {t('projects')}
         </button>
 
         <button
@@ -932,7 +932,7 @@ export default function SDLCDashboard() {
           onClick={() => setActiveTab('metrics')}
         >
           <Gauge size={16} />
-          آمار و خودکارسازی
+          {t('metrics')}
         </button>
       </div>
       
@@ -942,7 +942,7 @@ export default function SDLCDashboard() {
           <Search size={16} />
           <input 
             type="text" 
-            placeholder="جست‌وجو در تسک‌ها..." 
+            placeholder={t('search_tasks')} 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
@@ -953,7 +953,7 @@ export default function SDLCDashboard() {
             value={selectedProject}
             onChange={(e) => setSelectedProject(e.target.value)}
           >
-            <option value="">همه پروژه‌ها</option>
+            <option value="">{t('all_projects')}</option>
             {(Array.isArray(projects) ? projects : []).map(project => (
               <option key={project.id} value={project.id}>
                 {project.name}
@@ -965,7 +965,7 @@ export default function SDLCDashboard() {
             value={selectedStatus}
             onChange={(e) => setSelectedStatus(e.target.value)}
           >
-            <option value="">همه وضعیت‌ها</option>
+            <option value="">{t('all_statuses')}</option>
             {sdlcStages.map(stage => (
               <option key={stage.id} value={stage.id}>
                 {stage.label}
@@ -979,8 +979,8 @@ export default function SDLCDashboard() {
       {activeTab === 'pipeline' && (
         <div className="sdlc-pipeline">
           <div className="sdlc-pipeline-header">
-            <h2>خط تولید SDLC</h2>
-            <p>تسک‌ها بر اساس مرحله جاری</p>
+            <h2>{t('sdlc_pipeline')}</h2>
+            <p>{t('tasks_by_stage')}</p>
           </div>
           
           <div className="sdlc-pipeline-stages">
@@ -1008,7 +1008,7 @@ export default function SDLCDashboard() {
                   
                   <div className="sdlc-stage-tasks">
                     {stageTasks.length === 0 ? (
-                      <div className="sdlc-empty-stage">هیچ تسکی در این مرحله نیست</div>
+                      <div className="sdlc-empty-stage">{t('no_tasks_in_stage')}</div>
                     ) : (
                       [currentTask].map(task => (
                         <div key={task.base_task.id} className="sdlc-pipeline-task" onClick={() => handleViewTask(task)} style={{cursor: 'pointer'}}>
@@ -1073,15 +1073,15 @@ export default function SDLCDashboard() {
       {activeTab === 'tasks' && (
         <div className="sdlc-tasks-list">
           <div className="sdlc-tasks-header">
-            <h2>همه تسک‌های SDLC</h2>
-            <p>نمایش کامل همه تسک‌ها با جزئیات</p>
+            <h2>{t('all_sdlc_tasks')}</h2>
+            <p>{t('all_tasks_full_details')}</p>
           </div>
           
           {filteredTasks.length === 0 ? (
             <div className="sdlc-empty-list">
               <ClipboardList size={48} />
-              <h3>هیچ تسکی یافت نشد</h3>
-              <p>با تغییر فیلترها دوباره امتحان کنید یا یک تسک جدید ایجاد کنید</p>
+              <h3>{t('no_tasks')}</h3>
+              <p>{t('try_changing_filters')}</p>
             </div>
           ) : (
             <div className="sdlc-tasks-table">
@@ -1153,15 +1153,15 @@ export default function SDLCDashboard() {
       {activeTab === 'interventions' && (
         <div className="sdlc-interventions">
           <div className="sdlc-interventions-header">
-            <h2>درخواست‌های انسانی</h2>
-            <p>تأیید‌های مورد نیاز برای ادامه کار</p>
+            <h2>{t('human_requests')}</h2>
+            <p>{t('approvals_needed_to_continue')}</p>
           </div>
           
           {pendingInterventions.length === 0 ? (
             <div className="sdlc-empty-list">
               <CheckCircle size={48} />
-              <h3>هیچ درخواست تأییدی در انتظار نیست</h3>
-              <p>تمام درخواست‌ها پاسخ داده شده‌اند</p>
+              <h3>{t('no_pending_approvals')}</h3>
+              <p>{t('all_requests_answered')}</p>
             </div>
           ) : (
             <div className="sdlc-interventions-list">
@@ -1169,9 +1169,9 @@ export default function SDLCDashboard() {
                 <div key={intervention.id} className="sdlc-intervention-card">
                   <div className="sdlc-intervention-header">
                     <div>
-                      <strong>تسک: {intervention.task_id}</strong>
+                      <strong>{t('task')}: {intervention.task_id}</strong>
                       <span className="sdlc-intervention-agent">
-                        از طرف: {intervention.requesting_agent}
+                        {t('from')}: {intervention.requesting_agent}
                       </span>
                     </div>
                     <span className="sdlc-intervention-time">
@@ -1188,7 +1188,7 @@ export default function SDLCDashboard() {
 
                     {intervention.response_options && intervention.response_options.length > 0 && (
                       <div className="sdlc-response-options">
-                        <p>گزینه‌های پاسخ:</p>
+                        <p>{t('response_options')}:</p>
                         <div className="sdlc-options-grid">
                           {intervention.response_options.map((option, index) => (
                             <button
@@ -1205,7 +1205,7 @@ export default function SDLCDashboard() {
                     
                     <div className="sdlc-custom-response">
                       <textarea
-                        placeholder="پاسخ سفارشی خود را وارد کنید..."
+                        placeholder={t('enter_custom_response')}
                         rows={2}
                         id={`response-${intervention.id}`}
                       />
@@ -1218,7 +1218,7 @@ export default function SDLCDashboard() {
                           }
                         }}
                       >
-                        ارسال پاسخ
+                        {t('send_response')}
                       </button>
                     </div>
                   </div>
