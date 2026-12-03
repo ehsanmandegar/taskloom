@@ -1687,9 +1687,9 @@ export default function SDLCDashboard() {
               <div className="sdlc-wizard-steps">
                 {[
                   { step: 1, label: 'اطلاعات پروژه' },
-                  { step: 2, label: 'تنظیمات Workflow' },
-                  { step: 3, label: 'تنظیمات Agents' },
-                  { step: 4, label: 'AI Provider' },
+                  { step: 2, label: 'تنظیمات جریان کار' },
+                  { step: 3, label: 'تنظیمات عامل‌ها' },
+                  { step: 4, label: 'ارائه‌دهنده هوش مصنوعی' },
                   { step: 5, label: 'تأیید نهایی' }
                 ].map(({ step, label }) => (
                   <div
@@ -1769,7 +1769,7 @@ export default function SDLCDashboard() {
                   </>
                 )}
 
-                {/* ── Step 2: Workflow ── */}
+                {/* ── Step 2: جریان کار ── */}
                 {projectFormStep === 2 && (
                   <>
                     <div className="sdlc-form-group">
@@ -1778,7 +1778,7 @@ export default function SDLCDashboard() {
                       <div className="sdlc-stages-editor">
                         {newProject.workflow.stages.map((stage, idx) => (
                           <div key={idx} className="sdlc-stage-chip">
-                            <span>{stage}</span>
+                            <span>{stageLabel(stage)}</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -2000,7 +2000,7 @@ export default function SDLCDashboard() {
                                   placeholder={key === 'frontend' ? 'npm run dev' : key === 'backend' ? 'uvicorn app.main:app --reload' : ''}
                                 />
                                 <small className="sdlc-intervention-hint">
-                                  در پوشهٔ همین agent (ریپو یا Project Path) اجرا می‌شود. در کارت پروژه دکمهٔ ▶ / ■ نمایش داده می‌شود.
+                                  در پوشهٔ همین عامل (ریپو یا مسیر پروژه) اجرا می‌شود. در کارت پروژه دکمهٔ ▶ / ■ نمایش داده می‌شود.
                                 </small>
                               </div>
 
@@ -2068,20 +2068,20 @@ export default function SDLCDashboard() {
                     </div>
 
                     <div className="sdlc-review-section">
-                      <h4>Workflow</h4>
-                      <div className="sdlc-review-row"><span>مراحل</span><span>{newProject.workflow.stages.join(' → ')}</span></div>
+                      <h4>جریان کار</h4>
+                      <div className="sdlc-review-row"><span>مراحل</span><span>{newProject.workflow.stages.map(s => stageLabel(s)).join(' → ')}</span></div>
                       <div className="sdlc-review-row"><span>اجرای ترتیبی</span><span>{newProject.workflow.sequential ? 'بله' : 'خیر'}</span></div>
-                      <div className="sdlc-review-row"><span>حداکثر Revision</span><span>{newProject.workflow.max_revision_attempts}</span></div>
+                      <div className="sdlc-review-row"><span>حداکثر بازبینی</span><span>{newProject.workflow.max_revision_attempts}</span></div>
                       <div className="sdlc-review-row"><span>تأیید تحلیل</span><span>{newProject.workflow.require_analysis_approval ? 'الزامی' : 'اختیاری'}</span></div>
                       <div className="sdlc-review-row"><span>تصمیم‌های خودکار</span><span>{autonomySummary(newProject.workflow)}</span></div>
                       <div className="sdlc-review-row"><span>تأیید نهایی</span><span>{newProject.workflow.require_final_human_approval ? 'الزامی' : 'اختیاری'}</span></div>
                     </div>
 
                     <div className="sdlc-review-section">
-                      <h4>Agents</h4>
+                      <h4>عامل‌ها</h4>
                       {['analysis', 'backend', 'n8n', 'frontend', 'qa'].map(key => (
                         <div key={key} className="sdlc-review-row">
-                          <span>{key}</span>
+                          <span>{stageLabel(key)}</span>
                           {newProject.agents[key]?.enabled
                             ? <span className="sdlc-badge green">فعال</span>
                             : <span className="sdlc-badge gray">غیرفعال</span>
