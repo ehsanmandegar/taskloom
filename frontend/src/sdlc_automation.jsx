@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useState} from 'react';
 import {Badge, Callout, Card, Flex, Grid, Select, Switch, Text, TextField} from '@radix-ui/themes';
 import {Activity, AlertTriangle, Bot, CheckCircle2, Gauge, RefreshCw, ShieldCheck, Timer, User} from 'lucide-react';
 import {
-  EVENT_LABELS, RISK_LABELS, formatDuration, formatPercent, riskTone,
+  EVENT_LABELS, RISK_LABELS, formatDuration, formatPercent, riskTone, stageLabel,
 } from './sdlc_automation.js';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -132,7 +132,7 @@ export function MetricsPanel({project}) {
             <Card variant="surface"><Text weight="bold" size="2" as="p" mb="2">میانگین زمان هر مرحله</Text>
               {Object.keys(metrics.stage_avg_seconds).length === 0 && <Text size="2" color="gray">دادهای ثبت نشده است.</Text>}
               {Object.entries(metrics.stage_avg_seconds).map(([stage, seconds]) => (
-                <Flex key={stage} justify="between" mb="1"><code dir="ltr">{stage}</code><Text size="2">{formatDuration(seconds)}</Text></Flex>
+                <Flex key={stage} justify="between" mb="1"><Text size="2">{stageLabel(stage)}</Text><Text size="2">{formatDuration(seconds)}</Text></Flex>
               ))}
             </Card>
           </Grid>

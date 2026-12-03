@@ -442,7 +442,21 @@ async def run_ollama_stage(stage: str, task: SDLCTask, project: SDLCProjectConfi
 
     # In a Git repository every task works on its own branch (sdlc/<task-id>)
     base_branch = repository.default_branch if has_repo else str(config.github_config.get("branch") or "main")
-    await prepare_task_branch(task, workdir, base_branch, resolve_token(repo_token) if has_repo else None, auto_stash=has_repo)
+    # --- diagnostics: record exactly what happens during branch preparation so a
+    # silently-missing branch is debuggable from the task's log in the dashboard.
+    log = task.base_task.logs.append
+    git_path = shutil.which("git")
+    log(f"[diag] git executable: {git_path or 'NOT FOUND ON PATH'}")
+    code, top = await command(["git", "rev-parse", "--show-toplevel"], workdir)
+    log(f"[diag] rev-parse in {workdir} -> exit {code}: {top.strip()[:200] or '(no output)'}")
+    try:
+        recorded_repo = await prepare_task_branch(task, workdir, base_branch, resolve_token(repo_token) if has_repo else None, auto_stash=has_repo)
+        log(f"[diag] prepare_task_branch -> {recorded_repo if recorded_repo else 'None (no repository detected)'}")
+    except Exception as exc:
+        log(f"[diag] prepare_task_branch FAILED: {type(exc).__name__}: {str(exc)[:300]}")
+        # A failed fetch (offline machine) must not silently swallow the branch:
+        # re-raise so the stage fails loudly instead of completing without a branch.
+        raise
     
     state = task.base_task
     state.step = f"Ollama is running the {stage} stage"

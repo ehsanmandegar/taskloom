@@ -4,7 +4,7 @@ import {
   Clock, AlertCircle, FileCode, GitBranch, GitPullRequest, MessageCircle, Eye,
   ChevronRight, ChevronDown, Filter, Gauge, Search, Download, Upload, Settings, Plus, X, Square, Send
 } from 'lucide-react';
-import { canSendBack } from './sdlc_automation.js';
+import { canSendBack, stageLabel } from './sdlc_automation.js';
 import ProjectBuilder from './project_builder.jsx';
 import AIProviderConfig from './ai_provider_config.jsx';
 import SDLCStatsSummary from './sdlc_stats_summary.jsx';
@@ -774,7 +774,7 @@ export default function SDLCDashboard() {
                   id="new-task-description"
                   value={newTask.description}
                   onChange={(e) => setNewTask({...newTask, description: e.target.value})}
-                  placeholder="شرح کامل و دقیق نیاز، رفتار مورد انتظار، و محدودیت‌ها را بنویسید. این متن مستقیماً به Analysis Agent ارسال می‌شود."
+                  placeholder="شرح کامل و دقیق نیاز، رفتار مورد انتظار، و محدودیت‌ها را بنویسید. این متن مستقیماً به عامل تحلیل ارسال می‌شود."
                   rows={6}
                 />
               </div>
@@ -1331,7 +1331,7 @@ export default function SDLCDashboard() {
                   {selectedTask.stage_questions.map(q => (
                     <div key={q.id} className="sdlc-agent-result-card">
                       <div className="sdlc-agent-result-header">
-                        <span className="sdlc-agent-result-badge">{q.asking_stage} ← analysis</span>
+                        <span className="sdlc-agent-result-badge">{stageLabel(q.asking_stage)} ← تحلیل</span>
                         <span className="sdlc-agent-result-status">
                           {q.status === 'answered' ? (q.answered_by === 'human' ? 'پاسخ اپراتور (از طریق تحلیل‌گر)' : 'پاسخ تحلیل‌گر') : 'در انتظار پاسخ'}
                         </span>
@@ -1864,11 +1864,11 @@ export default function SDLCDashboard() {
                 {/* ── Step 3: Agents ── */}
                 {projectFormStep === 3 && (() => {
                   const agentDefs = [
-                    { key: 'analysis',  label: 'Analysis',  icon: '🔍', color: '#3b82f6' },
-                    { key: 'backend',   label: 'Backend',   icon: '⚙️', color: '#8b5cf6' },
-                    { key: 'n8n',       label: 'n8n',       icon: '🔗', color: '#6366f1' },
-                    { key: 'frontend',  label: 'Frontend',  icon: '🎨', color: '#ec4899' },
-                    { key: 'qa',        label: 'QA',        icon: '✅', color: '#f97316' },
+                    { key: 'analysis',  label: 'تحلیل',      icon: '🔍', color: '#3b82f6' },
+                    { key: 'backend',   label: 'بک‌اند',      icon: '⚙️', color: '#8b5cf6' },
+                    { key: 'n8n',       label: 'n8n',         icon: '🔗', color: '#6366f1' },
+                    { key: 'frontend',  label: 'فرانت‌اند',   icon: '🎨', color: '#ec4899' },
+                    { key: 'qa',        label: 'آزمون',       icon: '✅', color: '#f97316' },
                   ];
                   
                   // Helper to ensure github_config always exists
@@ -1939,7 +1939,7 @@ export default function SDLCDashboard() {
                                   />
                                 </div>
                                 <div className="sdlc-form-group">
-                                  <label>Project Path</label>
+                                  <label>مسیر پروژه</label>
                                   <input
                                     type="text"
                                     value={newProject.agents[key].project_path}
@@ -1950,18 +1950,18 @@ export default function SDLCDashboard() {
                               </div>
 
                               <div className="sdlc-form-group">
-                                <label>System Prompt</label>
+                                <label>پرامپت سیستم</label>
                                 <textarea
                                   value={newProject.agents[key].system_prompt}
                                   onChange={(e) => updateAgent(key, 'system_prompt', e.target.value)}
-                                  placeholder={`دستورالعمل اختصاصی برای ${label} Agent...`}
+                                  placeholder={`دستورالعمل اختصاصی برای عامل ${label}...`}
                                   rows={5}
                                 />
                               </div>
 
                               <div className="sdlc-form-row">
                                 <div className="sdlc-form-group">
-                                  <label>Timeout (ثانیه)</label>
+                                  <label>زمان‌بندی (ثانیه)</label>
                                   <input
                                     type="number" min="30" max="3600"
                                     value={newProject.agents[key].timeout_seconds}
@@ -1969,7 +1969,7 @@ export default function SDLCDashboard() {
                                   />
                                 </div>
                                 <div className="sdlc-form-group">
-                                  <label>Max Retries</label>
+                                  <label>حداکثر تلاش مجدد</label>
                                   <input
                                     type="number" min="0" max="10"
                                     value={newProject.agents[key].max_retries}

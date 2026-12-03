@@ -3012,6 +3012,7 @@ class OllamaCodingAgent:
         changes = []
         iteration = 0
         nudged = False
+        tool_calls_made = 0
         
         while iteration < max_iterations:
             payload = {
@@ -3047,6 +3048,7 @@ class OllamaCodingAgent:
                             "tool_calls": tool_calls,
                         })
                         for tool_call in tool_calls:
+                            tool_calls_made += 1
                             tool_name = tool_call.get("function", {}).get("name")
                             # Ollama sends arguments as a JSON object; some versions send a string.
                             raw_args = tool_call.get("function", {}).get("arguments", {})
@@ -3114,6 +3116,10 @@ class OllamaCodingAgent:
             iteration += 1
         
         raise RuntimeError(f"Maximum iterations ({max_iterations}) reached")
+
+    @property
+    def last_tool_calls(self) -> int:
+        return getattr(self, "_last_tool_calls", 0)
     
     async def _execute_tool(self, tool_name: str, args: dict, workdir: Path, extra_read_dirs: list[Path] | None = None) -> dict:
         """Execute a tool call.

@@ -3,6 +3,16 @@
 export const RISK_LABELS = {low: 'کم', medium: 'متوسط', high: 'زیاد'};
 export const riskTone = level => ({low: 'green', medium: 'amber', high: 'red'})[level] || 'gray';
 
+// Persian names of pipeline stages; "n8n" is a product name and stays as is.
+export const STAGE_LABELS = {
+  analysis: 'تحلیل',
+  backend: 'بک‌اند',
+  n8n: 'n8n',
+  frontend: 'فرانت‌اند',
+  qa: 'آزمون',
+};
+export const stageLabel = stage => STAGE_LABELS[stage] || stage;
+
 export const EVENT_LABELS = {
   created: {label: 'ایجاد', tone: 'gray'},
   stage_started: {label: 'شروع مرحله', tone: 'blue'},
