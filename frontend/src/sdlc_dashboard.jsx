@@ -806,7 +806,7 @@ export default function SDLCDashboard() {
                       {stages.map((stage, i) => (
                         <span key={stage} className="sdlc-pipeline-chip">
                           {i > 0 && <span className="sdlc-chip-arrow">→</span>}
-                          {stage}
+                          {stageLabel(stage)}
                         </span>
                       ))}
                     </div>
@@ -2023,12 +2023,12 @@ export default function SDLCDashboard() {
                   );
                 })()}
 
-                {/* ── Step 4: AI Provider ── */}
+                {/* ── Step 4: ارائه‌دهنده هوش مصنوعی ── */}
                 {projectFormStep === 4 && (
                   <div className="sdlc-ai-config">
-                    <h4>تنظیمات AI Provider</h4>
+                    <h4>تنظیمات ارائه‌دهنده هوش مصنوعی</h4>
                     <p className="sdlc-form-hint">
-                      می‌توانید ارائه‌دهنده AI و مدل مورد نظر را برای هر مرحله از SDLC تنظیم کنید.
+                      می‌توانید ارائه‌دهنده هوش مصنوعی و مدل مورد نظر را برای هر مرحله از SDLC تنظیم کنید.
                       تنظیمات پیش‌فرض برای همه مراحل اعمال می‌شود مگر اینکه برای مرحله‌ای خاص تنظیم متفاوتی انتخاب کنید.
                     </p>
                     
