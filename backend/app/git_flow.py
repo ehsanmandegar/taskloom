@@ -144,7 +144,9 @@ class GitRepo:
 
     async def fetch(self) -> None:
         """Fetch the latest remote references; two attempts so a transient network error is not fatal.
-        With an origin a failed fetch is an error: working from stale references would be silent staleness."""
+        With an origin a failed fetch is an error: working from stale references would be silent staleness.
+        Exception: when the sandbox branch already exists locally, a failed fetch is a warning only —
+        the task branch can still be created from the local sandbox (offline / no-network machines)."""
         if not await self.has_origin():
             return
         last = ""
@@ -155,6 +157,12 @@ class GitRepo:
             last = output.strip()
             if attempt == 0:
                 await asyncio.sleep(1)
+        # Check whether we can still proceed using a local sandbox ref
+        local_sandbox = await self.rev(f"refs/heads/{SANDBOX}")
+        if local_sandbox:
+            # Warn but allow; the task branch will be created from the local sandbox
+            print(f"[taskloom] fetch warning (continuing with local sandbox): {last[:200]}", flush=True)
+            return
         raise GitFlowError("Could not fetch from origin (nothing was changed): " + last[:500])
 
     async def push(self, branch: str) -> None:

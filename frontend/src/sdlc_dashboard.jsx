@@ -1362,7 +1362,7 @@ export default function SDLCDashboard() {
               {/* Agent results */}
               {Object.keys(selectedTask.agent_results || {}).length > 0 && (
                 <div className="sdlc-detail-section">
-                  <h4>نتایج Agentها ({Object.keys(selectedTask.agent_results).length}) <UiTag id="M3-D" name="AgentResults"/></h4>
+                  <h4>نتایج عامل‌ها ({Object.keys(selectedTask.agent_results).length}) <UiTag id="M3-D" name="AgentResults"/></h4>
                   {Object.entries(selectedTask.agent_results).map(([agentKey, result]) => (
                     <div key={agentKey} className="sdlc-agent-result-card">
                       <div className="sdlc-agent-result-header">
