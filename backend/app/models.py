@@ -376,6 +376,26 @@ class RepositoryMode(str, Enum):
     existing = "existing"  # Taskloom clones `url` once and fetches it before every task
 
 
+class RepositoryStrategy(str, Enum):
+    """Repository architecture for an SDLC project.
+    
+    monorepo: All stages work in one Git repository with separate folders and stage-specific branches.
+    multi_repository: Each stage has its own independent Git repository with identical branch names.
+    """
+    monorepo = "monorepo"
+    multi_repository = "multi_repository"
+
+
+class StageConfig(BaseModel):
+    """Stage-specific configuration within a project."""
+    path: str = ""  # Relative path within monorepo (e.g., "backend", "frontend"), or empty for multi-repo
+    
+    @field_validator("path")
+    @classmethod
+    def clean_path(cls, value: str) -> str:
+        return value.strip()
+
+
 class RepositoryConfig(BaseModel):
     """The Git/GitHub repository one SDLC stage (agent) works in."""
     mode: RepositoryMode = RepositoryMode.none
@@ -672,6 +692,29 @@ class ProjectModelSettings(BaseModel):
             ollama_endpoint=self.ollama_endpoint,
         )
 
+class MonorepoConfig(BaseModel):
+    """Monorepo-specific project configuration: one Git repository for all stages.
+    
+    When repository_strategy is "monorepo", this holds the shared repository settings
+    and per-stage directory paths. Stage branches are named {task_id}-{stage}.
+    """
+    # Shared repository settings
+    repository: RepositoryConfig = Field(default_factory=RepositoryConfig)
+    # Per-stage directory paths relative to repository root (e.g. "backend", "frontend")
+    stages: dict[str, StageConfig] = Field(default_factory=dict)
+    # Local workspace root where the repository is cloned/initialized
+    workspace_root: str = ""  # defaults to ~/taskloom-workspaces/{project_id}/repository
+    # Where task-specific worktrees are created for concurrent stage isolation
+    worktrees_root: str = ""  # defaults to ~/taskloom-workspaces/{project_id}/tasks
+
+    def stage_path_in_repo(self, stage: str) -> str:
+        """Relative path of a stage within the repository (defaults to stage name)."""
+        config = self.stages.get(stage)
+        if config and config.path:
+            return config.path
+        return stage
+
+
 class SDLCProjectConfig(BaseModel):
     """SDLC-specific project configuration"""
     id: str
@@ -684,6 +727,10 @@ class SDLCProjectConfig(BaseModel):
     # Legacy project-level repository (one repo for all stages). On load it is moved into the
     # agents that have neither their own folder nor their own repository; kept only for parsing.
     repository: RepositoryConfig = Field(default_factory=RepositoryConfig)
+    # Repository strategy for this project
+    repository_strategy: RepositoryStrategy = RepositoryStrategy.multi_repository
+    # Monorepo configuration (used when repository_strategy == "monorepo")
+    monorepo: MonorepoConfig = Field(default_factory=MonorepoConfig)
     # AI provider and model configuration
     ai_settings: ProjectAISettings = Field(default_factory=ProjectAISettings)
     # Legacy model settings (backward compatibility)
@@ -700,11 +747,30 @@ class SDLCProjectConfig(BaseModel):
         return self
 
     def stage_repository(self, stage: str) -> RepositoryConfig:
+        """Get the repository configuration for a stage.
+        
+        In monorepo mode: returns the shared monorepo.repository for all stages.
+        In multi_repository mode: returns the stage's own repository from agents[stage].repository.
+        """
+        if self.repository_strategy == RepositoryStrategy.monorepo:
+            return self.monorepo.repository
         config = self.agents.get(stage)
         return config.repository if config else RepositoryConfig()
 
     def stage_path(self, stage: str) -> str:
-        """Where a stage works: its repository's folder, else its own project_path ("" if neither)."""
+        """Where a stage works: its repository's folder, else its own project_path ("" if neither).
+        
+        In monorepo mode: returns the shared repository root (all stages share one working directory).
+        In multi_repository mode: returns stage-specific repository path or project_path.
+        """
+        if self.repository_strategy == RepositoryStrategy.monorepo:
+            # All stages work in the shared repository
+            workspace = self.monorepo.workspace_root
+            if not workspace:
+                workspace = str(Path.home() / "taskloom-workspaces" / self.id / "repository")
+            return workspace
+        
+        # Multi-repository mode: each stage has its own path
         config = self.agents.get(stage)
         if not config:
             return ""
@@ -712,6 +778,31 @@ class SDLCProjectConfig(BaseModel):
             return (config.repository.local_path or config.project_path
                     or str(Path.home() / "taskloom-workspaces" / self.id / stage))
         return config.project_path
+
+    def stage_worktree_path(self, stage: str, task_id: str) -> str:
+        """Path to a stage's isolated worktree for a task (only used in monorepo mode).
+        
+        In monorepo mode with concurrent stages, each stage gets its own worktree:
+        ~/taskloom-workspaces/{project_id}/tasks/{task_id}/{stage}/
+        
+        In multi_repository mode: returns empty string (not used).
+        """
+        if self.repository_strategy != RepositoryStrategy.monorepo:
+            return ""
+        worktrees_root = self.monorepo.worktrees_root
+        if not worktrees_root:
+            worktrees_root = str(Path.home() / "taskloom-workspaces" / self.id / "tasks")
+        return str(Path(worktrees_root) / task_id / stage)
+
+    def stage_path_in_repo(self, stage: str) -> str:
+        """Relative path of a stage within the repository (only used in monorepo mode).
+        
+        Returns the stage's configured subfolder (e.g., "backend", "frontend").
+        In multi_repository mode: returns empty string (not applicable).
+        """
+        if self.repository_strategy != RepositoryStrategy.monorepo:
+            return ""
+        return self.monorepo.stage_path_in_repo(stage)
 
     def stage_repo_name(self, stage: str) -> str:
         return (self.stage_repository(stage).name or f"{self.id}-{stage}").strip()

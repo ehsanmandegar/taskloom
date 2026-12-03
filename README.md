@@ -1,10 +1,36 @@
-# Taskloom
+# TaskLoom
 
-## مسیر دانش نقش‌ها
+TaskLoom یک پلتفرم SDLC محلی است (FastAPI + React) که توسعه نرم‌افزار را از تحلیل تا QA با عامل‌های هوش مصنوعی خودکار می‌کند، در حالی که تصمیم‌گیری نهایی (تأیید، commit، push، PR) در اختیار کاربر باقی می‌ماند.
 
-در صفحهٔ «نقش‌ها» می‌توان برای تحلیل‌گر، توسعه‌دهنده، آزمونگر و صاحب محصول یک ریشهٔ پوشهٔ دانش تعریف و با «ذخیره مسیرها» ثبت کرد. مسیر باید پوشه‌ای موجود روی دستگاهی باشد که سرور Taskloom روی آن اجرا می‌شود. فایل‌های `*.md` آن پوشه به‌صورت بازگشتی برای تسک‌های همان نقش به عامل معرفی می‌شوند. تسک‌های تازه با نقش تحلیل‌گر آغاز می‌شوند؛ تغییر مرحلهٔ کارت در برد کانبان نقش ذخیره‌شدهٔ تسک را عوض می‌کند و مسیر نقش جدید در پیام‌های بعدی آن تسک استفاده می‌شود. تنظیمات در `~/.taskloom/role-knowledge.json` ذخیره می‌شوند و با `TASKLOOM_ROLE_KNOWLEDGE_PATH` می‌توان محل فایل تنظیمات را تغییر داد.
+## Repository Architecture
 
-Taskloom یک داشبورد محلی FastAPI + React است که اجرای تسک‌های مهندسی با Codex یا Claude Code را از ثبت درخواست تا آماده‌شدن یک درخواست ادغام قابل بازبینی مدیریت می‌کند. هدف آن خودکارکردن اجرای عامل انتخاب‌شده است، در حالی که تصمیم نهایی برای commit، push و ایجاد درخواست ادغام در اختیار کاربر باقی بماند.
+TaskLoom از معماری **Monorepo** با مدل **Logical Repository per Stage** استفاده می‌کند:
+
+```
+TaskLoom/
+├── analysis/        # Analysis Stage - Requirements, Architecture, Specifications
+├── backend/         # Backend Stage - FastAPI Server, SDLC Orchestration, API
+├── frontend/        # Frontend Stage - React UI, Dashboards, User Interface  
+├── n8n/             # N8N Stage - Workflow Automation, Integrations
+├── qa/              # QA Stage - Independent Quality Assurance, Testing
+├── data/            # Runtime data (projects, tasks, sessions)
+├── TASKLOOM.bat     # Startup script
+└── main.py          # Entry point
+```
+
+**هر Stage یک repository منطقی مستقل با مستندات، مرزها و مسئولیت‌های خودش است.**
+
+## Stage Documentation
+
+هر Stage مستندات کامل خودش را دارد:
+
+- **[Analysis](analysis/README.md)**: مالک requirements، معماری کلی، specifications و تصمیمات فنی
+- **[Backend](backend/README.md)**: مالک سرور FastAPI، Git operations، orchestration و backend tests
+- **[Frontend](frontend/README.md)**: مالک React UI، dashboards و frontend tests
+- **[N8N](n8n/README.md)**: مالک workflow automation و integrations
+- **[QA](qa/README.md)**: مالک independent testing، validation و acceptance tests
+
+**برای کار روی هر Stage، ابتدا README و مستندات همان Stage را مطالعه کنید.**
 
 ## چه کاری انجام می‌دهد؟
 
@@ -31,6 +57,33 @@ Taskloom یک داشبورد محلی FastAPI + React است که اجرای ت�
 برای پروژهٔ DWS، گزینهٔ «پیش از اجرای تست، setup دیتابیس محلی را خودکار اجرا کن» را می‌توان در profile ذخیره کرد. با فعال‌سازی آن، Taskloom پیش از شروع عامل و درست پیش از gate تست نهایی، دیتابیس تست محلی را reset می‌کند، bootstrap ورود کاربران را تا سه تلاش انجام می‌دهد و `scripts/grant_local_test_admin.py` را با interpreter محیط مجازی `backend` اجرا می‌کند. تب «Setup تست» نیز همین عملیات را با تأیید دوبارهٔ کاربر اجرا می‌کند. این قابلیت فقط `TEST_DATABASE_URL` با host محلی را می‌پذیرد و خروجی حساس اسکریپت‌ها را نمایش نمی‌دهد.
 
 دستور تست و «پوشهٔ کاری تست» جداگانه ذخیره می‌شوند. مسیرهای نسبی دستور از همان پوشهٔ کاری محاسبه می‌شوند و این پوشه باید داخل repository باشد. اگر دستور مشخص نشده باشد و `package.json` یک script به نام `test` داشته باشد، Taskloom همان `npm test` را اجرا می‌کند؛ صرف وجود پوشهٔ `tests/` در یک پروژهٔ Node باعث انتخاب pytest نمی‌شود. برای DWS، پیش‌فرض `backend` است و Taskloom فرمان `.\venv\Scripts\python.exe -m pytest` را از آن اجرا می‌کند؛ بنابراین interpreter متعلق به بک‌اند است. نشست‌ها و profileهای قدیمی DWS که با `python -m pytest -q` ذخیره شده‌اند، هنگام بارگذاری به این تنظیم مهاجرت می‌شوند.
+
+## Documentation
+
+### Stage Documentation
+برای اطلاعات مفصل دربارهٔ هر Stage، به مستندات آن مراجعه کنید:
+
+- **[Analysis Stage](analysis/README.md)**: معماری، requirements، specifications
+- **[Backend Stage](backend/README.md)**: server implementation، API، Git operations
+- **[Frontend Stage](frontend/README.md)**: UI implementation، React components
+- **[N8N Stage](n8n/README.md)**: workflow automation، integrations
+- **[QA Stage](qa/README.md)**: testing strategy، test cases، validation
+
+### Key Documentation
+
+#### Overall Architecture & Requirements (Analysis)
+- [System Architecture](analysis/docs/architecture/architecture.md) - معماری کامل سیستم
+- [API Specifications](analysis/docs/specifications/api.md) - مستندات API
+- [Git & Release Flow](analysis/docs/workflows/git-release-flow.md) - استراتژی Git و release
+- [Multi-Model AI Guide](analysis/docs/specifications/multi-model-ai-guide.md) - سیستم چند-مدلی AI
+- [SDLC Platform Guide](analysis/docs/sdlc-platform-guide.md) - راهنمای کامل پلتفرم
+- [Known Issues](analysis/docs/known-issues.md) - مسائل شناخته‌شده
+
+#### Implementation Guides
+- [Backend Development Guide](backend/docs/development-guide.md) - راهنمای توسعهٔ backend
+- [Backend Testing Guide](backend/docs/testing-guide.md) - راهنمای تست backend
+- [Frontend Development Guide](frontend/docs/development-guide.md) - راهنمای توسعهٔ frontend
+- [QA Testing Strategy](qa/docs/testing-strategy.md) - استراتژی تست QA
 
 ## نگه‌داری و ادامهٔ گفت‌وگو
 

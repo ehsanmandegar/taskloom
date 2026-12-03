@@ -1,6 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {AlertDialog, Button, TextField} from '@radix-ui/themes';
+import { t } from './i18n';
 
 // Radix portals must render inside the Theme root, otherwise the design tokens (colours, radius) do not apply.
 const themeRoot = () => (typeof document === 'undefined' ? undefined : document.querySelector('.radix-themes') || undefined);
@@ -41,11 +42,11 @@ function ask(options) {
 }
 
 /** `if (!await confirmDialog('Delete?', {danger: true})) return;` — replaces window.confirm. */
-export const confirmDialog = (message, {title = 'تأیید', confirmText = 'تأیید', cancelText = 'انصراف', danger = false} = {}) =>
+export const confirmDialog = (message, {title = t('dialog_confirm_title'), confirmText = t('dialog_confirm_button'), cancelText = t('dialog_cancel_button'), danger = false} = {}) =>
   ask({kind: 'confirm', message, title, confirmText, cancelText, danger});
 
 /** `const name = await promptDialog('Name?', 'default')` — replaces window.prompt; null when cancelled. */
-export const promptDialog = (message, value = '', {title = 'ورود اطلاعات', confirmText = 'ثبت', cancelText = 'انصراف'} = {}) =>
+export const promptDialog = (message, value = '', {title = t('dialog_input_title'), confirmText = t('dialog_submit_button'), cancelText = t('dialog_cancel_button')} = {}) =>
   ask({kind: 'prompt', message, value, title, confirmText, cancelText});
 
 /** Mount once inside <Theme>. */

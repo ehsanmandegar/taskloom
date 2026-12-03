@@ -716,12 +716,12 @@ export default function SDLCDashboard() {
       
       {/* Task creation form modal */}
       {showTaskForm && (
-        <ModalShell label="ایجاد تسک جدید" onClose={() => { setShowTaskForm(false); setError(''); setNewTask({ title:'', description:'', project_id:'', priority:'medium', tags:[] }); }}>
+        <ModalShell label={t('create_new_task_dialog')} onClose={() => { setShowTaskForm(false); setError(''); setNewTask({ title:'', description:'', project_id:'', priority:'medium', tags:[] }); }}>
           <div className="sdlc-project-form" style={{width: 'min(560px, 100%)'}}>
             <div className="sdlc-form-header">
               <div>
-                <h3>ایجاد تسک جدید <UiTag id="M2" name="NewTask"/></h3>
-                <small style={{fontSize:'11px', color:'#899087'}}>تسک بلافاصله وارد فرایند تحلیل می‌شود</small>
+                <h3>{t('create_new_task_dialog')} <UiTag id="M2" name="NewTask"/></h3>
+                <small style={{fontSize:'11px', color:'#899087'}}>{t('task_enters_analysis')}</small>
               </div>
               <button type="button" className="sdlc-form-close" onClick={() => {
                 setShowTaskForm(false);
@@ -741,25 +741,25 @@ export default function SDLCDashboard() {
               )}
 
               <div className="sdlc-form-group">
-                <label htmlFor="new-task-title">عنوان تسک *</label>
+                <label htmlFor="new-task-title">{t('task_title_field')}</label>
                 <input
                   id="new-task-title"
                   type="text"
                   value={newTask.title}
                   onChange={(e) => setNewTask({...newTask, title: e.target.value})}
-                  placeholder="عنوان کوتاه و واضح تسک"
+                  placeholder={t('task_title_placeholder')}
                   autoFocus
                 />
               </div>
 
               <div className="sdlc-form-group">
-                <label htmlFor="new-task-project">پروژه *</label>
+                <label htmlFor="new-task-project">{t('project')} *</label>
                 <select
                   id="new-task-project"
                   value={newTask.project_id}
                   onChange={(e) => setNewTask({...newTask, project_id: e.target.value})}
                 >
-                  <option value="">انتخاب پروژه...</option>
+                  <option value="">{t('select_project_placeholder')}</option>
                   {projects.filter(p => p.enabled && p.sdlc_enabled).map(project => (
                     <option key={project.id} value={project.id}>
                       {project.name}
@@ -769,7 +769,7 @@ export default function SDLCDashboard() {
               </div>
 
               <div className="sdlc-form-group">
-                <label htmlFor="new-task-description">شرح تسک *</label>
+                <label htmlFor="new-task-description">{t('task_description_field')}</label>
                 <textarea
                   id="new-task-description"
                   value={newTask.description}
@@ -781,16 +781,16 @@ export default function SDLCDashboard() {
 
               <div className="sdlc-form-row">
                 <div className="sdlc-form-group" style={{flex:1}}>
-                  <label htmlFor="new-task-priority">اولویت</label>
+                  <label htmlFor="new-task-priority">{t('priority_field')}</label>
                   <select
                     id="new-task-priority"
                     value={newTask.priority}
                     onChange={(e) => setNewTask({...newTask, priority: e.target.value})}
                   >
-                    <option value="low">🟢 پایین</option>
-                    <option value="medium">🟡 متوسط</option>
-                    <option value="high">🟠 بالا</option>
-                    <option value="critical">🔴 بحرانی</option>
+                    <option value="low">{t('priority_low')}</option>
+                    <option value="medium">{t('priority_medium')}</option>
+                    <option value="high">{t('priority_high')}</option>
+                    <option value="critical">{t('priority_critical')}</option>
                   </select>
                 </div>
               </div>
@@ -801,12 +801,12 @@ export default function SDLCDashboard() {
                 const stages = proj.workflow?.stages || [];
                 return (
                   <div className="sdlc-task-pipeline-preview">
-                    <small>مراحل اجرا در این پروژه:</small>
+                    <small>{t('execution_stages_in_project')}</small>
                     <div className="sdlc-pipeline-chips">
                       {stages.map((stage, i) => (
                         <span key={stage} className="sdlc-pipeline-chip">
                           {i > 0 && <span className="sdlc-chip-arrow">→</span>}
-                          {stageLabel(stage)}
+                          {stageLabel(stage, t)}
                         </span>
                       ))}
                     </div>
@@ -824,7 +824,7 @@ export default function SDLCDashboard() {
                   setNewTask({ title:'', description:'', project_id:'', priority:'medium', tags:[] });
                 }}
               >
-                لغو
+                {t('cancel')}
               </button>
               <button
                 className="sdlc-btn sdlc-btn-primary"
@@ -832,7 +832,7 @@ export default function SDLCDashboard() {
                 disabled={!newTask.title.trim() || !newTask.project_id.trim() || !newTask.description.trim()}
               >
                 <Play size={14} />
-                ایجاد و شروع تحلیل
+                {t('create_and_start_analysis')}
               </button>
             </div>
           </div>
@@ -1331,7 +1331,7 @@ export default function SDLCDashboard() {
                   {selectedTask.stage_questions.map(q => (
                     <div key={q.id} className="sdlc-agent-result-card">
                       <div className="sdlc-agent-result-header">
-                        <span className="sdlc-agent-result-badge">{stageLabel(q.asking_stage)} ← تحلیل</span>
+                        <span className="sdlc-agent-result-badge">{stageLabel(q.asking_stage, t)} {t('stage_question_to_analysis')}</span>
                         <span className="sdlc-agent-result-status">
                           {q.status === 'answered' ? (q.answered_by === 'human' ? 'پاسخ اپراتور (از طریق تحلیل‌گر)' : 'پاسخ تحلیل‌گر') : 'در انتظار پاسخ'}
                         </span>
@@ -1362,7 +1362,7 @@ export default function SDLCDashboard() {
               {/* Agent results */}
               {Object.keys(selectedTask.agent_results || {}).length > 0 && (
                 <div className="sdlc-detail-section">
-                  <h4>نتایج عامل‌ها ({Object.keys(selectedTask.agent_results).length}) <UiTag id="M3-D" name="AgentResults"/></h4>
+                  <h4>{t('agent_results')} ({Object.keys(selectedTask.agent_results).length}) <UiTag id="M3-D" name="AgentResults"/></h4>
                   {Object.entries(selectedTask.agent_results).map(([agentKey, result]) => (
                     <div key={agentKey} className="sdlc-agent-result-card">
                       <div className="sdlc-agent-result-header">
@@ -1414,7 +1414,7 @@ export default function SDLCDashboard() {
 
               {/* GitHub Integration for agents */}
               <div className="sdlc-detail-section">
-                <h4>GitHub — Commit، Push و Pull Request <UiTag id="M3-F" name="GitHub"/></h4>
+                <h4>{t('github_operations')} <UiTag id="M3-F" name="GitHub"/></h4>
                 <div style={{padding: '12px 14px', fontSize: '12px', color: '#384239'}}>
                   {Object.values(selectedTask.repos || {}).length > 0 ? (
                     <div className="sdlc-task-repos">
@@ -1435,7 +1435,7 @@ export default function SDLCDashboard() {
                   {['backend', 'n8n', 'frontend'].map(agent => (
                     <div key={agent} style={{marginBottom: '16px', borderBottom: '1px solid #e2e3dd', paddingBottom: '12px'}}>
                       <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px'}}>
-                        <strong style={{textTransform: 'capitalize'}}>{agent} Agent</strong>
+                        <strong>{stageLabel(agent, t)} ({t('agent')})</strong>
                         <button
                           onClick={() => setAgentGithubDialogs({...agentGithubDialogs, [agent]: !agentGithubDialogs[agent]})}
                           style={{padding: '4px 12px', fontSize: '11px', background: '#173f2b', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer'}}
@@ -1462,7 +1462,7 @@ export default function SDLCDashboard() {
                           </div>
                           
                           <div style={{marginBottom: '10px'}}>
-                            <label style={{display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: '#50574f'}}>GitHub Token (PAT)</label>
+                            <label style={{display: 'block', fontSize: '11px', fontWeight: 600, marginBottom: '4px', color: '#50574f'}}>{t('github_token_pat')}</label>
                             <div style={{display: 'flex', gap: '8px'}}>
                               <input
                                 type={githubCredentials[agent].showToken ? "text" : "password"}
@@ -1561,7 +1561,7 @@ export default function SDLCDashboard() {
                               }}
                               style={{flex: 1, padding: '8px 12px', fontSize: '11px', background: '#d97706', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer'}}
                             >
-                              🔀 Pull Request
+                              🔀 {t('pull_request')}
                             </button>
                           </div>
                         </div>
@@ -1686,11 +1686,11 @@ export default function SDLCDashboard() {
               {/* Wizard Steps */}
               <div className="sdlc-wizard-steps">
                 {[
-                  { step: 1, label: 'اطلاعات پروژه' },
-                  { step: 2, label: 'تنظیمات جریان کار' },
-                  { step: 3, label: 'تنظیمات عامل‌ها' },
-                  { step: 4, label: 'ارائه‌دهنده هوش مصنوعی' },
-                  { step: 5, label: 'تأیید نهایی' }
+                  { step: 1, label: t('project_info') },
+                  { step: 2, label: t('workflow_settings') },
+                  { step: 3, label: t('agents_settings') },
+                  { step: 4, label: t('ai_provider_settings') },
+                  { step: 5, label: t('final_approval') }
                 ].map(({ step, label }) => (
                   <div
                     key={step}
@@ -1778,7 +1778,7 @@ export default function SDLCDashboard() {
                       <div className="sdlc-stages-editor">
                         {newProject.workflow.stages.map((stage, idx) => (
                           <div key={idx} className="sdlc-stage-chip">
-                            <span>{stageLabel(stage)}</span>
+                            <span>{stageLabel(stage, t)}</span>
                             <button
                               type="button"
                               onClick={() => {
@@ -1864,11 +1864,11 @@ export default function SDLCDashboard() {
                 {/* ── Step 3: Agents ── */}
                 {projectFormStep === 3 && (() => {
                   const agentDefs = [
-                    { key: 'analysis',  label: 'تحلیل',      icon: '🔍', color: '#3b82f6' },
-                    { key: 'backend',   label: 'بک‌اند',      icon: '⚙️', color: '#8b5cf6' },
-                    { key: 'n8n',       label: 'n8n',         icon: '🔗', color: '#6366f1' },
-                    { key: 'frontend',  label: 'فرانت‌اند',   icon: '🎨', color: '#ec4899' },
-                    { key: 'qa',        label: 'آزمون',       icon: '✅', color: '#f97316' },
+                    { key: 'analysis',  label: t('stage_name_analysis'), icon: '🔍', color: '#3b82f6' },
+                    { key: 'backend',   label: t('stage_name_backend'),  icon: '⚙️', color: '#8b5cf6' },
+                    { key: 'n8n',       label: t('stage_name_n8n'),      icon: '🔗', color: '#6366f1' },
+                    { key: 'frontend',  label: t('stage_name_frontend'), icon: '🎨', color: '#ec4899' },
+                    { key: 'qa',        label: t('stage_name_qa'),       icon: '✅', color: '#f97316' },
                   ];
                   
                   // Helper to ensure github_config always exists
@@ -1930,7 +1930,7 @@ export default function SDLCDashboard() {
                             <div className="sdlc-agent-panel-body">
                               <div className="sdlc-form-row">
                                 <div className="sdlc-form-group">
-                                  <label>Knowledge Path</label>
+                                  <label>{t('knowledge_path')}</label>
                                   <input
                                     type="text"
                                     value={newProject.agents[key].knowledge_path}
@@ -1939,7 +1939,7 @@ export default function SDLCDashboard() {
                                   />
                                 </div>
                                 <div className="sdlc-form-group">
-                                  <label>مسیر پروژه</label>
+                                  <label>{t('project_path')}</label>
                                   <input
                                     type="text"
                                     value={newProject.agents[key].project_path}
@@ -1950,7 +1950,7 @@ export default function SDLCDashboard() {
                               </div>
 
                               <div className="sdlc-form-group">
-                                <label>پرامپت سیستم</label>
+                                <label>{t('system_prompt')}</label>
                                 <textarea
                                   value={newProject.agents[key].system_prompt}
                                   onChange={(e) => updateAgent(key, 'system_prompt', e.target.value)}
@@ -1961,7 +1961,7 @@ export default function SDLCDashboard() {
 
                               <div className="sdlc-form-row">
                                 <div className="sdlc-form-group">
-                                  <label>زمان‌بندی (ثانیه)</label>
+                                  <label>{t('timeout_seconds')}</label>
                                   <input
                                     type="number" min="30" max="3600"
                                     value={newProject.agents[key].timeout_seconds}
@@ -1969,7 +1969,7 @@ export default function SDLCDashboard() {
                                   />
                                 </div>
                                 <div className="sdlc-form-group">
-                                  <label>حداکثر تلاش مجدد</label>
+                                  <label>{t('max_retries')}</label>
                                   <input
                                     type="number" min="0" max="10"
                                     value={newProject.agents[key].max_retries}
@@ -1979,7 +1979,7 @@ export default function SDLCDashboard() {
                               </div>
 
                               <div className="sdlc-form-group">
-                                <label>Install Command (نصب وابستگی‌ها)</label>
+                                <label>{t('install_command')} ({t('install_dependencies')})</label>
                                 <input
                                   type="text" dir="ltr"
                                   value={newProject.agents[key].setup_command || ''}
@@ -1992,7 +1992,7 @@ export default function SDLCDashboard() {
                               </div>
 
                               <div className="sdlc-form-group">
-                                <label>Run Command (دکمهٔ ▶) <UiTag id="M4-3C" name="RunCommand" /></label>
+                                <label>{t('run_command')} (▶) <UiTag id="M4-3C" name="RunCommand" /></label>
                                 <input
                                   type="text" dir="ltr"
                                   value={newProject.agents[key].run_command || ''}
@@ -2068,20 +2068,20 @@ export default function SDLCDashboard() {
                     </div>
 
                     <div className="sdlc-review-section">
-                      <h4>جریان کار</h4>
-                      <div className="sdlc-review-row"><span>مراحل</span><span>{newProject.workflow.stages.map(s => stageLabel(s)).join(' → ')}</span></div>
+                      <h4>{t('workflow')}</h4>
+                      <div className="sdlc-review-row"><span>مراحل</span><span>{newProject.workflow.stages.map(s => stageLabel(s, t)).join(' → ')}</span></div>
                       <div className="sdlc-review-row"><span>اجرای ترتیبی</span><span>{newProject.workflow.sequential ? 'بله' : 'خیر'}</span></div>
-                      <div className="sdlc-review-row"><span>حداکثر بازبینی</span><span>{newProject.workflow.max_revision_attempts}</span></div>
+                      <div className="sdlc-review-row"><span>{t('max_revisions')}</span><span>{newProject.workflow.max_revision_attempts}</span></div>
                       <div className="sdlc-review-row"><span>تأیید تحلیل</span><span>{newProject.workflow.require_analysis_approval ? 'الزامی' : 'اختیاری'}</span></div>
                       <div className="sdlc-review-row"><span>تصمیم‌های خودکار</span><span>{autonomySummary(newProject.workflow)}</span></div>
                       <div className="sdlc-review-row"><span>تأیید نهایی</span><span>{newProject.workflow.require_final_human_approval ? 'الزامی' : 'اختیاری'}</span></div>
                     </div>
 
                     <div className="sdlc-review-section">
-                      <h4>عامل‌ها</h4>
+                      <h4>{t('agents')}</h4>
                       {['analysis', 'backend', 'n8n', 'frontend', 'qa'].map(key => (
                         <div key={key} className="sdlc-review-row">
-                          <span>{stageLabel(key)}</span>
+                          <span>{stageLabel(key, t)}</span>
                           {newProject.agents[key]?.enabled
                             ? <span className="sdlc-badge green">فعال</span>
                             : <span className="sdlc-badge gray">غیرفعال</span>
@@ -2426,7 +2426,7 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare }
         <div className="sdlc-repo-fields">
           {repo.mode === 'existing' && (
             <div className="sdlc-form-group">
-              <label>آدرس ریپو در GitHub</label>
+              <label>{t('github_repo_url')}</label>
               <input dir="ltr" value={repo.url} onChange={e => onChange({ url: e.target.value })} placeholder="https://github.com/owner/repo" />
             </div>
           )}
@@ -2443,7 +2443,7 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare }
             </>
           )}
           <div className="sdlc-form-group">
-            <label>GitHub Token</label>
+            <label>{t('github_token')}</label>
             <input
               type="password" dir="ltr" autoComplete="off" value={repo.github_token}
               onChange={e => onChange({ github_token: e.target.value })}
@@ -2451,7 +2451,7 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare }
             />
             <small className="sdlc-intervention-hint">
               رمزنگاری‌شده جدا از فایل پروژه ذخیره می‌شود. دسترسی لازم: توکن classic با scope <code dir="ltr">repo</code>، یا fine-grained با
-              Contents و Pull requests (Read/Write){repo.mode === 'create' ? ' و Administration (Read/Write) برای ساخت ریپو' : ''}.
+              {t('contents_pull_requests')}{repo.mode === 'create' ? ` و ${t('administration')} برای ساخت ریپو` : ''}.
             </small>
             {repo.token_saved && (
               <label className="sdlc-checkbox-label">
@@ -2499,15 +2499,15 @@ function StageRepoActions({ task, project, onDone }) {
             <span dir="ltr" className="sdlc-project-repo-target">
               {agent.repository.url
                 ? <a href={agent.repository.url} target="_blank" rel="noreferrer">{agent.repository.url}</a>
-                : <>new repo, created on the first push{agent.repository.private ? ' (private)' : ''}</>}
+                : <>{t('new_repo_message')}{agent.repository.private ? ` (${t('private')})` : ''}</>}
             </span>
           </div>
           <div className="sdlc-project-repo-buttons">
             <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => call(stage, 'validate', 'A3 GitHubValidate', d => d.status === 'valid'
               ? `✅ دسترسی تأیید شد: ${d.owner}/${d.repo}${d.will_create ? ' (در اولین push ساخته می‌شود)' : ''}`
               : `❌ ${d.message}`)}>بررسی دسترسی</button>
-            <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => call(stage, 'commit-push', 'A4 CommitPush', d => `✅ ${d.message}\n\nCommit: ${d.commit_sha}\nBranch: ${d.branch}\nRepo: ${d.repository_url}`)}>Commit و Push</button>
-            <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => call(stage, 'create-pr', 'A5 PullRequest', d => `✅ ${d.message}\n\nPR #${d.pr_number}\nURL: ${d.pr_url}`)}>Pull Request</button>
+            <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => call(stage, 'commit-push', 'A4 CommitPush', d => `✅ ${d.message}\n\nCommit: ${d.commit_sha}\nBranch: ${d.branch}\nRepo: ${d.repository_url}`)}>Commit {t('and')} Push</button>
+            <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => call(stage, 'create-pr', 'A5 PullRequest', d => `✅ ${d.message}\n\nPR #${d.pr_number}\nURL: ${d.pr_url}`)}>{t('pull_request')}</button>
           </div>
         </div>
       ))}

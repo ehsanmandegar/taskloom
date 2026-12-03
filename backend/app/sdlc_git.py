@@ -30,10 +30,18 @@ class GitHubError(RuntimeError):
     pass
 
 
-def task_branch(task: SDLCTask) -> str:
-    """The task's branch: its identifier (SDLC-1001). Tasks created by older versions keep the branch
-    recorded in `task.repos` (see prepare_task_branch)."""
-    return task_branch_name(task.base_task.task_id)
+def task_branch(task: SDLCTask, strategy: str = "multi_repository", stage: str = "") -> str:
+    """The task's branch: its identifier (STSC-1001) in multi-repo, {id}-{stage} in monorepo.
+    
+    Tasks created by older versions keep the branch recorded in `task.repos` (see prepare_task_branch).
+    
+    Args:
+        task: The SDLC task
+        strategy: "monorepo" or "multi_repository"
+        stage: Stage name (required for monorepo mode)
+    """
+    from .git_flow import task_stage_branch_name
+    return task_stage_branch_name(task.base_task.task_id, stage if stage else None, strategy)
 
 
 async def git_root(path: Path) -> Path | None:
@@ -43,25 +51,52 @@ async def git_root(path: Path) -> Path | None:
 
 
 async def prepare_task_branch(task: SDLCTask, workdir: Path, base_branch: str = SANDBOX,
-                              token: str | None = None, auto_stash: bool = False) -> TaskRepo | None:
+                              token: str | None = None, auto_stash: bool = False,
+                              strategy: str = "multi_repository", stage: str = "") -> TaskRepo | None:
     """Put the repository containing `workdir` on the task's branch, creating it from the latest `sandbox` once.
 
     `base_branch` is accepted for compatibility and ignored: every task branch starts from `sandbox`, and a
     missing `sandbox` is an error (SandboxMissingError), never a silent fallback to develop/main/HEAD.
+    
+    In monorepo mode: creates stage branch ({task_id}-{stage}) from integration branch ({task_id}).
+    In multi-repository mode: creates task branch ({task_id}) from sandbox.
+    
     Raises RuntimeError when the repository has uncommitted changes on another branch, so work from
     different tasks (or from the user) is never mixed into one branch.
+    
+    Args:
+        task: The SDLC task
+        workdir: Working directory (must be inside the repository)
+        base_branch: Legacy parameter, ignored (always uses sandbox)
+        token: GitHub token for fetch operations
+        auto_stash: Automatically stash uncommitted changes on other branches
+        strategy: "monorepo" or "multi_repository"
+        stage: Stage name (required for monorepo mode)
     """
     root = await git_root(workdir)
     if root is None:
         return None
     key = str(root)
     recorded = task.repos.get(key)
-    branch = recorded.branch if recorded else task_branch(task)
+    
+    # Determine branch name based on strategy
+    if recorded:
+        branch = recorded.branch
+    else:
+        branch = task_branch(task, strategy, stage)
+    
     if auto_stash:
         await stash_leftovers(task, root, branch)
     current, _ = await task_branch_preflight(root, branch, confirmed_dirty_worktree=True)
     repo = GitRepo(root, token)
-    info = await create_task_branch(repo, task.base_task.task_id, branch if recorded else None)
+    
+    # Create branch based on strategy
+    if strategy == "monorepo" and stage:
+        from .git_flow import create_stage_branch_from_integration
+        info = await create_stage_branch_from_integration(repo, task.base_task.task_id, stage)
+    else:
+        info = await create_task_branch(repo, task.base_task.task_id, branch if recorded else None)
+    
     if info.created:
         task.base_task.logs.append(f"Created `{branch}` from the latest `{SANDBOX}` ({info.base_sha[:10]})")
     if current != branch:
@@ -151,7 +186,17 @@ async def ensure_workspace(project, stage: str, token: str | None, persist=None,
     create:   fully automatic: init the repo, give it an initial commit and its base branch, pick a name when
               none was set, and create the private GitHub repo when a token is available. The name/URL that
               were decided are written back to the project (`persist`) so the forms show them.
+    
+    In monorepo mode: sets up the shared repository for all stages.
+    In multi-repository mode: sets up the stage-specific repository.
     """
+    from .models import RepositoryStrategy
+    
+    # For monorepo, initialize the shared repository once
+    if project.repository_strategy == RepositoryStrategy.monorepo:
+        return await ensure_monorepo_workspace(project, token, persist, log)
+    
+    # For multi-repository, initialize stage-specific repository (existing behavior)
     repository = project.stage_repository(stage)
     path = Path(project.stage_path(stage)).expanduser()
     token = resolve_token(token)

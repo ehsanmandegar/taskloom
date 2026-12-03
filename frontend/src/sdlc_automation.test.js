@@ -22,11 +22,19 @@ test('the task dialog posts the opinion to the send-back endpoint from the Statu
 });
 
 test('durations read naturally', () => {
+  // Without t (fallback to Persian)
   assert.equal(formatDuration(null), '—');
   assert.equal(formatDuration(42.4), '42 ثانیه');
   assert.equal(formatDuration(125), '2 دقیقه و 5 ثانیه');
   assert.equal(formatDuration(180), '3 دقیقه');
   assert.equal(formatDuration(3720), '1 ساعت و 2 دقیقه');
+  
+  // With mock t function (English)
+  const mockT = key => ({seconds: 'seconds', minutes: 'minutes', hours: 'hours', and: 'and'}[key] || key);
+  assert.equal(formatDuration(42, mockT), '42 seconds');
+  assert.equal(formatDuration(125, mockT), '2 minutes and 5 seconds');
+  assert.equal(formatDuration(180, mockT), '3 minutes');
+  assert.equal(formatDuration(3720, mockT), '1 hours and 2 minutes');
 });
 
 test('percentages and risk tones', () => {

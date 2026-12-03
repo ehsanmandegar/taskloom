@@ -2844,6 +2844,267 @@ class SDLCTaskManager:
         return tasks
 # ===== OLLAMA CODING AGENT =====
 
+class OpenAICodingAgent:
+    """Agent using OpenAI-compatible API (OpenAI, Avalai, etc.)"""
+    
+    def __init__(self, api_key: str, base_url: str = "https://api.openai.com/v1", model: str = "gpt-4"):
+        self.api_key = api_key
+        self.base_url = base_url.rstrip('/')
+        self.model = model
+    
+    async def run(
+        self,
+        messages: list[dict],
+        workdir: Path,
+        extra_read_dirs: list[Path] | None = None,
+    ) -> tuple[str, list[Change]]:
+        """Run the agent with OpenAI-compatible API"""
+        tools = [
+            {
+                "type": "function",
+                "function": {
+                    "name": "read_file",
+                    "description": "Read the content of a file",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Relative path to the file"}
+                        },
+                        "required": ["path"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "write_file",
+                    "description": "Write content to a file",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Relative path to the file"},
+                            "content": {"type": "string", "description": "Content to write"}
+                        },
+                        "required": ["path", "content"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "list_files",
+                    "description": "List files in a directory",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Relative path to the directory"}
+                        },
+                        "required": ["path"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "search_files",
+                    "description": "Search for files matching a pattern",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "pattern": {"type": "string", "description": "Glob pattern (e.g., '**/*.ts')"}
+                        },
+                        "required": ["pattern"]
+                    }
+                }
+            },
+            {
+                "type": "function",
+                "function": {
+                    "name": "delete_file",
+                    "description": "Delete a file",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "path": {"type": "string", "description": "Relative path to the file"}
+                        },
+                        "required": ["path"]
+                    }
+                }
+            },
+        ]
+        
+        return await self._call_openai_with_tools(messages, tools, workdir, extra_read_dirs=extra_read_dirs)
+    
+    async def _call_openai_with_tools(
+        self,
+        messages: list[dict],
+        tools: list[dict],
+        workdir: Path,
+        max_iterations: int = 10,
+        extra_read_dirs: list[Path] | None = None,
+    ) -> tuple[str, list[Change]]:
+        """Call OpenAI-compatible API with tool calling support"""
+        import urllib.request
+        import json
+        
+        changes = []
+        iteration = 0
+        
+        while iteration < max_iterations:
+            payload = {
+                "model": self.model,
+                "messages": messages,
+                "tools": tools,
+            }
+            
+            try:
+                req = urllib.request.Request(
+                    f"{self.base_url}/chat/completions",
+                    data=json.dumps(payload).encode(),
+                    headers={
+                        "Content-Type": "application/json",
+                        "Authorization": f"Bearer {self.api_key}",
+                    },
+                    method="POST",
+                )
+                
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    response = json.loads(resp.read())
+                    
+                    choice = response.get("choices", [{}])[0]
+                    message = choice.get("message", {})
+                    tool_calls = message.get("tool_calls", [])
+                    
+                    if tool_calls:
+                        # Add assistant message to history
+                        messages.append({
+                            "role": "assistant",
+                            "content": message.get("content") or None,
+                            "tool_calls": tool_calls,
+                        })
+                        
+                        # Execute each tool call
+                        for tool_call in tool_calls:
+                            tool_id = tool_call.get("id")
+                            tool_name = tool_call.get("function", {}).get("name")
+                            raw_args = tool_call.get("function", {}).get("arguments", "{}")
+                            
+                            if isinstance(raw_args, str):
+                                try:
+                                    tool_args = json.loads(raw_args) if raw_args.strip() else {}
+                                except json.JSONDecodeError:
+                                    tool_args = {}
+                            else:
+                                tool_args = raw_args
+                            
+                            # Execute tool
+                            result = await self._execute_tool(tool_name, tool_args, workdir, extra_read_dirs)
+                            
+                            # Record file changes
+                            if tool_name == "write_file":
+                                file_path = tool_args.get("path")
+                                if file_path:
+                                    changes.append(Change(
+                                        file=file_path,
+                                        description="Modified by OpenAI agent",
+                                        kind="created" if not (workdir / file_path).exists() else "modified"
+                                    ))
+                            elif tool_name == "delete_file":
+                                file_path = tool_args.get("path")
+                                if file_path:
+                                    changes.append(Change(
+                                        file=file_path,
+                                        description="Deleted by OpenAI agent",
+                                        kind="deleted"
+                                    ))
+                            
+                            # Add tool result to messages
+                            messages.append({
+                                "role": "tool",
+                                "tool_call_id": tool_id,
+                                "content": json.dumps(result),
+                            })
+                    else:
+                        # No tool calls, return final response
+                        final_response = message.get("content", "") or ""
+                        return final_response, changes
+                        
+            except Exception as exc:
+                raise RuntimeError(f"OpenAI API call failed: {exc}") from exc
+            
+            iteration += 1
+        
+        raise RuntimeError(f"Maximum iterations ({max_iterations}) reached")
+    
+    async def _execute_tool(self, tool_name: str, args: dict, workdir: Path, extra_read_dirs: list[Path] | None = None) -> dict:
+        """Execute a tool call (shared with Ollama agent)"""
+        def _resolve_read_path(raw: str) -> Path | None:
+            candidate = (workdir / raw).resolve()
+            if candidate.is_relative_to(workdir):
+                return candidate
+            for extra in (extra_read_dirs or []):
+                candidate = (extra / raw).resolve()
+                if candidate.is_relative_to(extra):
+                    return candidate
+            return None
+        
+        if tool_name == "read_file":
+            path = _resolve_read_path(args.get("path", ""))
+            if not path or not path.is_file():
+                return {"success": False, "error": "File not found or access denied"}
+            try:
+                content = path.read_text(encoding="utf-8", errors="replace")
+                return {"success": True, "content": content}
+            except Exception as e:
+                return {"success": False, "error": str(e)}
+        
+        elif tool_name == "write_file":
+            raw_path = args.get("path", "")
+            resolved = (workdir / raw_path).resolve()
+            if not resolved.is_relative_to(workdir):
+                return {"success": False, "error": "Cannot write outside workdir"}
+            try:
+                resolved.parent.mkdir(parents=True, exist_ok=True)
+                resolved.write_text(args.get("content", ""), encoding="utf-8")
+                return {"success": True}
+            except Exception as e:
+                return {"success": False, "error": str(e)}
+        
+        elif tool_name == "list_files":
+            path = _resolve_read_path(args.get("path", "."))
+            if not path or not path.is_dir():
+                return {"success": False, "error": "Directory not found"}
+            try:
+                entries = [str(p.relative_to(path)) for p in path.iterdir()]
+                return {"success": True, "files": entries}
+            except Exception as e:
+                return {"success": False, "error": str(e)}
+        
+        elif tool_name == "search_files":
+            pattern = args.get("pattern", "")
+            try:
+                from pathlib import Path
+                matches = [str(p.relative_to(workdir)) for p in workdir.glob(pattern) if p.is_file()]
+                return {"success": True, "files": matches}
+            except Exception as e:
+                return {"success": False, "error": str(e)}
+        
+        elif tool_name == "delete_file":
+            raw_path = args.get("path", "")
+            resolved = (workdir / raw_path).resolve()
+            if not resolved.is_relative_to(workdir):
+                return {"success": False, "error": "Cannot delete outside workdir"}
+            try:
+                if resolved.is_file():
+                    resolved.unlink()
+                    return {"success": True}
+                return {"success": False, "error": "File not found"}
+            except Exception as e:
+                return {"success": False, "error": str(e)}
+        
+        return {"success": False, "error": f"Unknown tool: {tool_name}"}
+
+
 class OllamaCodingAgent:
     """Coding agent that uses Ollama with tool calling to edit files"""
     
@@ -3002,7 +3263,7 @@ class OllamaCodingAgent:
         messages: list[dict],
         tools: list[dict],
         workdir: Path,
-        max_iterations: int = 40,
+        max_iterations: int = 10,
         extra_read_dirs: list[Path] | None = None,
     ) -> tuple[str, list[Change]]:
         """Call Ollama with tool calling support"""
@@ -3019,7 +3280,6 @@ class OllamaCodingAgent:
                 "model": self.model,
                 "messages": messages,
                 "tools": tools,
-                "tool_choice": "auto",
                 "stream": False,
                 "temperature": 0.3,
             }
@@ -3032,7 +3292,7 @@ class OllamaCodingAgent:
                     method="POST",
                 )
                 
-                with urllib.request.urlopen(req, timeout=300) as resp:
+                with urllib.request.urlopen(req, timeout=600) as resp:
                     response = json.loads(resp.read())
                     
                     # Check for tool calls

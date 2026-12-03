@@ -70,6 +70,26 @@ def task_branch_name(task_id: str) -> str:
     return name
 
 
+def task_stage_branch_name(task_id: str, stage: str | None, strategy: str = "multi_repository") -> str:
+    """Generate strategy-aware branch name for a task stage.
+    
+    In monorepo mode: {task_id}-{stage} (e.g., "STSC-1001-backend")
+    In multi_repository mode: {task_id} (e.g., "STSC-1001")
+    
+    Args:
+        task_id: The task identifier
+        stage: The stage name (e.g., "backend", "frontend")
+        strategy: "monorepo" or "multi_repository"
+    
+    Returns:
+        Branch name string
+    """
+    base = task_branch_name(task_id)
+    if strategy == "monorepo" and stage:
+        return f"{base}-{stage}"
+    return base
+
+
 def release_branch_name(version: str) -> str:
     return f"{RELEASE_PREFIX}{version}"
 
@@ -318,6 +338,237 @@ async def create_task_branch(repo: GitRepo, task_id: str, branch: str | None = N
         if head is None:  # Git said OK but the ref is not there: do not pretend
             raise GitFlowError(f"Branch `{name}` was not created")
         return TaskBranch(name, not remote, base_sha, head)
+
+
+async def create_integration_branch(repo: GitRepo, task_id: str) -> TaskBranch:
+    """Create the task's integration branch from sandbox (monorepo workflow).
+    
+    The integration branch ({task_id}) serves as:
+    - The base for all stage branches ({task_id}-{stage})
+    - The collection point where completed stage branches are merged
+    - The source for the final PR to the base branch
+    
+    Returns:
+        TaskBranch with integration branch metadata
+    """
+    return await create_task_branch(repo, task_id)
+
+
+async def create_stage_branch_from_integration(repo: GitRepo, task_id: str, stage: str) -> TaskBranch:
+    """Create a stage branch ({task_id}-{stage}) from the task's integration branch (monorepo workflow).
+    
+    The stage branch is created from the integration branch, not from sandbox.
+    If the integration branch does not exist yet, it is created first.
+    
+    Args:
+        repo: The Git repository
+        task_id: The task identifier (e.g., "STSC-1001")
+        stage: The stage name (e.g., "backend")
+    
+    Returns:
+        TaskBranch for the stage branch
+    """
+    integration_branch = task_branch_name(task_id)
+    stage_branch = f"{integration_branch}-{stage}"
+    assert_not_protected(stage_branch, "create a stage branch on")
+    
+    async with repo_lock(repo.root, f"create stage branch {stage_branch}"):
+        # Reuse existing stage branch
+        local = await repo.rev(f"refs/heads/{stage_branch}")
+        if local:
+            return TaskBranch(stage_branch, False, local, local)
+        
+        # Ensure the integration branch exists first
+        await repo.fetch()
+        int_local = await repo.rev(f"refs/heads/{integration_branch}")
+        int_remote = await repo.rev(f"refs/remotes/origin/{integration_branch}")
+        if int_local is None and int_remote is None:
+            # Create integration branch from sandbox
+            source = await sandbox_ref(repo)
+            await repo.run("branch", "--no-track", integration_branch, source, check=True)
+        
+        # Create stage branch from integration branch
+        int_source = f"origin/{integration_branch}" if int_remote and not int_local else integration_branch
+        base_sha = await repo.rev(int_source) or ""
+        
+        remote_stage = await repo.rev(f"refs/remotes/origin/{stage_branch}")
+        source = f"origin/{stage_branch}" if remote_stage else int_source
+        
+        await repo.run("branch", "--no-track", stage_branch, source, check=True)
+        head = await repo.rev(f"refs/heads/{stage_branch}")
+        if head is None:
+            raise GitFlowError(f"Stage branch `{stage_branch}` was not created")
+        return TaskBranch(stage_branch, not remote_stage, base_sha, head)
+
+
+@dataclass
+class StageIntegrationResult:
+    stage: str
+    already_merged: bool
+    merge_commit_sha: str
+    stage_branch_head: str
+    integration_before_sha: str
+    integration_after_sha: str
+    files: list[str]
+    log: list[str]
+
+
+async def merge_stage_into_integration(repo: GitRepo, task_id: str, stage: str) -> StageIntegrationResult:
+    """Merge a completed stage branch into the task's integration branch (monorepo workflow).
+    
+    Merge order determines how conflicts appear. Caller is responsible for invoking stages
+    in a sensible order (e.g., analysis → backend → frontend → qa).
+    
+    Conflicts abort the merge and leave the integration branch as it was.
+    Push failures roll back the local merge.
+    
+    Args:
+        repo: The Git repository
+        task_id: The task identifier (e.g., "STSC-1001")
+        stage: The stage that completed (e.g., "backend")
+    
+    Returns:
+        StageIntegrationResult with merge details
+    """
+    stage_branch = f"{task_branch_name(task_id)}-{stage}"
+    integration_branch = task_branch_name(task_id)
+    assert_not_protected(stage_branch, "merge")
+    
+    async with repo_lock(repo.root, f"merge {stage_branch} into {integration_branch}"):
+        await repo.fetch()
+        
+        head = await ensure_local_branch(repo, stage_branch)
+        
+        # Check for uncommitted changes in the stage's worktree
+        stage_workspace = await _worktree_of(repo, stage_branch)
+        if stage_workspace is not None and await repo.dirty_tracked(stage_workspace):
+            raise GitFlowError(
+                f"Stage branch `{stage_branch}` has uncommitted changes in {stage_workspace}; "
+                "commit them before merging into the integration branch"
+            )
+        
+        integration = await ensure_local_branch(repo, integration_branch)
+        
+        # Already merged?
+        if await repo.is_ancestor(head, integration):
+            merge_sha = await find_merge_commit(repo, head, integration)
+            return StageIntegrationResult(
+                stage=stage, already_merged=True,
+                merge_commit_sha=merge_sha, stage_branch_head=head,
+                integration_before_sha=integration, integration_after_sha=integration,
+                files=[], log=repo.log,
+            )
+        
+        async with branch_workspace(repo, integration_branch) as workspace:
+            before = await repo.out("rev-parse", "HEAD", cwd=workspace)
+            code, output = await repo.run(
+                "merge", "--no-ff", "--no-edit",
+                "-m", f"Merge stage {stage} of {task_id} into {integration_branch}",
+                stage_branch, cwd=workspace, identity=True
+            )
+            if code:
+                _, unmerged = await repo.run("diff", "--name-only", "--diff-filter=U", cwd=workspace)
+                files = [line.strip() for line in unmerged.splitlines() if line.strip()]
+                await repo.run("merge", "--abort", cwd=workspace)
+                if await repo.out("rev-parse", "HEAD", cwd=workspace) != before:
+                    raise GitFlowError(
+                        f"Merge of `{stage_branch}` failed and `{integration_branch}` moved unexpectedly; "
+                        "inspect it manually"
+                    )
+                if files:
+                    raise MergeConflictError(
+                        f"Merge conflict merging `{stage_branch}` into `{integration_branch}` in: "
+                        + ", ".join(files) + f". `{integration_branch}` was not changed.",
+                        files
+                    )
+                raise GitFlowError(
+                    f"Merging `{stage_branch}` into `{integration_branch}` failed: {output.strip()[:500]}"
+                )
+            after = await repo.out("rev-parse", "HEAD", cwd=workspace)
+            try:
+                await repo.push(integration_branch)
+            except GitFlowError:
+                await repo.run("reset", "--hard", before, cwd=workspace)
+                raise
+            _, changed = await repo.run("diff", "--name-only", before, after, cwd=workspace)
+        
+        parents = (await repo.out("rev-list", "--parents", "-n", "1", after)).split()
+        if after == before or len(parents) < 3:
+            raise GitFlowError(f"Git did not create a merge commit for `{stage_branch}`")
+        
+        return StageIntegrationResult(
+            stage=stage, already_merged=False,
+            merge_commit_sha=after, stage_branch_head=head,
+            integration_before_sha=before, integration_after_sha=after,
+            files=[line.strip() for line in changed.splitlines() if line.strip()],
+            log=repo.log,
+        )
+
+
+async def setup_monorepo_task_worktree(repo: GitRepo, task_id: str, stage: str, worktree_path: Path) -> str:
+    """Set up an isolated worktree for a stage in a monorepo task (monorepo workflow).
+    
+    Creates:
+    1. The task integration branch if it doesn't exist
+    2. The stage branch from the integration branch
+    3. A worktree checked out to the stage branch at worktree_path
+    
+    Returns:
+        The stage branch name
+    """
+    stage_info = await create_stage_branch_from_integration(repo, task_id, stage)
+    stage_branch = stage_info.name
+    
+    # Check if a worktree already exists at this path
+    code, output = await repo.run("worktree", "list", "--porcelain")
+    for line in output.splitlines():
+        if line.startswith("worktree ") and Path(line[len("worktree "):].strip()).resolve() == worktree_path.resolve():
+            return stage_branch
+    
+    worktree_path.parent.mkdir(parents=True, exist_ok=True)
+    async with repo_lock(repo.root, f"add worktree {stage_branch}"):
+        await repo.run("worktree", "add", str(worktree_path), stage_branch, check=True)
+    
+    return stage_branch
+
+
+async def cleanup_task_worktrees(repo: GitRepo, task_id: str, stages: list[str], worktrees_root: Path,
+                                  force: bool = False) -> list[str]:
+    """Remove worktrees created for a task (monorepo workflow).
+    
+    Safety: by default (force=False), refuses to remove worktrees with uncommitted changes.
+    
+    Args:
+        repo: The Git repository
+        task_id: The task identifier
+        stages: List of stages to clean up
+        worktrees_root: Root directory of task worktrees
+        force: If True, remove even with uncommitted changes (use with caution)
+    
+    Returns:
+        List of removed worktree paths as strings
+    """
+    removed = []
+    for stage in stages:
+        worktree_path = worktrees_root / task_id / stage
+        if not worktree_path.exists():
+            continue
+        # Safety check: do not remove uncommitted work
+        if not force and await repo.dirty_tracked(worktree_path):
+            raise GitFlowError(
+                f"Worktree at {worktree_path} has uncommitted changes. "
+                "Commit or stash them first, or use force=True to override."
+            )
+        await remove_worktree(repo, worktree_path)
+        removed.append(str(worktree_path))
+    # Clean up empty task directory
+    task_dir = worktrees_root / task_id
+    if task_dir.exists():
+        try:
+            task_dir.rmdir()  # only removes if empty
+        except OSError:
+            pass
+    return removed
 
 
 async def ensure_local_branch(repo: GitRepo, branch: str) -> str:

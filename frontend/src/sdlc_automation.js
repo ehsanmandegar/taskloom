@@ -3,15 +3,15 @@
 export const RISK_LABELS = {low: 'کم', medium: 'متوسط', high: 'زیاد'};
 export const riskTone = level => ({low: 'green', medium: 'amber', high: 'red'})[level] || 'gray';
 
-// Persian names of pipeline stages; "n8n" is a product name and stays as is.
-export const STAGE_LABELS = {
-  analysis: 'تحلیل',
-  backend: 'بک‌اند',
-  n8n: 'n8n',
-  frontend: 'فرانت‌اند',
-  qa: 'آزمون',
+// Stage label mapping - use with i18n: stageLabel(stage, t)
+export const STAGE_KEY_MAP = {
+  analysis: 'stage_name_analysis',
+  backend: 'stage_name_backend',
+  n8n: 'stage_name_n8n',
+  frontend: 'stage_name_frontend',
+  qa: 'stage_name_qa',
 };
-export const stageLabel = stage => STAGE_LABELS[stage] || stage;
+export const stageLabel = (stage, t) => t ? t(STAGE_KEY_MAP[stage] || stage) : stage;
 
 export const EVENT_LABELS = {
   created: {label: 'ایجاد', tone: 'gray'},
@@ -36,13 +36,28 @@ export function canSendBack(task) {
   return !Object.values(task.repos || {}).some(repo => repo.integration?.merged_into_develop);
 }
 
-export function formatDuration(seconds) {
+export function formatDuration(seconds, t) {
   if (seconds == null || Number.isNaN(seconds)) return '—';
   const total = Math.round(seconds);
-  if (total < 60) return `${total} ثانیه`;
-  if (total < 3600) return `${Math.floor(total / 60)} دقیقه${total % 60 ? ` و ${total % 60} ثانیه` : ''}`;
-  const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60);
-  return `${hours} ساعت${minutes ? ` و ${minutes} دقیقه` : ''}`;
+  
+  // If no translation function, fallback to Persian (backward compatibility)
+  if (!t) {
+    if (total < 60) return `${total} ثانیه`;
+    if (total < 3600) return `${Math.floor(total / 60)} دقیقه${total % 60 ? ` و ${total % 60} ثانیه` : ''}`;
+    const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60);
+    return `${hours} ساعت${minutes ? ` و ${minutes} دقیقه` : ''}`;
+  }
+  
+  // With translation
+  if (total < 60) return `${total} ${t('seconds')}`;
+  if (total < 3600) {
+    const mins = Math.floor(total / 60);
+    const secs = total % 60;
+    return secs ? `${mins} ${t('minutes')} ${t('and')} ${secs} ${t('seconds')}` : `${mins} ${t('minutes')}`;
+  }
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  return minutes ? `${hours} ${t('hours')} ${t('and')} ${minutes} ${t('minutes')}` : `${hours} ${t('hours')}`;
 }
 
 export const formatPercent = ratio => (ratio == null ? '—' : `${Math.round(ratio * 100)}٪`);

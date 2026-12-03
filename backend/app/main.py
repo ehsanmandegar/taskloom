@@ -2119,6 +2119,85 @@ async def refresh_provider_models(provider_id: str):
     return {"status": "success"}
 
 
+# ===== AGENT CHAT ENDPOINT =====
+
+@app.post("/api/agent/chat")
+async def agent_chat(request: dict):
+    """
+    Run a coding agent (Ollama or OpenAI-compatible) with tool calling.
+    
+    Request body:
+    {
+        "provider": "ollama" | "avalai" | "openai",
+        "model": "qwen3:4b",
+        "messages": [{"role": "user", "content": "..."}],
+        "workdir": "frontend",  // relative to project root
+        "extra_read_dirs": ["backend"]  // optional
+    }
+    """
+    from .services import OllamaCodingAgent, OpenAICodingAgent
+    from dotenv import load_dotenv
+    
+    load_dotenv()
+    
+    provider = request.get("provider", "ollama")
+    model = request.get("model")
+    messages = request.get("messages", [])
+    workdir_rel = request.get("workdir", ".")
+    extra_read_dirs_rel = request.get("extra_read_dirs", [])
+    
+    if not model:
+        raise HTTPException(400, "model is required")
+    if not messages:
+        raise HTTPException(400, "messages is required")
+    
+    # Resolve paths
+    project_root = Path(__file__).parent.parent.parent
+    workdir = (project_root / workdir_rel).resolve()
+    if not workdir.is_dir():
+        raise HTTPException(400, f"workdir '{workdir_rel}' does not exist")
+    
+    extra_read_dirs = []
+    for extra_rel in extra_read_dirs_rel:
+        extra_path = (project_root / extra_rel).resolve()
+        if extra_path.is_dir():
+            extra_read_dirs.append(extra_path)
+    
+    try:
+        if provider == "ollama":
+            base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+            agent = OllamaCodingAgent(base_url=base_url, model=model)
+        elif provider in ("avalai", "openai"):
+            if provider == "avalai":
+                api_key = os.getenv("AVALAI_API_KEY")
+                base_url = os.getenv("AVALAI_BASE_URL", "https://api.avalai.ir/v1")
+            else:  # openai
+                api_key = os.getenv("OPENAI_API_KEY")
+                base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
+            
+            if not api_key:
+                raise HTTPException(400, f"{provider.upper()}_API_KEY not set in .env")
+            
+            agent = OpenAICodingAgent(api_key=api_key, base_url=base_url, model=model)
+        else:
+            raise HTTPException(400, f"Unsupported provider: {provider}")
+        
+        response, changes = await agent.run(
+            messages=messages,
+            workdir=workdir,
+            extra_read_dirs=extra_read_dirs if extra_read_dirs else None,
+        )
+        
+        return {
+            "response": response,
+            "changes": [{"file": c.file, "kind": c.kind, "description": c.description} for c in changes],
+        }
+    except RuntimeError as exc:
+        raise HTTPException(500, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(500, f"Agent execution failed: {exc}") from exc
+
+
 @app.get("/api/sdlc/projects/{project_id}/ai-settings")
 async def get_project_ai_settings(project_id: str):
     """Get AI provider and model settings for a project"""

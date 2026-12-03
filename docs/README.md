@@ -1,74 +1,79 @@
-# مستندات Taskloom
+# Documentation
 
-Taskloom یک پلتفرم SDLC محلی است (FastAPI + React) که یک درخواست را از مراحل
-**تحلیل ← بک‌اند ← n8n ← فرانت‌اند ← QA** با عامل‌های هوش مصنوعی (Ollama / Codex / Claude Code)
-عبور می‌دهد و تصمیم نهایی (تأیید، commit، push، PR) را به انسان می‌سپارد.
+> **Note**: Most documentation has been moved to Stage-specific directories as part of TaskLoom's Monorepo architecture.
 
-| سند | محتوا |
-|---|---|
-| [architecture.md](architecture.md) | اجزای سیستم، جریان SDLC، ماشین وضعیت، ذخیره‌سازی |
-| [api.md](api.md) | Endpointها و اختلاف بین فرانت‌اند و بک‌اند |
-| [git-release-flow.md](git-release-flow.md) | استراتژی برنچ (`sandbox` / `develop` / برنچ هر تسک)، تأیید نهایی، مدیریت نسخه (release) — به انگلیسی |
-| [design-and-automation.md](design-and-automation.md) | design system (Radix Themes) و خودکارسازی SDLC: ریسک، تأیید خودکار، تلاش مجدد، نسخهٔ خودکار، خط زمانی و آمار — به انگلیسی |
-| [known-issues.md](known-issues.md) | ایرادهای پیدا‌شده در بازبینی کد، به ترتیب اولویت — نقطهٔ شروع بهبود |
-| [graphify/](graphify/) | گراف دانش کد (ساخته‌شده با graphify) |
+## Finding Documentation
 
-## گراف کد (graphify)
+TaskLoom uses a **Logical Repository per Stage** model. Each Stage owns its documentation:
 
-خروجی در `docs/graphify/` است:
+### Stage Documentation
 
-- `graph.html` — نمای تعاملی گراف؛ در مرورگر باز کنید.
-- `GRAPH_REPORT.md` — گزارش: God nodes، community‌ها، ارتباط‌های غیرمنتظره.
-- `graph.json` — دادهٔ خام گراف برای پرس‌وجو.
+- **[Analysis](../analysis/README.md)** - Overall architecture, requirements, specifications
+  - [Architecture](../analysis/docs/architecture/)
+  - [Requirements](../analysis/docs/requirements/)
+  - [Specifications](../analysis/docs/specifications/)
+  - [Workflows](../analysis/docs/workflows/)
+  - [Decisions](../analysis/docs/decisions/)
 
-ساخت گراف بدون LLM و فقط با تحلیل AST انجام می‌شود (هزینه‌ای ندارد). فایل‌های نادیده‌گرفته‌شده
-(داده‌های runtime، لاگ‌ها، فایل‌های backup و یادداشت‌های MODAL_*) در `.graphifyignore` در ریشهٔ repo تعریف شده‌اند.
+- **[Backend](../backend/README.md)** - Server implementation, API, Git operations
+  - [Development Guide](../backend/docs/development-guide.md)
+  - [Architecture](../backend/docs/architecture.md)
+  - [Testing Guide](../backend/docs/testing-guide.md)
 
-```bash
-pip install graphifyy
+- **[Frontend](../frontend/README.md)** - UI implementation, React components
+  - [Development Guide](../frontend/docs/development-guide.md)
+  - [UI Map](../frontend/docs/ui-map.md)
 
-# بازسازی گراف پس از تغییر کد
-python -m graphify update .
-rm -rf docs/graphify && mv graphify-out docs/graphify && rm -rf docs/graphify/cache
+- **[N8N](../n8n/README.md)** - Workflow automation, integrations
+  - [Development Guide](../n8n/docs/development-guide.md)
+  - [Workflow Guide](../n8n/docs/workflow-guide.md)
 
-# پرس‌وجو روی گراف
-python -m graphify query "SDLC stage transition" --graph docs/graphify/graph.json
-python -m graphify explain "SDLCTaskManager" --graph docs/graphify/graph.json
-python -m graphify path "create_sdlc_task" "OllamaAgentRunner" --graph docs/graphify/graph.json
-```
+- **[QA](../qa/README.md)** - Independent testing, validation
+  - [Testing Strategy](../qa/docs/testing-strategy.md)
+  - [Test Case Guidelines](../qa/docs/test-case-guidelines.md)
+  - [Execution Guide](../qa/docs/execution-guide.md)
 
-> برای استخراج معنایی (مستندات و ارتباط مفهومی) می‌توانید با `python -m graphify install --platform claude`
-> اسکیل graphify را در Claude Code نصب کنید و `/graphify .` را اجرا کنید.
+## Quick Links
 
+### Getting Started
+- [Root README](../README.md) - Project introduction and quick start
+- [TASKLOOM.bat](../TASKLOOM.bat) - Startup script
 
-## سیستم چند-مدلی AI
+### Architecture
+- [System Architecture](../analysis/docs/architecture/architecture.md) - Complete system design
+- [Backend Architecture](../backend/docs/architecture.md) - Backend specifics
+- [API Specifications](../analysis/docs/specifications/api.md) - API contracts
 
-TaskLoom از سیستم چند-مدلی مبتنی بر Ollama پشتیبانی می‌کند:
+### Development
+- [Backend Development](../backend/docs/development-guide.md) - Backend coding standards
+- [Frontend Development](../frontend/docs/development-guide.md) - Frontend coding standards
+- [Backend Testing](../backend/docs/testing-guide.md) - Backend test strategy
+- [QA Testing](../qa/docs/testing-strategy.md) - QA test strategy
 
-| سند | محتوا |
-|---|---|
-| [multi-model-ai-guide.md](multi-model-ai-guide.md) | راهنمای کامل سیستم چند-مدلی، نصب Ollama، پیکربندی مدل‌ها، عیب‌یابی |
-| [architecture.md](architecture.md#سیستم-چند-مدلی-ai) | معماری سیستم چند-مدلی در بخش پایانی |
+### Workflows
+- [Git & Release Flow](../analysis/docs/workflows/git-release-flow.md) - Branching and release strategy
+- [Design & Automation](../analysis/docs/workflows/design-and-automation.md) - SDLC automation
 
-### ویژگی‌های کلیدی سیستم چند-مدلی
+### Specifications
+- [Multi-Model AI Guide](../analysis/docs/specifications/multi-model-ai-guide.md) - AI system guide
+- [API Documentation](../analysis/docs/specifications/api.md) - Endpoint specifications
 
-1. **پشتیبانی از Ollama**: عامل کدنویسی پیش‌فرض با tool calling کامل
-2. **کشف پویا مدل‌ها**: دریافت خودکار مدل‌های نصب شده Ollama
-3. **پیکربندی پروژه**: هر پروژه تنظیمات مدل مستقل دارد
-4. **تخصیص مرحله‌ای**: هر مرحله SDLC می‌تواند مدل متفاوتی داشته باشد
-5. **ویرایش فایل واقعی**: Ollama می‌تواند فایل‌ها را واقعاً ویرایش کند
-6. **امنیت کامل**: validation مسیرها و محدودیت دستورات
-7. **سازگاری عقبرو**: Claude و Codex همچنان پشتیبانی می‌شوند
+## Documentation Principles
 
-### شروع سریع با Ollama
+1. **Stage Ownership**: Each Stage owns its documentation
+2. **Single Source of Truth**: No duplication across Stages
+3. **Clear Boundaries**: Implementation details stay with implementers
+4. **Cross-References**: Link to other Stage docs when needed
+5. **Living Documentation**: Update as system evolves
 
-```bash
-# نصب Ollama (از ollama.com)
-# دانلود مدل پیش‌فرض
-ollama pull qwen3.5:0.8b
+## For Agents
 
-# اجرای TaskLoom (به صورت خودکار با Ollama کار می‌کند)
-python main.py
-```
+When working on a task:
 
-برای اطلاعات بیشتر به [راهنمای سیستم چند-مدلی](multi-model-ai-guide.md) مراجعه کنید.
+1. **Start with your Stage README**: Read your Stage's README first
+2. **Read Stage documentation**: Review relevant docs in your Stage's `docs/` directory
+3. **Consult Analysis**: Read Analysis specs for contracts and requirements
+4. **Stay in your Stage**: Focus on your Stage's responsibilities
+
+**Don't guess - read the documentation first.**
+
