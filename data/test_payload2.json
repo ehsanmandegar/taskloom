@@ -1,0 +1,1 @@
+{"model":"qwen3.5:9b","messages":[{"role":"user","content":"List files using the list_files tool."}],"tools":[{"type":"function","function":{"name":"list_files","description":"List files","parameters":{"type":"object","properties":{"path":{"type":"string","default":"."}}}}}],"stream":false,"temperature":0.1}

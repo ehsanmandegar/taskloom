@@ -1,0 +1,9 @@
+{
+  "provider": "avalai",
+  "model": "gpt-6.1-terra",
+  "messages": [
+    {"role": "system", "content": "You are a helpful coding assistant."},
+    {"role": "user", "content": "List files in the 'src' directory."}
+  ],
+  "workdir": "frontend"
+}

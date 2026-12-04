@@ -23,6 +23,7 @@ from .runtime_adapter import RuntimeAdapter, RuntimeInfo, RuntimeStatus
 from .codex_runtime_adapter import CodexRuntimeAdapter
 from .claude_runtime_adapter import ClaudeRuntimeAdapter
 from .ollama_runtime_adapter import OllamaRuntimeAdapter
+from .avalai_runtime_adapter import AvalaRuntimeAdapter
 
 
 class RuntimeRegistry:
@@ -42,6 +43,7 @@ class RuntimeRegistry:
         self.register(CodexRuntimeAdapter())
         self.register(ClaudeRuntimeAdapter())
         self.register(OllamaRuntimeAdapter())
+        self.register(AvalaRuntimeAdapter())
     
     def register(self, adapter: RuntimeAdapter):
         """

@@ -129,6 +129,19 @@ BUILTIN_PROFILES = {
         max_retries=2,
     ),
     
+    "avalai": ExecutionProfile(
+        id="avalai",
+        name="AVALAI",
+        description="Use AVALAI API with GPT models",
+        preferred_provider="avalai",
+        preferred_model="gpt-6.1-terra",
+        fallback_provider="ollama",
+        timeout_seconds=2400,
+        max_retries=2,
+        allow_cloud=True,
+        allow_local=False,
+    ),
+    
     "analysis-focused": ExecutionProfile(
         id="analysis-focused",
         name="Analysis Focused",

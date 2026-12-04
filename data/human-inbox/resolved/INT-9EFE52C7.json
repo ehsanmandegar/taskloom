@@ -1,0 +1,20 @@
+{
+  "id": "INT-9EFE52C7",
+  "task_id": "SDLC-1013",
+  "requesting_agent": "frontend",
+  "reason": "Interrupted: the server restarted during frontend",
+  "description": "Taskloom stopped while the frontend stage was running, so its result was lost. Files the agent had already changed are still in its working folder.\n\nAnswer 'resume' to run frontend again (you may add guidance), or 'stop'.",
+  "context": {
+    "kind": "interrupted",
+    "stage": "frontend"
+  },
+  "expected_action": "",
+  "response_options": [
+    "resume",
+    "stop"
+  ],
+  "created_at": "2026-12-03 17:22:47.937613+00:00",
+  "responded_at": "2026-12-03 17:45:24.834006+00:00",
+  "response": "stop",
+  "status": "responded"
+}

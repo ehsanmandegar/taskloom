@@ -1,0 +1,1 @@
+{"model":"gpt-6.1-terra","messages":[{"role":"user","content":"List files in current directory"}],"tools":[{"type":"function","function":{"name":"list_files","description":"List files in a directory","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}}}]}

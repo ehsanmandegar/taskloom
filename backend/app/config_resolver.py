@@ -334,6 +334,7 @@ class ConfigurationResolver:
             "anthropic": "claude-3-5-sonnet-20241022",
             "codex": "codex",
             "claude": "claude",
+            "avalai": "gpt-6.1-terra",
         }
         return defaults.get(provider, "")
     

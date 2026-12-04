@@ -315,8 +315,6 @@ export default function ProjectBuilder({onCreated}) {
                     </div>
                   </div>
                 )}
-              </div>
-            )}
             
             {mode === 'classic' && result ? (
               <div className="sdlc-form-body">
@@ -386,23 +384,27 @@ export default function ProjectBuilder({onCreated}) {
                   </label>
                 </div>
                 
-                <fieldset className="sdlc-builder-autonomy">
-                  <legend>{t('project_builder_autonomy_legend')}</legend>
-                  {AUTONOMY_OPTIONS.map(option => (
-                    <label key={option.value} className={form.autonomy === option.value ? 'selected' : ''}>
-                      <input type="radio" name="builder-autonomy" value={option.value} checked={form.autonomy === option.value} onChange={() => set({autonomy: option.value})} />
-                      <span><b>{option.label}</b><small>{option.hint}</small></span>
+                {showAdvanced && (
+                  <>
+                    <fieldset className="sdlc-builder-autonomy">
+                      <legend>{t('project_builder_autonomy_legend')}</legend>
+                      {AUTONOMY_OPTIONS.map(option => (
+                        <label key={option.value} className={form.autonomy === option.value ? 'selected' : ''}>
+                          <input type="radio" name="builder-autonomy" value={option.value} checked={form.autonomy === option.value} onChange={() => set({autonomy: option.value})} />
+                          <span><b>{option.label}</b><small>{option.hint}</small></span>
+                        </label>
+                      ))}
+                    </fieldset>
+                    <div className="sdlc-form-group">
+                      <label htmlFor="builder-dir">{t('project_builder_dir_label')} <small>{t('project_builder_dir_optional')}</small></label>
+                      <input id="builder-dir" type="text" dir="ltr" value={form.baseDir} onChange={event => set({baseDir: event.target.value})} placeholder={t('project_builder_dir_placeholder')} />
+                    </div>
+                    <label className="sdlc-builder-check">
+                      <input type="checkbox" checked={form.useAi} onChange={event => set({useAi: event.target.checked})} />
+                      <span>{t('project_builder_use_ai_label')}</span>
                     </label>
-                  ))}
-                </fieldset>
-                <div className="sdlc-form-group">
-                  <label htmlFor="builder-dir">{t('project_builder_dir_label')} <small>{t('project_builder_dir_optional')}</small></label>
-                  <input id="builder-dir" type="text" dir="ltr" value={form.baseDir} onChange={event => set({baseDir: event.target.value})} placeholder={t('project_builder_dir_placeholder')} />
-                </div>
-                <label className="sdlc-builder-check">
-                  <input type="checkbox" checked={form.useAi} onChange={event => set({useAi: event.target.checked})} />
-                  <span>{t('project_builder_use_ai_label')}</span>
-                </label>
+                  </>
+                )}
 
                 {error && <p className="sdlc-builder-error" role="alert"><AlertTriangle size={14} /> {error}</p>}
 

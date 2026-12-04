@@ -1,0 +1,1 @@
+{"model":"qwen2.5-coder:1.5b","messages":[{"role":"user","content":"Call list_files with path='.'."}],"tools":[{"type":"function","function":{"name":"list_files","description":"List files in a directory","parameters":{"type":"object","properties":{"path":{"type":"string"}}}}}],"stream":false}

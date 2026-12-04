@@ -29,6 +29,7 @@ class AgentType(str, Enum):
     codex = "codex"
     claude = "claude"
     ollama = "ollama"
+    avalai = "avalai"
 
 
 class ProviderError(Exception):
@@ -389,6 +390,91 @@ class ClaudeProvider(ProviderInterface):
         return StageRunner.claude
 
 
+class AvalaProvider(ProviderInterface):
+    """AVALAI API provider implementation - OpenAI-compatible API"""
+    
+    def __init__(self):
+        self._api_key = None
+        self._base_url = None
+        self._adapter = None
+    
+    def _get_adapter(self):
+        """Lazy load the AVALAI runtime adapter"""
+        if self._adapter is None:
+            from .avalai_runtime_adapter import AvalaRuntimeAdapter
+            self._adapter = AvalaRuntimeAdapter()
+        return self._adapter
+    
+    async def check_availability(self) -> bool:
+        """Check if AVALAI API is configured and accessible"""
+        adapter = self._get_adapter()
+        return await adapter.is_available()
+    
+    async def get_available_models(self) -> List[ModelInfo]:
+        """Get available models from AVALAI API"""
+        try:
+            adapter = self._get_adapter()
+            models_data = await adapter.get_available_models()
+            
+            models = []
+            for m in models_data:
+                model_id = m.get("id", "")
+                if not model_id:
+                    continue
+                models.append(ModelInfo(
+                    name=model_id,
+                    family=m.get("owned_by", "AVALAI"),
+                    parameters="",
+                    description=model_id,
+                    supports_tool_calls=True,
+                ))
+            
+            # If no models returned, provide defaults
+            if not models:
+                models = [
+                    ModelInfo(name="gpt-6.1-terra", family="AVALAI", description="GPT 6.1 Terra"),
+                    ModelInfo(name="gpt-4", family="OpenAI", description="GPT-4"),
+                    ModelInfo(name="gpt-3.5-turbo", family="OpenAI", description="GPT-3.5 Turbo"),
+                ]
+            
+            return models
+        except Exception:
+            # Return default models on error
+            return [
+                ModelInfo(name="gpt-6.1-terra", family="AVALAI", description="GPT 6.1 Terra (default)"),
+                ModelInfo(name="gpt-4", family="OpenAI", description="GPT-4"),
+                ModelInfo(name="gpt-3.5-turbo", family="OpenAI", description="GPT-3.5 Turbo"),
+            ]
+    
+    async def validate_model(self, model_name: str) -> bool:
+        """Accept any non-empty string — the API will reject unknown models at runtime"""
+        return bool(model_name and model_name.strip())
+    
+    async def execute_agent(
+        self,
+        stage: str,
+        prompt: str,
+        model_name: str,
+        system_prompt: str = "",
+        timeout_seconds: int = 3600,
+        **kwargs
+    ) -> AgentResult:
+        """AVALAI execution is handled by the AVALAI runtime adapter"""
+        raise NotImplementedError("AVALAI agent execution is handled by AVALAI runtime adapter")
+    
+    def get_provider_id(self) -> str:
+        return "avalai"
+    
+    def get_display_name(self) -> str:
+        return "AVALAI API"
+    
+    def get_agent_type(self) -> AgentType:
+        return AgentType.avalai
+    
+    def get_runner_type(self) -> StageRunner:
+        return StageRunner.ollama  # Uses similar pattern to Ollama (API-based)
+
+
 class ProviderRegistry:
     """Registry for managing available providers"""
     
@@ -401,6 +487,7 @@ class ProviderRegistry:
         self._providers["ollama"] = OllamaProvider()
         self._providers["codex"] = CodexProvider()
         self._providers["claude"] = ClaudeProvider()
+        self._providers["avalai"] = AvalaProvider()
     
     def get_provider(self, provider_id: str) -> Optional[ProviderInterface]:
         """Get a provider by ID"""
