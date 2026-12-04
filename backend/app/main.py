@@ -2369,6 +2369,333 @@ async def get_provider_status(provider_id: str):
     return {"provider": provider_id, "available": provider_id == "ollama", "message": ""}
 
 
+# ============================================================================
+# Project Creation API Endpoints
+# ============================================================================
+
+from .project_creation_models import (
+    StartConversationRequest,
+    ConversationMessageRequest,
+    UpdateSpecificationRequest,
+    FinalizeConfigurationRequest,
+    ConversationResponse,
+    CreationProgressResponse,
+    ProjectSpecification,
+)
+from .project_conversation import ConversationService, ConversationError
+from .technology_registry import get_registry, get_technologies_for_stage
+from .project_orchestration import ProjectOrchestrationService, OrchestrationError
+
+# Initialize conversation service
+_conversation_service: ConversationService | None = None
+_orchestration_service: ProjectOrchestrationService | None = None
+
+def get_conversation_service() -> ConversationService:
+    """Get or create conversation service"""
+    global _conversation_service
+    if _conversation_service is None:
+        storage_path = Path("data/conversations")
+        _conversation_service = ConversationService(storage_path)
+    return _conversation_service
+
+def get_orchestration_service() -> ProjectOrchestrationService:
+    """Get or create orchestration service"""
+    global _orchestration_service
+    if _orchestration_service is None:
+        storage_path = Path("data/orchestrations")
+        _orchestration_service = ProjectOrchestrationService(storage_path)
+    return _orchestration_service
+
+
+@app.post("/api/project-creation/conversations", response_model=ConversationResponse)
+async def start_conversation(request: StartConversationRequest):
+    """Start a new project creation conversation"""
+    try:
+        service = get_conversation_service()
+        conversation = service.create_conversation(
+            initial_idea=request.initial_idea,
+            language=request.language
+        )
+        
+        # Generate initial AI response
+        try:
+            conversation, ai_response = service.add_user_message(
+                session_id=conversation.session_id,
+                message=request.initial_idea,
+                provider_id="ollama",
+                model_name="qwen3.5:0.8b"
+            )
+        except Exception as exc:
+            # If AI fails, still return conversation
+            print(f"AI response failed: {exc}")
+            ai_response = "I understand you want to create a project. Could you tell me more about what features you need?"
+        
+        return ConversationResponse(
+            session_id=conversation.session_id,
+            state=conversation.state,
+            messages=conversation.messages,
+            specification=conversation.specification,
+            suggestions=[ai_response] if ai_response else []
+        )
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to start conversation: {exc}")
+
+
+@app.post("/api/project-creation/conversations/{session_id}/messages", response_model=ConversationResponse)
+async def send_message(session_id: str, request: ConversationMessageRequest):
+    """Send a message in the conversation and get AI response"""
+    try:
+        service = get_conversation_service()
+        
+        # Get provider from query params (default to ollama)
+        provider_id = "ollama"
+        model_name = "qwen3.5:0.8b"
+        
+        conversation, ai_response = service.add_user_message(
+            session_id=session_id,
+            message=request.message,
+            provider_id=provider_id,
+            model_name=model_name
+        )
+        
+        return ConversationResponse(
+            session_id=conversation.session_id,
+            state=conversation.state,
+            messages=conversation.messages,
+            specification=conversation.specification,
+            suggestions=[ai_response] if ai_response else []
+        )
+    except ConversationError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to send message: {exc}")
+
+
+@app.get("/api/project-creation/conversations/{session_id}", response_model=ConversationResponse)
+async def get_conversation(session_id: str):
+    """Get current conversation state"""
+    try:
+        service = get_conversation_service()
+        conversation = service.get_conversation(session_id)
+        
+        return ConversationResponse(
+            session_id=conversation.session_id,
+            state=conversation.state,
+            messages=conversation.messages,
+            specification=conversation.specification,
+            suggestions=[]
+        )
+    except ConversationError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get conversation: {exc}")
+
+
+@app.put("/api/project-creation/conversations/{session_id}/specification")
+async def update_specification(session_id: str, request: UpdateSpecificationRequest):
+    """Manually update project specification"""
+    try:
+        service = get_conversation_service()
+        conversation = service.update_specification(
+            session_id=session_id,
+            specification=request.specification
+        )
+        
+        return {
+            "success": True,
+            "session_id": session_id,
+            "specification": conversation.specification
+        }
+    except ConversationError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to update specification: {exc}")
+
+
+@app.get("/api/project-creation/technologies")
+async def get_technologies():
+    """Get all available technologies"""
+    try:
+        registry = get_registry()
+        return {
+            "technologies": [tech.model_dump() for tech in registry.technologies],
+            "total": len(registry.technologies)
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get technologies: {exc}")
+
+
+@app.get("/api/project-creation/technologies/{stage}")
+async def get_stage_technologies(stage: str):
+    """Get technologies compatible with a specific stage"""
+    try:
+        technologies = get_technologies_for_stage(stage)
+        return {
+            "stage": stage,
+            "technologies": [tech.model_dump() for tech in technologies],
+            "total": len(technologies)
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get stage technologies: {exc}")
+
+
+@app.post("/api/project-creation/create")
+async def create_project_from_conversation(request: FinalizeConfigurationRequest):
+    """Create project from finalized configuration with orchestration"""
+    try:
+        config = request.config
+        spec = config.specification
+        
+        # Validate specification
+        if not spec.project_name:
+            raise HTTPException(400, "Project name is required")
+        if not spec.enabled_stages:
+            raise HTTPException(400, "At least one stage must be enabled")
+        
+        # Create orchestration
+        service = get_orchestration_service()
+        orchestration = service.create_orchestration(config)
+        
+        # Start execution in background
+        asyncio.create_task(service.execute_orchestration(orchestration.session_id))
+        
+        return {
+            "success": True,
+            "session_id": orchestration.session_id,
+            "status": "executing",
+            "message": "Project creation started"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to create project: {exc}")
+
+
+@app.get("/api/project-creation/progress/{session_id}")
+async def get_creation_progress(session_id: str):
+    """Get project creation progress"""
+    try:
+        service = get_orchestration_service()
+        orchestration = service.get_orchestration(session_id)
+        
+        # Calculate progress
+        total_steps = len(orchestration.steps)
+        completed_steps = sum(
+            1 for step in orchestration.steps
+            if step.status in ("completed", "skipped")
+        )
+        progress_percentage = (completed_steps / total_steps * 100) if total_steps > 0 else 0
+        
+        # Get current step
+        current_step = ""
+        for step in orchestration.steps:
+            if step.status == "running":
+                current_step = step.description
+                break
+        
+        return {
+            "session_id": session_id,
+            "status": orchestration.status,
+            "current_step": current_step,
+            "progress_percentage": progress_percentage,
+            "steps": [
+                {
+                    "step_id": step.step_id,
+                    "description": step.description,
+                    "status": step.status,
+                    "error": step.error
+                }
+                for step in orchestration.steps
+            ],
+            "error": orchestration.error,
+            "created_project_id": orchestration.created_project_id,
+            "created_root_path": orchestration.created_root_path,
+            "created_repositories": orchestration.created_repositories
+        }
+    except OrchestrationError as exc:
+        raise HTTPException(404, str(exc))
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get progress: {exc}")
+
+
+@app.get("/api/project-creation/progress/{session_id}/stream")
+async def stream_creation_progress(session_id: str):
+    """Stream project creation progress via SSE"""
+    try:
+        service = get_orchestration_service()
+        
+        async def event_generator():
+            async for data in service.stream_progress(session_id):
+                yield data
+        
+        return StreamingResponse(
+            event_generator(),
+            media_type="text/event-stream",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            }
+        )
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to stream progress: {exc}")
+
+
+@app.post("/api/project-creation/cancel/{session_id}")
+async def cancel_creation(session_id: str):
+    """Cancel an ongoing project creation"""
+    try:
+        service = get_orchestration_service()
+        cancelled = service.cancel_orchestration(session_id)
+        
+        return {
+            "session_id": session_id,
+            "cancelled": cancelled,
+            "message": "Cancellation requested" if cancelled else "Orchestration not running"
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to cancel: {exc}")
+
+
+@app.get("/api/project-creation/templates")
+async def get_scaffolding_templates():
+    """Get all available scaffolding templates"""
+    try:
+        from .scaffolding import Scaffolder
+        scaffolder = Scaffolder()
+        
+        templates_by_stage = {}
+        for stage in ["frontend", "backend", "testing", "deployment", "analysis"]:
+            technologies = scaffolder.get_available_technologies(stage)
+            templates_by_stage[stage] = technologies
+        
+        return {
+            "templates": templates_by_stage,
+            "total": sum(len(techs) for techs in templates_by_stage.values())
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get templates: {exc}")
+
+
+@app.get("/api/project-creation/templates/{technology}/{stage}")
+async def get_template_info(technology: str, stage: str):
+    """Get detailed information about a specific template"""
+    try:
+        from .scaffolding import Scaffolder
+        scaffolder = Scaffolder()
+        
+        info = scaffolder.get_template_info(technology, stage)
+        
+        if not info:
+            raise HTTPException(404, f"Template not found: {technology} for {stage}")
+        
+        return info
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get template info: {exc}")
+
+
 @app.get("/api/ai/providers/{provider_id}/models")
 async def get_provider_models(provider_id: str):
     """Get available models for a specific provider"""

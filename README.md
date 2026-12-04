@@ -34,6 +34,31 @@ TaskLoom/
 
 ## چه کاری انجام می‌دهد؟
 
+### 🆕 Enhanced Project Creation (New!)
+
+TaskLoom now features an **intelligent, conversational AI-powered project creation system**:
+
+1. **Conversational Interface**: Describe your project in natural language
+2. **AI Requirements Analysis**: Automatically extracts specifications from conversation
+3. **40+ Technologies**: Choose from React, Vue, Next.js, FastAPI, Django, Flask, Express, NestJS, pytest, Jest, Playwright, and more
+4. **Repository Strategy**: One-click monorepo or multirepo setup
+5. **Real-time Progress**: Watch your project being created with live SSE updates
+6. **Production-Ready**: Generates complete, runnable project structures in <1 second
+
+**Example**:
+```
+User: "I want a task management app with React and FastAPI"
+System: *Creates complete project with frontend, backend, tests, and Git in <1s*
+```
+
+📚 **Documentation**:
+- [Complete System Summary](COMPLETE_SYSTEM_SUMMARY.md) - Full feature overview
+- [Quick Start Guide](QUICK_START.md) - Get started in minutes
+- [Scaffolding System](SCAFFOLDING_SYSTEM.md) - Template details
+- [Final Achievements](FINAL_ACHIEVEMENTS.md) - What we built
+
+### SDLC Workflow Management
+
 1. مسیر repository، شناسه تسک، برنچ مبنا، درخواست، راهنماها و دستور اختیاری تست را از یک فرم دریافت می‌کند.
 2. تمیزبودن repository را بررسی می‌کند و برنچ `tasks/<task-id>` را دقیقاً از برنچ مبنای انتخاب‌شده می‌سازد.
 3. CLI عامل انتخاب‌شده را همراه با راهنماهای پروژه اجرا می‌کند: Codex با sandbox محدود به workspace و Claude Code در حالت `acceptEdits` که نوشتن را به پوشهٔ کاری محدود می‌کند. پس از هر تغییر اجرایی نیز عامل باید مستندات Markdown مرتبط را بازبینی کند، فایل‌های متأثر را به‌روز نگه دارد و اگر تغییری لازم نباشد آن را در خلاصه نهایی اعلام کند.

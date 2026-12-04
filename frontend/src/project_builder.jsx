@@ -1,5 +1,5 @@
 import React, {useState} from 'react';
-import {AlertTriangle, CheckCircle2, Eye, FolderTree, Rocket, Sparkles, X} from 'lucide-react';
+import {AlertTriangle, CheckCircle2, Eye, FolderTree, Rocket, Sparkles, X, MessageSquare} from 'lucide-react';
 import {ModalShell} from './ui.jsx';
 import { t } from './i18n';
 import {
@@ -7,6 +7,12 @@ import {
 } from './project_builder.js';
 import ProfileSelector from './profile_selector.jsx';
 import RuntimeStatus from './runtime_status.jsx';
+import ProjectConversation from './project_conversation.jsx';
+import TechnologySelector from './technology_selector.jsx';
+import RepositoryStrategy from './repository_strategy.jsx';
+import AIConfiguration from './ai_configuration.jsx';
+import ProjectCreationReview from './project_creation_review.jsx';
+import ProjectCreationProgress from './project_creation_progress.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -24,7 +30,12 @@ async function call(body) {
 
 /** "I want project X": describe it, preview the plan, and Taskloom creates folders, prompts, files and repositories. */
 export default function ProjectBuilder({onCreated}) {
+  const [mode, setMode] = useState('choice'); // choice, classic, enhanced
+export default function ProjectBuilder({onCreated}) {
+  const [mode, setMode] = useState('choice'); // choice, classic, enhanced
   const [open, setOpen] = useState(false);
+  
+  // Classic mode state
   const [form, setForm] = useState(EMPTY_FORM);
   const [plan, setPlan] = useState(null);
   const [result, setResult] = useState(null);
@@ -32,11 +43,41 @@ export default function ProjectBuilder({onCreated}) {
   const [error, setError] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [projectForProfile, setProjectForProfile] = useState(null);
+  
+  // Enhanced mode state
+  const [enhancedStep, setEnhancedStep] = useState('initial'); // initial, conversation, technologies, repository, ai, review, creating
+  const [sessionId, setSessionId] = useState(null);
+  const [specification, setSpecification] = useState(null);
+  const [language, setLanguage] = useState('en');
+  
   const set = patch => { setForm(current => ({...current, ...patch})); setPlan(null); };
   const problem = ideaProblem(form.idea);
 
-  const close = () => { if (busy) return; setOpen(false); setForm(EMPTY_FORM); setPlan(null); setResult(null); setError(''); };
+  const close = () => { 
+    if (busy) return; 
+    setOpen(false); 
+    setMode('choice');
+    setForm(EMPTY_FORM); 
+    setPlan(null); 
+    setResult(null); 
+    setError('');
+    setEnhancedStep('initial');
+    setSessionId(null);
+    setSpecification(null);
+  };
 
+  const openClassic = () => {
+    setMode('classic');
+    setOpen(true);
+  };
+  
+  const openEnhanced = () => {
+    setMode('enhanced');
+    setEnhancedStep('initial');
+    setOpen(true);
+  };
+  
+  // Classic mode functions
   const run = async (kind) => {
     setBusy(kind); setError('');
     try {
@@ -48,6 +89,79 @@ export default function ProjectBuilder({onCreated}) {
     } finally {
       setBusy('');
     }
+  };
+  
+  // Enhanced mode functions
+  const startEnhancedConversation = async (idea) => {
+    setBusy('conversation');
+    setError('');
+    try {
+      const response = await fetch(`${API}/api/project-creation/conversations`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ initial_idea: idea, language })
+      });
+      
+      if (!response.ok) throw new Error('Failed to start conversation');
+      
+      const data = await response.json();
+      setSessionId(data.session_id);
+      setSpecification(data.specification);
+      setEnhancedStep('conversation');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+  
+  const finalizeAndCreate = async () => {
+    setBusy('creating');
+    setError('');
+    setEnhancedStep('creating');
+    
+    try {
+      const response = await fetch(`${API}/api/project-creation/create`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          config: {
+            specification,
+            discovery_ai: null,
+            initialization_ai: null,
+            use_ai_discovery: true,
+            use_ai_scaffolding: true,
+            base_directory: '',
+            warnings: [],
+            errors: [],
+            ready_to_create: true
+          }
+        })
+      });
+      
+      if (!response.ok) throw new Error('Failed to create project');
+      
+      const data = await response.json();
+      // Store session ID for progress tracking
+      setSessionId(data.session_id);
+    } catch (err) {
+      setError(err.message);
+      setEnhancedStep('review');
+    } finally {
+      setBusy('');
+    }
+  };
+  
+  const handleCreationComplete = (data) => {
+    setResult({
+      project: { id: data.created_project_id, name: specification.project_name },
+      root: data.created_root_path,
+      folders: data.created_repositories,
+      files_written: 0,
+      notes: []
+    });
+    onCreated?.(data.created_project_id);
+    setEnhancedStep('done');
   };
 
   return (
@@ -63,7 +177,150 @@ export default function ProjectBuilder({onCreated}) {
               <button type="button" className="sdlc-form-close" onClick={close} aria-label={t('project_builder_close')}><X size={20} /></button>
             </div>
 
-            {result ? (
+            {mode === 'choice' && (
+              <div className="sdlc-form-body">
+                <div className="mode-selection">
+                  <h4>How would you like to create your project?</h4>
+                  <div className="mode-options">
+                    <button className="mode-option" onClick={openEnhanced}>
+                      <MessageSquare size={32} />
+                      <strong>AI-Assisted Creation</strong>
+                      <p>Have a conversation with AI to design your project</p>
+                      <span className="mode-badge new">New</span>
+                    </button>
+                    <button className="mode-option" onClick={openClassic}>
+                      <Rocket size={32} />
+                      <strong>Quick Create</strong>
+                      <p>Fill a simple form and create project immediately</p>
+                      <span className="mode-badge">Classic</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'initial' && (
+              <div className="sdlc-form-body">
+                <div className="enhanced-initial">
+                  <h4>Tell me about your project idea</h4>
+                  <textarea
+                    rows={5}
+                    dir="auto"
+                    maxLength={MAX_IDEA}
+                    placeholder="Describe your project in a few sentences..."
+                    onChange={(e) => setForm({...form, idea: e.target.value})}
+                  />
+                  {problem && <small className="sdlc-builder-hint">{problem}</small>}
+                  {error && <p className="sdlc-builder-error" role="alert"><AlertTriangle size={14} /> {error}</p>}
+                  <div className="sdlc-form-actions">
+                    <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => setMode('choice')}>
+                      Back
+                    </button>
+                    <button 
+                      type="button" 
+                      className="sdlc-btn sdlc-btn-primary" 
+                      disabled={!!problem || !!busy}
+                      onClick={() => startEnhancedConversation(form.idea)}
+                    >
+                      {busy ? 'Starting...' : 'Start Conversation'}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'conversation' && sessionId && (
+              <div className="sdlc-form-body">
+                <ProjectConversation
+                  sessionId={sessionId}
+                  language={language}
+                  onSpecificationComplete={(spec) => {
+                    setSpecification(spec);
+                    setEnhancedStep('technologies');
+                  }}
+                />
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'technologies' && specification && (
+              <div className="sdlc-form-body">
+                <TechnologySelector
+                  specification={specification}
+                  language={language}
+                  onUpdate={(spec) => {
+                    setSpecification(spec);
+                    setEnhancedStep('repository');
+                  }}
+                />
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'repository' && specification && (
+              <div className="sdlc-form-body">
+                <RepositoryStrategy
+                  specification={specification}
+                  language={language}
+                  onUpdate={(spec) => {
+                    setSpecification(spec);
+                    setEnhancedStep('ai');
+                  }}
+                />
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'ai' && specification && (
+              <div className="sdlc-form-body">
+                <AIConfiguration
+                  specification={specification}
+                  language={language}
+                  onUpdate={(spec) => {
+                    setSpecification(spec);
+                    setEnhancedStep('review');
+                  }}
+                />
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'review' && specification && (
+              <div className="sdlc-form-body">
+                <ProjectCreationReview
+                  specification={specification}
+                  language={language}
+                  onApprove={finalizeAndCreate}
+                  onEdit={(step) => setEnhancedStep(step)}
+                />
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'creating' && sessionId && (
+              <div className="sdlc-form-body">
+                <ProjectCreationProgress
+                  sessionId={sessionId}
+                  language={language}
+                  onComplete={handleCreationComplete}
+                />
+              </div>
+            )}
+            
+            {mode === 'enhanced' && enhancedStep === 'done' && result && (
+                  <div className="sdlc-builder-done" role="status">
+                    <CheckCircle2 size={22} />
+                    <div>
+                      <strong>{t('project_builder_done_title').replace('{name}', result.project.name)}</strong>
+                      <p>{t('project_builder_done_description')
+                        .replace('{filesCount}', result.files_written.toLocaleString('fa-IR'))
+                        .replace('{foldersCount}', Object.keys(result.folders).length.toLocaleString('fa-IR'))}</p>
+                    </div>
+                    <p className="sdlc-builder-root" dir="ltr"><FolderTree size={14} /> {result.root}</p>
+                    <div className="sdlc-form-actions">
+                      <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={close}>Close</button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+            
+            {mode === 'classic' && result ? (
               <div className="sdlc-form-body">
                 <div className="sdlc-builder-done" role="status">
                   <CheckCircle2 size={22} />
