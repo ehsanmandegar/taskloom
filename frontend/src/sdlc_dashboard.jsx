@@ -17,6 +17,7 @@ import { withAutonomyDefaults, autonomySummary } from './sdlc_automation.js';
 import { GitPanel } from './release_management.jsx';
 import { storedAdminHeaders } from './releases.js';
 import { useTranslation } from './translation_context';
+import { t } from './i18n';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -481,7 +482,7 @@ export default function SDLCDashboard() {
         body: JSON.stringify(newProject)
       });
       
-      if (!response.ok) throw new Error(`خطا در ${isEditingProject ? 'ویرایش' : 'ایجاد'} پروژه`);
+      if (!response.ok) throw new Error(`خطا در ${isEditingProject ? t('edit') : t('release_history_col_created')} پروژه`);
       
       await loadSDLCData();
       setShowProjectForm(false);
@@ -844,7 +845,7 @@ export default function SDLCDashboard() {
         <div className="sdlc-stat-card">
           <ClipboardList size={24} />
           <div>
-            <span>کل تسک‌ها</span>
+            <span>{t('dashboard_stats_total')}</span>
             <strong>{stats.total.toLocaleString('fa-IR')}</strong>
           </div>
         </div>
@@ -852,7 +853,7 @@ export default function SDLCDashboard() {
         <div className="sdlc-stat-card">
           <Play size={24} />
           <div>
-            <span>در حال اجرا</span>
+            <span>{t('dashboard_stats_running')}</span>
             <strong>{stats.active.toLocaleString('fa-IR')}</strong>
           </div>
         </div>
@@ -860,7 +861,7 @@ export default function SDLCDashboard() {
         <div className="sdlc-stat-card">
           <Eye size={24} />
           <div>
-            <span>نیازمند تأیید</span>
+            <span>{t('needs_approval')}</span>
             <strong>{stats.pendingHuman.toLocaleString('fa-IR')}</strong>
           </div>
         </div>
@@ -868,7 +869,7 @@ export default function SDLCDashboard() {
         <div className="sdlc-stat-card">
           <CheckCircle size={24} />
           <div>
-            <span>انجام شده</span>
+            <span>{t('approval_completed')}</span>
             <strong>{stats.completed.toLocaleString('fa-IR')}</strong>
           </div>
         </div>
@@ -876,7 +877,7 @@ export default function SDLCDashboard() {
         <div className="sdlc-stat-card">
           <XCircle size={24} />
           <div>
-            <span>ناموفق</span>
+            <span>{t('failed_count')}</span>
             <strong>{stats.failed.toLocaleString('fa-IR')}</strong>
           </div>
         </div>
@@ -884,7 +885,7 @@ export default function SDLCDashboard() {
         <div className="sdlc-stat-card">
           <RefreshCw size={24} />
           <div>
-            <span>بازبینی‌ها</span>
+            <span>{t('revisions_count')}</span>
             <strong>{stats.revisions.toLocaleString('fa-IR')}</strong>
           </div>
         </div>
@@ -1088,11 +1089,11 @@ export default function SDLCDashboard() {
               <table>
                 <thead>
                   <tr>
-                    <th>شناسه</th>
-                    <th>عنوان</th>
-                    <th>پروژه</th>
-                    <th>مرحله</th>
-                    <th>اولویت</th>
+                    <th>{t('table_header_id')}</th>
+                    <th>{t('table_header_title')}</th>
+                    <th>{t('project')}</th>
+                    <th>{t('stage')}</th>
+                    <th>{t('priority')}</th>
                     <th>آخرین بروزرسانی</th>
                     <th>بازبینی</th>
                     <th>عملیات</th>
@@ -1302,7 +1303,7 @@ export default function SDLCDashboard() {
                       onClick={() => handleSendBack(selectedTask)}>
                       <Send size={14} /> {problemBusy ? 'در حال ارسال…' : 'ارسال به تحلیل‌گر'}
                     </button>
-                    <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={problemBusy} onClick={() => setProblemText(null)}>انصراف</button>
+                    <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={problemBusy} onClick={() => setProblemText(null)}>{t('cancel')}</button>
                     <small>پس از تحلیل مجدد، تأیید تحلیل دوباره با شماست.</small>
                   </div>
                 </div>
@@ -1354,7 +1355,7 @@ export default function SDLCDashboard() {
               {/* Description */}
               {selectedTask.description && (
                 <div className="sdlc-detail-section">
-                  <h4>شرح تسک <UiTag id="M3-C" name="Description"/></h4>
+                  <h4>{t('task_description_field')}<UiTag id="M3-C" name="Description"/></h4>
                   <p className="sdlc-detail-text" dir="auto">{selectedTask.description}</p>
                 </div>
               )}
@@ -1408,7 +1409,7 @@ export default function SDLCDashboard() {
                 <div className="sdlc-review-row"><span>مرحله فعلی</span><span>{selectedTask.current_stage}</span></div>
                 <div className="sdlc-review-row"><span>Agent فعلی</span><span>{selectedTask.current_agent}</span></div>
                 <div className="sdlc-review-row"><span>تعداد بازبینی</span><span>{selectedTask.revision_count}</span></div>
-                <div className="sdlc-review-row"><span>ایجاد</span><span>{formatDate(selectedTask.created_at)}</span></div>
+                <div className="sdlc-review-row"><span>{t('release_history_col_created')}</span><span>{formatDate(selectedTask.created_at)}</span></div>
                 <div className="sdlc-review-row"><span>آخرین به‌روزرسانی</span><span>{formatDate(selectedTask.updated_at)}</span></div>
               </div>
 
@@ -1440,7 +1441,7 @@ export default function SDLCDashboard() {
                           onClick={() => setAgentGithubDialogs({...agentGithubDialogs, [agent]: !agentGithubDialogs[agent]})}
                           style={{padding: '4px 12px', fontSize: '11px', background: '#173f2b', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer'}}
                         >
-                          {agentGithubDialogs[agent] ? 'بستن' : 'تنظیم GitHub'}
+                          {agentGithubDialogs[agent] ? t('close') : 'تنظیم GitHub'}
                         </button>
                       </div>
                       
@@ -1573,7 +1574,7 @@ export default function SDLCDashboard() {
             </div>
 
             <div className="sdlc-form-actions">
-              <button className="sdlc-btn sdlc-btn-primary" onClick={() => setSelectedTask(null)}>بستن</button>
+              <button className="sdlc-btn sdlc-btn-primary" onClick={() => setSelectedTask(null)}>{t('close')}</button>
             </div>
           </div>
         </ModalShell>
@@ -2054,11 +2055,11 @@ export default function SDLCDashboard() {
                   <div className="sdlc-review">
                     <div className="sdlc-review-section">
                       <h4>اطلاعات پروژه</h4>
-                      <div className="sdlc-review-row"><span>شناسه</span><code>{newProject.id || '—'}</code></div>
+                      <div className="sdlc-review-row"><span>{t('table_header_id')}</span><code>{newProject.id || '—'}</code></div>
                       <div className="sdlc-review-row"><span>نام</span><strong>{newProject.name || '—'}</strong></div>
                       <div className="sdlc-review-row"><span>توضیحات</span><span>{newProject.description || '—'}</span></div>
                       <div className="sdlc-review-row">
-                        <span>وضعیت</span>
+                        <span>{t('status')}</span>
                         <span>
                           {newProject.enabled ? <span className="sdlc-badge green">فعال</span> : <span className="sdlc-badge gray">غیرفعال</span>}
                           {' '}
@@ -2070,7 +2071,7 @@ export default function SDLCDashboard() {
                     <div className="sdlc-review-section">
                       <h4>{t('workflow')}</h4>
                       <div className="sdlc-review-row"><span>مراحل</span><span>{newProject.workflow.stages.map(s => stageLabel(s, t)).join(' → ')}</span></div>
-                      <div className="sdlc-review-row"><span>اجرای ترتیبی</span><span>{newProject.workflow.sequential ? 'بله' : 'خیر'}</span></div>
+                      <div className="sdlc-review-row"><span>اجرای ترتیبی</span><span>{newProject.workflow.sequential ? t('yes') : t('no')}</span></div>
                       <div className="sdlc-review-row"><span>{t('max_revisions')}</span><span>{newProject.workflow.max_revision_attempts}</span></div>
                       <div className="sdlc-review-row"><span>تأیید تحلیل</span><span>{newProject.workflow.require_analysis_approval ? 'الزامی' : 'اختیاری'}</span></div>
                       <div className="sdlc-review-row"><span>تصمیم‌های خودکار</span><span>{autonomySummary(newProject.workflow)}</span></div>
@@ -2099,9 +2100,7 @@ export default function SDLCDashboard() {
                       قبلی
                     </button>
                   ) : (
-                    <button className="sdlc-btn sdlc-btn-secondary" onClick={() => { setShowProjectForm(false); setIsEditingProject(false); setEditingProjectId(''); setProjectFormStep(1); }}>
-                      لغو
-                    </button>
+                    <button className="sdlc-btn sdlc-btn-secondary" onClick={() => { setShowProjectForm(false); setIsEditingProject(false); setEditingProjectId(''); setProjectFormStep(1); }}>{t('cancel')}</button>
                   )}
 
                   {projectFormStep < 5 ? (
@@ -2175,11 +2174,11 @@ export default function SDLCDashboard() {
                   <ProjectRunControls project={project} />
 
                   <div className="sdlc-project-actions">
-                    <button className="sdlc-action-btn" onClick={() => handleEditProject(project)}>ویرایش</button>
+                    <button className="sdlc-action-btn" onClick={() => handleEditProject(project)}>{t('edit')}</button>
                     <RunGuideButton project={project} />
                     <button className="sdlc-action-btn" onClick={() => handleViewProject(project)}>مشاهده</button>
                     <button className="sdlc-action-btn" onClick={() => handleCreateTaskFromProject(project)}>ایجاد تسک</button>
-                    <button className="sdlc-action-btn sdlc-action-btn-danger" onClick={() => handleDeleteProject(project.id)}>حذف</button>
+                    <button className="sdlc-action-btn sdlc-action-btn-danger" onClick={() => handleDeleteProject(project.id)}>{t('delete')}</button>
                   </div>
                 </div>
               ))}
@@ -2297,7 +2296,7 @@ function RunGuideDialog({ project, stages, onClose }) {
             </>
           )}
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', margin: '10px 0', flexWrap: 'wrap' }}>
-            <button className="sdlc-btn sdlc-btn-secondary" disabled={busy || !dirty} onClick={saveOnly}>ذخیره</button>
+            <button className="sdlc-btn sdlc-btn-secondary" disabled={busy || !dirty} onClick={saveOnly}>{t('save')}</button>
             <button className="sdlc-btn sdlc-btn-secondary" disabled={busy || run.running || !setupCommand} onClick={install}
               title={setupCommand || 'در تنظیمات پروژه (Install Command) دستور نصب را وارد کنید'}>
               نصب{setupCommand ? `: ${setupCommand}` : ''}
@@ -2379,7 +2378,7 @@ function ProjectRunControls({ project }) {
               )}
               <code dir="ltr" style={{ fontSize: 11, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{agent.run_command}</code>
               <span className={`sdlc-badge ${run.running ? 'green' : 'gray'}`}>
-                {run.running ? 'در حال اجرا' : run.exit_code != null ? `پایان (${run.exit_code})` : 'متوقف'}
+                {run.running ? t('dashboard_stats_running') : run.exit_code != null ? `پایان (${run.exit_code})` : 'متوقف'}
               </span>
               {run.log !== undefined && (
                 <button className="sdlc-action-btn" onClick={() => setOpenLog(openLog === stage ? '' : stage)}>لاگ</button>
