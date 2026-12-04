@@ -31,8 +31,6 @@ async function call(body) {
 /** "I want project X": describe it, preview the plan, and Taskloom creates folders, prompts, files and repositories. */
 export default function ProjectBuilder({onCreated}) {
   const [mode, setMode] = useState('choice'); // choice, classic, enhanced
-export default function ProjectBuilder({onCreated}) {
-  const [mode, setMode] = useState('choice'); // choice, classic, enhanced
   const [open, setOpen] = useState(false);
   
   // Classic mode state
