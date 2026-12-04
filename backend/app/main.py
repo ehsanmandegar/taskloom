@@ -2052,6 +2052,290 @@ async def refresh_provider_models(provider_id: str):
         raise HTTPException(500, f"Failed to refresh models: {exc}")
 
 
+# ===== Runtime Management API Endpoints =====
+
+@app.get("/api/execution/runtimes")
+async def get_runtimes():
+    """
+    Get list of all registered runtimes with their status.
+    
+    Returns information about available runtimes (Codex, Claude, Ollama, etc.)
+    including availability status, version, and capabilities.
+    """
+    from .runtime_registry import runtime_registry
+    
+    try:
+        infos = await runtime_registry.get_all_info()
+        
+        return {
+            "runtimes": [
+                {
+                    "id": info.runtime_id,
+                    "name": info.display_name,
+                    "status": info.status.value,
+                    "version": info.version,
+                    "executable": info.executable_path,
+                    "supported_providers": info.supported_providers,
+                    "capabilities": info.capabilities,
+                    "error": info.error_message if info.error_message else None,
+                }
+                for info in infos
+            ]
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get runtimes: {exc}")
+
+
+@app.get("/api/execution/runtimes/{runtime_id}")
+async def get_runtime_info(runtime_id: str):
+    """
+    Get detailed information about a specific runtime.
+    
+    Args:
+        runtime_id: Runtime identifier (codex, claude, ollama, etc.)
+    
+    Returns:
+        Runtime information including status, version, and capabilities
+    """
+    from .runtime_registry import runtime_registry
+    
+    adapter = runtime_registry.get(runtime_id)
+    if not adapter:
+        raise HTTPException(404, f"Runtime '{runtime_id}' not found")
+    
+    try:
+        info = await adapter.get_info()
+        
+        return {
+            "id": info.runtime_id,
+            "name": info.display_name,
+            "status": info.status.value,
+            "version": info.version,
+            "executable": info.executable_path,
+            "supported_providers": info.supported_providers,
+            "capabilities": info.capabilities,
+            "error": info.error_message if info.error_message else None,
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get runtime info: {exc}")
+
+
+@app.get("/api/execution/runtimes/{runtime_id}/validate")
+async def validate_runtime(runtime_id: str):
+    """
+    Validate that a runtime is available and working.
+    
+    Args:
+        runtime_id: Runtime identifier
+    
+    Returns:
+        Validation result with any error messages
+    """
+    from .runtime_registry import runtime_registry
+    
+    try:
+        valid, error = await runtime_registry.validate_runtime(runtime_id)
+        
+        return {
+            "runtime_id": runtime_id,
+            "valid": valid,
+            "error": error if not valid else None,
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to validate runtime: {exc}")
+
+
+@app.get("/api/execution/providers/{provider_id}/runtimes")
+async def get_runtimes_for_provider(provider_id: str):
+    """
+    Get all runtimes that support a specific provider.
+    
+    Args:
+        provider_id: Provider identifier (openai, anthropic, ollama, etc.)
+    
+    Returns:
+        List of compatible runtimes
+    """
+    from .runtime_registry import runtime_registry
+    
+    try:
+        runtime_ids = runtime_registry.find_runtimes_for_provider(provider_id)
+        
+        # Get info for each runtime
+        runtimes = []
+        for rid in runtime_ids:
+            adapter = runtime_registry.get(rid)
+            if adapter:
+                info = await adapter.get_info()
+                runtimes.append({
+                    "id": info.runtime_id,
+                    "name": info.display_name,
+                    "status": info.status.value,
+                    "available": info.status.value == "available",
+                })
+        
+        return {
+            "provider": provider_id,
+            "runtimes": runtimes,
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get runtimes for provider: {exc}")
+
+
+@app.post("/api/execution/resolve")
+async def resolve_execution_config(request: dict):
+    """
+    Resolve execution configuration for a stage.
+    
+    Given a project, stage, and optional overrides, determines which
+    runtime, provider, and model to use based on configuration hierarchy.
+    
+    Request body:
+        {
+            "project_id": "string",
+            "stage": "string",
+            "task_provider": "string" (optional),
+            "task_model": "string" (optional),
+            "task_runtime": "string" (optional)
+        }
+    
+    Returns:
+        Resolved configuration or error
+    """
+    from .config_resolver import config_resolver
+    
+    try:
+        project_id = request.get("project_id")
+        stage = request.get("stage")
+        
+        if not project_id or not stage:
+            raise HTTPException(400, "project_id and stage are required")
+        
+        # Load project
+        project = sdlc_project_manager.load_project(project_id)
+        if not project:
+            raise HTTPException(404, f"Project '{project_id}' not found")
+        
+        # Resolve configuration
+        summary = await config_resolver.get_resolution_summary(
+            stage=stage,
+            project=project,
+            task_provider=request.get("task_provider"),
+            task_model=request.get("task_model"),
+            task_runtime=request.get("task_runtime")
+        )
+        
+        return summary
+        
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to resolve configuration: {exc}")
+
+
+@app.get("/api/execution/profiles")
+async def get_execution_profiles():
+    """
+    Get list of available execution profiles.
+    
+    Profiles provide pre-configured settings for common execution scenarios
+    (fast, accurate, local-only, cost-effective, etc.)
+    """
+    from .execution_profiles import profile_manager
+    
+    try:
+        profiles = profile_manager.list_all()
+        
+        return {
+            "profiles": [
+                {
+                    "id": profile.id,
+                    "name": profile.name,
+                    "description": profile.description,
+                    "provider": profile.preferred_provider,
+                    "model": profile.preferred_model,
+                }
+                for profile in profiles
+            ]
+        }
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get profiles: {exc}")
+
+
+@app.get("/api/execution/profiles/{profile_id}")
+async def get_execution_profile(profile_id: str):
+    """
+    Get detailed information about an execution profile.
+    
+    Args:
+        profile_id: Profile identifier
+    
+    Returns:
+        Profile details including all settings and stage overrides
+    """
+    from .execution_profiles import profile_manager
+    
+    try:
+        summary = profile_manager.get_profile_summary(profile_id)
+        
+        if "error" in summary:
+            raise HTTPException(404, summary["error"])
+        
+        return summary
+        
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to get profile: {exc}")
+
+
+@app.post("/api/execution/profiles/{profile_id}/apply")
+async def apply_execution_profile(profile_id: str, request: dict):
+    """
+    Apply an execution profile to a project.
+    
+    Args:
+        profile_id: Profile to apply
+        request: { "project_id": "string" }
+    
+    Returns:
+        Updated project configuration
+    """
+    from .execution_profiles import profile_manager
+    
+    try:
+        project_id = request.get("project_id")
+        if not project_id:
+            raise HTTPException(400, "project_id is required")
+        
+        # Load project
+        project = sdlc_project_manager.load_project(project_id)
+        if not project:
+            raise HTTPException(404, f"Project '{project_id}' not found")
+        
+        # Convert to dict
+        project_dict = project.model_dump()
+        
+        # Apply profile
+        updated = profile_manager.apply_to_project(profile_id, project_dict)
+        
+        # Save project
+        updated_project = SDLCProjectConfig.model_validate(updated)
+        sdlc_project_manager.save_project(updated_project)
+        
+        return {
+            "success": True,
+            "project_id": project_id,
+            "profile": profile_id,
+            "message": f"Profile '{profile_id}' applied successfully"
+        }
+        
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to apply profile: {exc}")
+
+
 @app.get("/api/ai/providers")
 async def get_ai_providers():
     """Get list of available AI providers"""

@@ -18,6 +18,8 @@ import { GitPanel } from './release_management.jsx';
 import { storedAdminHeaders } from './releases.js';
 import { useTranslation } from './translation_context';
 import { t } from './i18n';
+import RuntimeStatus from './runtime_status.jsx';
+import ProfileSelector from './profile_selector.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -77,6 +79,8 @@ export default function SDLCDashboard() {
   const [searchQuery, setSearchQuery] = useState('');
   const [showProjectForm, setShowProjectForm] = useState(false);
   const [showTaskForm, setShowTaskForm] = useState(false);
+  const [showProfileSelector, setShowProfileSelector] = useState(false);
+  const [projectForProfile, setProjectForProfile] = useState(null);
   const [newProject, setNewProject] = useState({
     id: '',
     name: '',
@@ -688,6 +692,7 @@ export default function SDLCDashboard() {
           <p>{t('sdlc_complete_cycle')}</p>
         </div>
         <div className="sdlc-header-right">
+          <RuntimeStatus compact={true} autoRefresh={true} />
           <button 
             className="sdlc-btn sdlc-btn-primary"
             onClick={() => setShowTaskForm(true)}
@@ -2175,6 +2180,9 @@ export default function SDLCDashboard() {
 
                   <div className="sdlc-project-actions">
                     <button className="sdlc-action-btn" onClick={() => handleEditProject(project)}>{t('edit')}</button>
+                    <button className="sdlc-action-btn" onClick={() => { setProjectForProfile(project); setShowProfileSelector(true); }}>
+                      <Settings size={12} /> Profile
+                    </button>
                     <RunGuideButton project={project} />
                     <button className="sdlc-action-btn" onClick={() => handleViewProject(project)}>مشاهده</button>
                     <button className="sdlc-action-btn" onClick={() => handleCreateTaskFromProject(project)}>ایجاد تسک</button>
@@ -2185,6 +2193,29 @@ export default function SDLCDashboard() {
             </div>
           )}
         </div>
+      )}
+      
+      {/* Profile Selector Modal */}
+      {showProfileSelector && projectForProfile && (
+        <ModalShell label={`Configure Profile: ${projectForProfile.name}`} onClose={() => { setShowProfileSelector(false); setProjectForProfile(null); }}>
+          <div className="sdlc-project-form" style={{width: 'min(560px, 100%)'}}>
+            <div className="sdlc-form-header">
+              <h3>Execution Profile Configuration</h3>
+              <button type="button" className="sdlc-form-close" onClick={() => { setShowProfileSelector(false); setProjectForProfile(null); }}>
+                <X size={20} />
+              </button>
+            </div>
+            <div className="sdlc-form-body">
+              <ProfileSelector
+                project={projectForProfile}
+                onApply={(updatedProject) => {
+                  setProjectForProfile(updatedProject);
+                  loadSDLCData(); // Refresh projects list
+                }}
+              />
+            </div>
+          </div>
+        </ModalShell>
       )}
     </div>
   );

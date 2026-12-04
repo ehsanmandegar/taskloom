@@ -713,6 +713,16 @@ const en: Record<string, string> = {
   "sdlc_task_description_placeholder": "Write a complete and detailed description of the need, expected behavior, and constraints. This text is sent directly to the analysis agent.",
   "sdlc_project_no_eligible": "No repository with merged tasks in develop",
   "sdlc_project_task_count": "{name} ({count})",
+  
+  // Table Headers - Common
+  "table_header_id": "ID",
+  "table_header_title": "Title",
+  "table_header_project": "Project",
+  "table_header_stage": "Stage",
+  "table_header_priority": "Priority",
+  "table_header_last_update": "Last Update",
+  "table_header_review": "Review",
+  "table_header_actions": "Actions",
 };
 
 // Translation catalog - Persian
@@ -1420,6 +1430,16 @@ const fa: Record<string, string> = {
   "sdlc_task_description_placeholder": "شرح کامل و دقیق نیاز، رفتار مورد انتظار، و محدودیت‌ها را بنویسید. این متن مستقیماً به عامل تحلیل ارسال می‌شود.",
   "sdlc_project_no_eligible": "مخزنی با تسک ادغام‌شده در develop نیست",
   "sdlc_project_task_count": "{name} ({count})",
+  
+  // Table Headers - Common
+  "table_header_id": "شناسه",
+  "table_header_title": "عنوان",
+  "table_header_project": "پروژه",
+  "table_header_stage": "مرحله",
+  "table_header_priority": "اولویت",
+  "table_header_last_update": "آخرین بروزرسانی",
+  "table_header_review": "بازبینی",
+  "table_header_actions": "عملیات",
 };
 
 // Current language

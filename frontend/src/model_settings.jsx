@@ -1,5 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, XCircle, Save, AlertCircle } from 'lucide-react';
+import { t } from './i18n';
+import RuntimeStatus from './runtime_status.jsx';
+import ProfileSelector from './profile_selector.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -16,17 +19,15 @@ export default function ModelSettings({ projectId, onClose }) {
         ollama_endpoint: 'http://localhost:11434'
     });
     
-    // مراحل SDLC
     const stages = ['analysis', 'backend', 'n8n', 'frontend', 'qa'];
     const stageLabels = {
-        analysis: 'تحلیل نیازمندی‌ها',
-        backend: 'توسعه بک‌اند',
-        n8n: 'مهندسی workflow n8n',
-        frontend: 'توسعه فرانت‌اند',
-        qa: 'تست و کیفیت'
+        analysis: t('ai_stage_analysis'),
+        backend: t('ai_stage_backend'),
+        n8n: t('ai_stage_n8n'),
+        frontend: t('ai_stage_frontend'),
+        qa: t('ai_stage_qa')
     };
 
-    // بارگیری تنظیمات و مدل‌ها
     useEffect(() => {
         loadData();
     }, [projectId]);
@@ -35,12 +36,10 @@ export default function ModelSettings({ projectId, onClose }) {
         setLoading(true);
         setError('');
         try {
-            // بررسی اتصال Ollama
             const connectionRes = await fetch(`${API}/api/ollama/connection`);
             const connectionData = await connectionRes.json();
             setOllamaConnected(connectionData.connected);
             
-            // دریافت لیست مدل‌ها
             if (connectionData.connected) {
                 const modelsRes = await fetch(`${API}/api/ollama/models`);
                 if (modelsRes.ok) {
@@ -49,14 +48,13 @@ export default function ModelSettings({ projectId, onClose }) {
                 }
             }
             
-            // دریافت تنظیمات پروژه
             const settingsRes = await fetch(`${API}/api/sdlc/projects/${projectId}/model-settings`);
             if (settingsRes.ok) {
                 const settingsData = await settingsRes.json();
                 setSettings(settingsData);
             }
         } catch (err) {
-            setError('خطا در بارگیری داده‌ها: ' + err.message);
+            setError(t('model_settings_error').replace('{message}', err.message));
         } finally {
             setLoading(false);
         }
@@ -70,13 +68,12 @@ export default function ModelSettings({ projectId, onClose }) {
                 const data = await res.json();
                 setModels(data);
                 
-                // بررسی اتصال مجدد
                 const connectionRes = await fetch(`${API}/api/ollama/connection`);
                 const connectionData = await connectionRes.json();
                 setOllamaConnected(connectionData.connected);
             }
         } catch (err) {
-            setError('خطا در به‌روزرسانی مدل‌ها: ' + err.message);
+            setError(t('model_settings_error').replace('{message}', err.message));
         }
     }
 
@@ -92,14 +89,14 @@ export default function ModelSettings({ projectId, onClose }) {
             });
             
             if (res.ok) {
-                setSuccess('تنظیمات با موفقیت ذخیره شد');
+                setSuccess(t('model_settings_success'));
                 setTimeout(() => setSuccess(''), 3000);
             } else {
                 const errorData = await res.json();
-                throw new Error(errorData.detail || 'خطا در ذخیره تنظیمات');
+                throw new Error(errorData.detail || t('model_settings_error_save').replace('{message}', ''));
             }
         } catch (err) {
-            setError('خطا در ذخیره تنظیمات: ' + err.message);
+            setError(t('model_settings_error_save').replace('{message}', err.message));
         } finally {
             setSaving(false);
         }
@@ -141,10 +138,10 @@ export default function ModelSettings({ projectId, onClose }) {
         return (
             <div className="model-settings" dir="rtl">
                 <header>
-                    <h2>تنظیمات مدل‌های AI</h2>
+                    <h2>{t('model_settings_title')}</h2>
                     <button type="button" onClick={onClose}>×</button>
                 </header>
-                <div className="loading">در حال بارگیری...</div>
+                <div className="loading">{t('model_settings_loading')}</div>
             </div>
         );
     }
@@ -152,39 +149,40 @@ export default function ModelSettings({ projectId, onClose }) {
     return (
         <div className="model-settings" dir="rtl">
             <header>
-                <h2>تنظیمات مدل‌های AI</h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                    <h2>{t('model_settings_title')}</h2>
+                    <RuntimeStatus compact={true} autoRefresh={true} />
+                </div>
                 <button type="button" onClick={onClose}>×</button>
             </header>
             
             <div className="model-settings-content">
-                {/* وضعیت Ollama */}
                 <section className="ollama-status">
-                    <h3>وضعیت Ollama</h3>
+                    <h3>{t('model_settings_ollama_status')}</h3>
                     <div className={`status-indicator ${ollamaConnected ? 'connected' : 'disconnected'}`}>
                         {ollamaConnected ? (
                             <>
                                 <CheckCircle2 size={16} />
-                                <span>متصل به Ollama</span>
+                                <span>{t('model_settings_ollama_connected')}</span>
                             </>
                         ) : (
                             <>
                                 <XCircle size={16} />
-                                <span>Ollama در دسترس نیست</span>
+                                <span>{t('model_settings_ollama_disconnected')}</span>
                             </>
                         )}
                     </div>
                     <div className="ollama-actions">
                         <button type="button" onClick={refreshModels} disabled={!ollamaConnected}>
                             <RefreshCw size={14} />
-                            به‌روزرسانی مدل‌ها
+                            {t('model_settings_refresh_models')}
                         </button>
-                        <small>آدرس: {settings.ollama_endpoint}</small>
+                        <small>{t('model_settings_endpoint').replace('{endpoint}', settings.ollama_endpoint)}</small>
                     </div>
                 </section>
 
-                {/* مدل‌های موجود */}
                 <section className="available-models">
-                    <h3>مدل‌های نصب شده ({models.length})</h3>
+                    <h3>{t('model_settings_available_models').replace('{count}', models.length)}</h3>
                     {models.length > 0 ? (
                         <div className="model-list">
                             {models.map(model => (
@@ -194,10 +192,10 @@ export default function ModelSettings({ projectId, onClose }) {
                                         {model.family && <span className="model-family">{model.family}</span>}
                                         {model.parameters && <span className="model-params">{model.parameters}</span>}
                                         {model.quantization && <span className="model-quant">{model.quantization}</span>}
-                                        {model.supports_tool_calls && <span className="model-tool-calls">ابزار</span>}
+                                        {model.supports_tool_calls && <span className="model-tool-calls">{t('model_settings_tool_calls')}</span>}
                                     </div>
                                     <div className="model-size">
-                                        {(model.size / 1024 / 1024 / 1024).toFixed(2)} GB
+                                        {t('model_settings_model_size').replace('{size}', (model.size / 1024 / 1024 / 1024).toFixed(2))}
                                     </div>
                                 </div>
                             ))}
@@ -205,16 +203,15 @@ export default function ModelSettings({ projectId, onClose }) {
                     ) : (
                         <div className="no-models">
                             <AlertCircle size={24} />
-                            <p>هیچ مدلی در Ollama یافت نشد.</p>
-                            <small>برای افزودن مدل از دستور <code>ollama pull &lt;model-name&gt;</code> استفاده کنید.</small>
+                            <p>{t('model_settings_no_models_title')}</p>
+                            <small dangerouslySetInnerHTML={{ __html: t('model_settings_no_models_hint') }} />
                         </div>
                     )}
                 </section>
 
-                {/* مدل پیش‌فرض پروژه */}
                 <section className="default-model">
-                    <h3>مدل پیش‌فرض پروژه</h3>
-                    <p className="section-description">این مدل برای مراحلی که مدل خاصی برای آنها تعیین نشده استفاده می‌شود.</p>
+                    <h3>{t('model_settings_default_model')}</h3>
+                    <p className="section-description">{t('model_settings_default_description')}</p>
                     <select 
                         value={settings.default_model}
                         onChange={(e) => updateDefaultModel(e.target.value)}
@@ -227,22 +224,21 @@ export default function ModelSettings({ projectId, onClose }) {
                                 </option>
                             ))
                         ) : (
-                            <option value="qwen3.5:0.8b">qwen3.5:0.8b (پیش‌فرض سیستم)</option>
+                            <option value="qwen3.5:0.8b">{t('model_settings_default_fallback')}</option>
                         )}
                     </select>
                 </section>
 
-                {/* تنظیمات مدل برای هر مرحله */}
                 <section className="stage-models">
-                    <h3>مدل‌های اختصاصی مراحل</h3>
-                    <p className="section-description">برای هر مرحله می‌توانید مدل متفاوتی انتخاب کنید.</p>
+                    <h3>{t('model_settings_stage_models')}</h3>
+                    <p className="section-description">{t('model_settings_stage_description')}</p>
                     
                     <table className="stage-model-table">
                         <thead>
                             <tr>
-                                <th>مرحله</th>
-                                <th>وظیفه</th>
-                                <th>مدل انتخاب شده</th>
+                                <th>{t('model_settings_table_stage')}</th>
+                                <th>{t('model_settings_table_role')}</th>
+                                <th>{t('model_settings_table_model')}</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -253,11 +249,7 @@ export default function ModelSettings({ projectId, onClose }) {
                                         <small>{stage}</small>
                                     </td>
                                     <td className="stage-role">
-                                        {stage === 'analysis' && 'تحلیل و مستندسازی'}
-                                        {stage === 'backend' && 'کدنویسی بک‌اند'}
-                                        {stage === 'n8n' && 'طراحی workflow'}
-                                        {stage === 'frontend' && 'کدنویسی فرانت‌اند'}
-                                        {stage === 'qa' && 'تست و کیفیت‌سنجی'}
+                                        {t(`model_settings_role_${stage}`)}
                                     </td>
                                     <td className="stage-model">
                                         <select
@@ -265,7 +257,7 @@ export default function ModelSettings({ projectId, onClose }) {
                                             onChange={(e) => updateStageModel(stage, e.target.value)}
                                             disabled={models.length === 0}
                                         >
-                                            <option value="">استفاده از مدل پیش‌فرض پروژه</option>
+                                            <option value="">{t('model_settings_stage_use_default')}</option>
                                             {models.map(model => (
                                                 <option key={`${stage}-${model.name}`} value={model.name}>
                                                     {getModelDisplayName(model.name)}
@@ -274,8 +266,8 @@ export default function ModelSettings({ projectId, onClose }) {
                                         </select>
                                         <small className="model-hint">
                                             {getStageModel(stage) === settings.default_model ? 
-                                                '← مدل پیش‌فرض پروژه' : 
-                                                `← ${getModelDisplayName(getStageModel(stage))}`}
+                                                t('model_settings_model_hint_default') : 
+                                                t('model_settings_model_hint_custom').replace('{model}', getModelDisplayName(getStageModel(stage)))}
                                         </small>
                                     </td>
                                 </tr>
@@ -284,7 +276,20 @@ export default function ModelSettings({ projectId, onClose }) {
                     </table>
                 </section>
 
-                {/* پیام‌های خطا و موفقیت */}
+                <section className="execution-profile">
+                    <h3>Execution Profile</h3>
+                    <p className="section-description">Configure runtime and model execution preferences for this project</p>
+                    <div style={{ marginTop: '12px', padding: '12px', background: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
+                        <ProfileSelector
+                            project={{ id: projectId, name: 'Current Project' }}
+                            onApply={(updatedProject) => {
+                                setSuccess('Profile configuration applied successfully');
+                                setTimeout(() => setSuccess(''), 3000);
+                            }}
+                        />
+                    </div>
+                </section>
+
                 {error && (
                     <div className="error-message">
                         <AlertCircle size={16} />
@@ -298,10 +303,9 @@ export default function ModelSettings({ projectId, onClose }) {
                     </div>
                 )}
 
-                {/* دکمه‌های اقدام */}
                 <div className="action-buttons">
                     <button type="button" onClick={onClose} className="secondary">
-                        انصراف
+                        {t('model_settings_cancel')}
                     </button>
                     <button 
                         type="button" 
@@ -312,12 +316,12 @@ export default function ModelSettings({ projectId, onClose }) {
                         {saving ? (
                             <>
                                 <RefreshCw size={14} className="spin" />
-                                در حال ذخیره...
+                                {t('model_settings_saving')}
                             </>
                         ) : (
                             <>
                                 <Save size={14} />
-                                ذخیره تنظیمات
+                                {t('model_settings_save')}
                             </>
                         )}
                     </button>

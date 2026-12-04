@@ -27,10 +27,11 @@ export function ideaProblem(idea) {
 }
 
 /** Request body of POST /api/sdlc/project-builder. Empty optional fields are left out. */
-export function buildRequestBody(form, preview) {
+export function buildRequestBody(form, preview, profileProject) {
   const body = {idea: form.idea.trim(), stack: form.stack, autonomy: form.autonomy, use_ai: !!form.useAi, preview: !!preview};
   if (form.name.trim()) body.name = form.name.trim();
   if (form.baseDir.trim()) body.base_dir = form.baseDir.trim();
+  if (profileProject?.execution_profile) body.execution_profile = profileProject.execution_profile;
   return body;
 }
 

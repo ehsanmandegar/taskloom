@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle, XCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { t } from './i18n';
+import ConfigViewer from './config_viewer.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -392,6 +393,12 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
           </div>
         </div>
       )}
+      
+      {/* Configuration Hierarchy Viewer */}
+      <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
+        <h3 style={{ marginBottom: '12px', fontSize: '14px', fontWeight: 600 }}>Configuration Hierarchy</h3>
+        <ConfigViewer config={aiSettings} title="AI Settings" />
+      </div>
     </div>
   );
 }
