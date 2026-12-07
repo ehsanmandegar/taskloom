@@ -1,11 +1,14 @@
 """
 Ollama Runtime Adapter - Integrates Ollama API as a Runtime.
 
-This adapter wraps the Ollama HTTP API to implement the RuntimeAdapter interface,
-isolating all Ollama-specific logic from the SDLC orchestrator.
+This adapter delegates to TaskLoom's NativeAgentRuntime, which provides
+a complete coding agent loop with tool calling support.
 
-Unlike CLI runtimes (Codex, Claude), Ollama uses a local HTTP API server
-for model execution, which provides better control and monitoring.
+Ollama provides model inference only. The actual agent behavior (tool calling,
+file operations, iterative execution) comes from NativeAgentRuntime.
+
+Architecture:
+    OllamaRuntimeAdapter → NativeAgentRuntime → Ollama API
 """
 
 import asyncio
@@ -174,73 +177,36 @@ class OllamaRuntimeAdapter(RuntimeAdapter):
         output_callback: Optional[callable] = None
     ) -> ExecutionResult:
         """
-        Execute Ollama API chat completion with the given configuration.
+        Execute using Ollama via NativeAgentRuntime.
         
-        Note: Ollama execution is fundamentally different from CLI runtimes.
-        Instead of spawning a process and monitoring files, we:
-        1. Send prompt to Ollama API
-        2. Receive text response
-        3. No file changes are made directly by Ollama
+        This delegates to TaskLoom's native agent runtime, which provides:
+        - Full coding agent loop with tool calling
+        - File operations (read, write, delete, search)
+        - Change tracking
+        - Iterative execution
         
-        For SDLC integration, this requires a coding agent wrapper
-        that interprets the response and makes file changes.
+        Ollama only provides model inference; NativeAgentRuntime provides the agent behavior.
         """
-        start_time = time.time()
+        # Import here to avoid circular dependency
+        from .native_agent_runtime import NativeAgentRuntime, ProviderConfig
         
-        # Validate config
-        valid, error = self.validate_config(config)
-        if not valid:
-            return ExecutionResult(
-                exit_code=2,
-                output="",
-                success=False,
-                error_message=f"Configuration validation failed: {error}",
-                duration_seconds=time.time() - start_time
-            )
+        # Create provider configuration for Ollama
+        provider_config = ProviderConfig(
+            provider_id="ollama_local",
+            base_url=self._base_url,
+            model=config.model or self._default_model,
+            timeout=config.timeout_seconds,
+        )
         
-        # Determine which model to use
-        model = config.model or self._default_model
+        # Create native agent runtime
+        native_runtime = NativeAgentRuntime(
+            provider=provider_config,
+            max_iterations=10,
+            temperature=0.3,
+        )
         
-        # Execute chat completion
-        try:
-            response = await self._chat_completion(
-                model=model,
-                prompt=config.prompt,
-                timeout=config.timeout_seconds,
-                output_callback=output_callback
-            )
-            
-            duration = time.time() - start_time
-            
-            return ExecutionResult(
-                exit_code=0,
-                output=response,
-                success=True,
-                error_message="",
-                duration_seconds=duration,
-                metadata={
-                    "model": model,
-                    "provider": "ollama",
-                    "base_url": self._base_url,
-                }
-            )
-            
-        except asyncio.TimeoutError:
-            return ExecutionResult(
-                exit_code=124,
-                output="",
-                success=False,
-                error_message=f"Ollama API request timed out after {config.timeout_seconds}s",
-                duration_seconds=time.time() - start_time
-            )
-        except Exception as exc:
-            return ExecutionResult(
-                exit_code=1,
-                output="",
-                success=False,
-                error_message=f"Ollama API request failed: {exc}",
-                duration_seconds=time.time() - start_time
-            )
+        # Execute through native runtime
+        return await native_runtime.execute(config, output_callback)
     
     async def _chat_completion(
         self,

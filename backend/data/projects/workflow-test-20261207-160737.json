@@ -1,0 +1,75 @@
+{
+  "id": "workflow-test-20261207-160737",
+  "name": "workflow-test-20261207-160737",
+  "description": "Automated workflow test project",
+  "enabled": true,
+  "sdlc_enabled": true,
+  "workflow": {
+    "stages": [
+      "analysis",
+      "backend",
+      "n8n",
+      "frontend",
+      "qa"
+    ],
+    "sequential": true,
+    "allow_parallel": false,
+    "max_revision_attempts": 3,
+    "require_analysis_approval": false,
+    "require_final_human_approval": false,
+    "auto_resume_interrupted": false,
+    "auto_analysis_approval": false,
+    "auto_final_approval": false,
+    "auto_approval_max_risk": "low",
+    "auto_retry_failed_stages": 0,
+    "auto_release": false,
+    "auto_release_min_tasks": 2,
+    "auto_backend_review": true,
+    "auto_frontend_review": true,
+    "auto_qa_review": true,
+    "auto_analyst_final_review": true,
+    "require_po_approval": true
+  },
+  "agents": {},
+  "repository": {
+    "mode": "none",
+    "url": "",
+    "name": "",
+    "local_path": "",
+    "default_branch": "main",
+    "private": true,
+    "github_token": "",
+    "token_saved": false,
+    "clear_token": false
+  },
+  "repository_strategy": "multi_repository",
+  "monorepo": {
+    "repository": {
+      "mode": "none",
+      "url": "",
+      "name": "",
+      "local_path": "",
+      "default_branch": "main",
+      "private": true,
+      "github_token": "",
+      "token_saved": false,
+      "clear_token": false
+    },
+    "stages": {},
+    "workspace_root": "",
+    "worktrees_root": ""
+  },
+  "ai_settings": {
+    "default_provider": "ollama",
+    "default_model": "qwen3:4b",
+    "stage_providers": {},
+    "ollama_endpoint": "http://localhost:11434",
+    "codex_endpoint": "",
+    "claude_endpoint": ""
+  },
+  "model_settings": {
+    "default_model": "qwen3:4b",
+    "stage_assignments": {},
+    "ollama_endpoint": "http://localhost:11434"
+  }
+}

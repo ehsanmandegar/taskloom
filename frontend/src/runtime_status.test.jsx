@@ -10,6 +10,16 @@ vi.mock('./api_client.js', () => ({
   }
 }));
 
+// Mock the UI module
+vi.mock('./ui.jsx', () => ({
+  ModalShell: ({ children, onClose }) => (
+    <div data-testid="modal-shell">
+      {children}
+      <button onClick={onClose}>Close Modal</button>
+    </div>
+  )
+}));
+
 describe('RuntimeStatus', () => {
   const mockRuntimes = {
     runtimes: [
@@ -144,10 +154,8 @@ describe('RuntimeStatus', () => {
     });
   });
 
-  it('should refresh when compact mode is clicked', async () => {
-    ExecutionAPI.getRuntimes
-      .mockResolvedValueOnce(mockRuntimes)
-      .mockResolvedValueOnce(mockRuntimes);
+  it('should open modal when compact mode is clicked', async () => {
+    ExecutionAPI.getRuntimes.mockResolvedValueOnce(mockRuntimes);
     
     render(<RuntimeStatus autoRefresh={false} compact={true} />);
     
@@ -158,7 +166,17 @@ describe('RuntimeStatus', () => {
     const compactDiv = screen.getByText('1/3').closest('div');
     fireEvent.click(compactDiv);
     
-    expect(ExecutionAPI.getRuntimes).toHaveBeenCalledTimes(2);
+    // Check if modal title appears
+    await waitFor(() => {
+      expect(screen.getByText('وضعیت Runtime‌ها')).toBeTruthy();
+    });
+    
+    // Modal should show detailed runtime info
+    await waitFor(() => {
+      expect(screen.getByText('Codex CLI')).toBeTruthy();
+      expect(screen.getByText('Claude Code CLI')).toBeTruthy();
+      expect(screen.getByText('Ollama API')).toBeTruthy();
+    });
   });
 
   it('should clean up interval on unmount', async () => {

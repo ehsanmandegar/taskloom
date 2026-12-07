@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { ExecutionAPI } from './api_client.js';
+import { ModalShell } from './ui.jsx';
 
 /**
  * Runtime Status Component
@@ -15,6 +16,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [lastRefresh, setLastRefresh] = useState(null);
+  const [showModal, setShowModal] = useState(false);
   const intervalRef = useRef(null);
 
   useEffect(() => {
@@ -82,26 +84,214 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
     const totalCount = runtimes.length;
 
     return (
-      <div style={{
-        display: 'inline-flex',
-        alignItems: 'center',
-        padding: '4px 8px',
-        background: availableCount > 0 ? '#d1fae5' : '#fee2e2',
-        border: `1px solid ${availableCount > 0 ? '#6ee7b7' : '#fca5a5'}`,
-        borderRadius: '6px',
-        fontSize: '11px',
-        cursor: 'pointer'
-      }}
-      title={`${availableCount} از ${totalCount} runtime موجود است`}
-      onClick={loadRuntimes}
-      >
-        <span style={{ marginLeft: '4px' }}>
-          {runtimes.map(r => getStatusIcon(r.status)).join('')}
-        </span>
-        <span style={{ fontWeight: 600 }}>
-          {availableCount}/{totalCount}
-        </span>
-      </div>
+      <>
+        <div style={{
+          display: 'inline-flex',
+          alignItems: 'center',
+          padding: '4px 8px',
+          background: availableCount > 0 ? '#d1fae5' : '#fee2e2',
+          border: `1px solid ${availableCount > 0 ? '#6ee7b7' : '#fca5a5'}`,
+          borderRadius: '6px',
+          fontSize: '11px',
+          cursor: 'pointer'
+        }}
+        title={`${availableCount} از ${totalCount} runtime موجود است - کلیک برای جزئیات`}
+        onClick={() => setShowModal(true)}
+        >
+          <span style={{ marginLeft: '4px' }}>
+            {runtimes.map(r => getStatusIcon(r.status)).join('')}
+          </span>
+          <span style={{ fontWeight: 600 }}>
+            {availableCount}/{totalCount}
+          </span>
+        </div>
+
+        {showModal && (
+          <ModalShell onClose={() => setShowModal(false)}>
+            <div style={{
+              background: '#fff',
+              borderRadius: '12px',
+              padding: '24px',
+              maxWidth: '500px',
+              width: '90vw',
+              maxHeight: '80vh',
+              overflow: 'auto',
+              boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)'
+            }}>
+              <div style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginBottom: '20px',
+                paddingBottom: '12px',
+                borderBottom: '2px solid #e5e7eb'
+              }}>
+                <div>
+                  <h2 style={{ 
+                    fontSize: '18px', 
+                    fontWeight: 700, 
+                    color: '#111827',
+                    margin: 0,
+                    marginBottom: '4px'
+                  }}>
+                    وضعیت Runtime‌ها
+                  </h2>
+                  <p style={{
+                    fontSize: '12px',
+                    color: '#6b7280',
+                    margin: 0
+                  }}>
+                    {availableCount} از {totalCount} runtime موجود است
+                  </p>
+                </div>
+                <button
+                  onClick={loadRuntimes}
+                  disabled={loading}
+                  style={{
+                    padding: '6px 12px',
+                    fontSize: '12px',
+                    background: loading ? '#d1d5db' : '#3b82f6',
+                    color: '#fff',
+                    border: 'none',
+                    borderRadius: '6px',
+                    cursor: loading ? 'not-allowed' : 'pointer',
+                    opacity: loading ? 0.6 : 1,
+                    fontWeight: 500
+                  }}
+                >
+                  {loading ? 'در حال بارگذاری...' : 'بروزرسانی'}
+                </button>
+              </div>
+
+              {error && (
+                <div style={{
+                  marginBottom: '16px',
+                  padding: '12px',
+                  background: '#fee2e2',
+                  border: '1px solid #fca5a5',
+                  borderRadius: '8px',
+                  color: '#dc2626',
+                  fontSize: '12px'
+                }}>
+                  خطا: {error}
+                </div>
+              )}
+
+              {loading && runtimes.length === 0 ? (
+                <div style={{ 
+                  textAlign: 'center', 
+                  color: '#6b7280', 
+                  fontSize: '13px', 
+                  padding: '32px' 
+                }}>
+                  در حال بارگذاری...
+                </div>
+              ) : runtimes.length === 0 ? (
+                <div style={{ 
+                  textAlign: 'center', 
+                  color: '#6b7280', 
+                  fontSize: '13px', 
+                  padding: '32px' 
+                }}>
+                  هیچ runtime یافت نشد
+                </div>
+              ) : (
+                <>
+                  <div style={{ marginBottom: '16px' }}>
+                    {runtimes.map(runtime => (
+                      <div
+                        key={runtime.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          padding: '12px',
+                          marginBottom: '8px',
+                          borderRadius: '8px',
+                          background: runtime.status === 'available' ? '#f0fdf4' : '#fef2f2',
+                          border: `1px solid ${runtime.status === 'available' ? '#bbf7d0' : '#fecaca'}`
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
+                          <span style={{ fontSize: '20px', marginLeft: '12px' }}>
+                            {getStatusIcon(runtime.status)}
+                          </span>
+                          <div>
+                            <div style={{ 
+                              fontSize: '14px', 
+                              fontWeight: 600, 
+                              color: '#111827',
+                              marginBottom: '2px'
+                            }}>
+                              {runtime.name}
+                            </div>
+                            {runtime.version && (
+                              <div style={{ fontSize: '11px', color: '#6b7280' }}>
+                                نسخه {runtime.version}
+                              </div>
+                            )}
+                            {runtime.supported_providers && runtime.supported_providers.length > 0 && (
+                              <div style={{ fontSize: '11px', color: '#6b7280', marginTop: '2px' }}>
+                                {runtime.supported_providers.join(', ')}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div style={{
+                          fontSize: '11px',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          background: runtime.status === 'available' ? '#22c55e' : runtime.status === 'not_installed' ? '#ef4444' : '#f59e0b',
+                          color: '#fff',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {getStatusText(runtime.status)}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {lastRefresh && (
+                    <div style={{
+                      marginTop: '16px',
+                      paddingTop: '12px',
+                      borderTop: '1px solid #e5e7eb',
+                      textAlign: 'center',
+                      fontSize: '11px',
+                      color: '#9ca3af'
+                    }}>
+                      آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR')}
+                    </div>
+                  )}
+                </>
+              )}
+
+              <div style={{ 
+                marginTop: '20px', 
+                display: 'flex', 
+                justifyContent: 'flex-end' 
+              }}>
+                <button
+                  onClick={() => setShowModal(false)}
+                  style={{
+                    padding: '8px 16px',
+                    fontSize: '13px',
+                    background: '#f3f4f6',
+                    color: '#374151',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '6px',
+                    cursor: 'pointer',
+                    fontWeight: 500
+                  }}
+                >
+                  بستن
+                </button>
+              </div>
+            </div>
+          </ModalShell>
+        )}
+      </>
     );
   }
 

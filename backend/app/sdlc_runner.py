@@ -26,6 +26,11 @@ from .services import (
     OllamaCodingAgent, ModelResolutionService, _ollama_runner,
 )
 
+# Feature flag: Use ExecutionManager for unified execution
+# Set to True to use new execution path (Phase 3 refactor)
+# Set to False to use legacy execution path (backward compatibility)
+USE_EXECUTION_MANAGER = True
+
 STAGE_ROLES = {
     "analysis": "software analyst",
     "backend": "backend developer",
@@ -518,11 +523,168 @@ async def run_ollama_stage(stage: str, task: SDLCTask, project: SDLCProjectConfi
             pid_file.unlink(missing_ok=True)
 
 
-# تابع اصلی برای اجرای مرحله که runner مناسب را انتخاب می‌کند
+# Main stage execution function using ExecutionManager (refactored)
+async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfig,
+                          pid_file: Path | None = None, repo_token: str | None = None,
+                          persist_project=None) -> AgentResult:
+    """
+    Execute a stage using the unified ExecutionManager.
+    
+    This is the refactored version that uses ExecutionManager for unified
+    execution across all runtimes (Codex, Claude, Ollama, OpenCode, Hermes).
+    
+    Workflow:
+    1. Setup Git workspace and branch
+    2. Snapshot folder before execution
+    3. Build stage prompt
+    4. Execute via ExecutionManager
+    5. Snapshot folder after execution
+    6. Run tests
+    7. Handle test failures
+    
+    Args:
+        stage: Stage name (e.g., "analysis", "backend", "qa")
+        task: SDLC task being executed
+        project: Project configuration
+        pid_file: Optional PID file for process tracking
+        repo_token: Optional repository token for private repos
+        persist_project: Optional project persistence callback
+    
+    Returns:
+        AgentResult: Result with status, changes, tests, etc.
+    """
+    from .execution_manager import ExecutionManager
+    
+    config = project.agents.get(stage, AgentConfig())
+    repository = project.stage_repository(stage)
+    has_repo = repository.mode.value != "none"
+    
+    # Setup Git workspace if needed
+    if has_repo:
+        await ensure_workspace(project, stage, repo_token, persist_project, 
+                             lambda message: task.base_task.logs.append(message))
+    
+    # Get working directory
+    stage_path = project.stage_path(stage)
+    if not stage_path:
+        return AgentResult(
+            agent=stage,
+            status="failed",
+            summary=f"Stage '{stage}' needs a project_path or repository",
+            changes=[],
+            tests=TestResults(),
+            issues=[f"No project_path configured for stage '{stage}'"],
+            raw_output="",
+        )
+    
+    workdir = Path(stage_path).expanduser().resolve()
+    if not workdir.is_dir():
+        return AgentResult(
+            agent=stage,
+            status="failed",
+            summary=f"Project folder does not exist: {workdir}",
+            changes=[],
+            tests=TestResults(),
+            issues=[f"Working directory not found: {workdir}"],
+            raw_output="",
+        )
+    
+    # Prepare Git branch
+    base_branch = repository.default_branch if has_repo else str(config.github_config.get("branch") or "main")
+    try:
+        await prepare_task_branch(task, workdir, base_branch, 
+                                resolve_token(repo_token) if has_repo else None, 
+                                auto_stash=has_repo)
+    except Exception as exc:
+        task.base_task.logs.append(f"[error] prepare_task_branch failed: {exc}")
+        return AgentResult(
+            agent=stage,
+            status="failed",
+            summary=f"Git branch preparation failed: {exc}",
+            changes=[],
+            tests=TestResults(),
+            issues=[f"Could not prepare task branch: {exc}"],
+            raw_output="",
+        )
+    
+    # Snapshot before execution
+    task.base_task.step = f"Executing {stage} stage"
+    before = snapshot_folder(workdir)
+    
+    # Build prompt
+    prompt = build_stage_prompt(stage, task, project, config, workdir)
+    
+    # Record PID if requested
+    if pid_file:
+        pid_file.parent.mkdir(parents=True, exist_ok=True)
+        pid_file.write_text(json.dumps({
+            "pid": os.getpid(),
+            "stage": stage
+        }), encoding="utf-8")
+    
+    try:
+        # Execute via ExecutionManager
+        exec_manager = ExecutionManager()
+        result = await exec_manager.execute_stage(
+            stage=stage,
+            task=task,
+            project=project,
+            prompt=prompt,
+            workdir=workdir,
+            extra_read_dirs=readable_dirs(stage, project, config, workdir),
+        )
+        
+        # Snapshot after execution
+        after = snapshot_folder(workdir)
+        result.changes = folder_changes(before, after)
+        
+        # Validate result for non-report stages
+        if stage not in REPORT_ONLY_STAGES and result.status == "completed" and not result.changes:
+            result.issues.append(f"Stage finished without changing any files in {workdir}")
+        
+        # Run tests
+        tests = await run_stage_tests(config, workdir)
+        result.tests = tests
+        
+        # Handle test failures
+        if tests.executed and not tests.passed and result.status == "completed":
+            result.status = "needs_revision"
+            result.issues.append("Stage tests failed; see test results.")
+            if tests.results:
+                failure = tests.results[0]
+                result.revision_request = RevisionRequest(
+                    requesting_agent=stage,
+                    target_agent=stage,
+                    reason=f"Tests failed: `{failure['name']}` exited with code {failure['exit_code']}",
+                    description=f"Fix the code so the tests pass. Test output (tail):\n{failure['output'][-1500:]}",
+                )
+        
+        return result
+        
+    except Exception as exc:
+        task.base_task.logs.append(f"[error] Execution failed: {exc}")
+        return AgentResult(
+            agent=stage,
+            status="failed",
+            summary=f"Execution failed: {exc}",
+            changes=[],
+            tests=TestResults(),
+            issues=[str(exc)],
+            raw_output="",
+        )
+    finally:
+        if pid_file:
+            pid_file.unlink(missing_ok=True)
+
+
+# Legacy execution function (backward compatibility)
 async def execute_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig,
                        pid_file: Path | None = None, repo_token: str | None = None,
                        persist_project=None) -> AgentResult:
     """Execute a stage with the appropriate runner based on configuration.
+    
+    This function dispatches to either the new ExecutionManager path or the
+    legacy execution path based on the USE_EXECUTION_MANAGER feature flag.
     
     Provider/model priority:
     1. Agent-level provider_override (new explicit field)
@@ -531,6 +693,11 @@ async def execute_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig,
     4. Legacy AgentConfig.runner when != auto (backward compatibility)
     5. Auto-detect (Ollama available → ollama; else first installed CLI)
     """
+    # Dispatch to new or old execution path
+    if USE_EXECUTION_MANAGER:
+        return await execute_stage_v2(stage, task, project, pid_file, repo_token, persist_project)
+    
+    # Legacy execution path below (kept for backward compatibility)
     config = project.agents.get(stage, AgentConfig())
     
     # For legacy projects: if runner is explicitly set and no new provider fields exist,
