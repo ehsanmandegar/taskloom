@@ -309,7 +309,7 @@ export default function SDLCDashboard() {
   // Format date for display
   const formatDate = (dateString) => {
     const date = new Date(dateString);
-    return new Intl.DateTimeFormat('fa-IR', {
+    return new Intl.DateTimeFormat('fa-IR-u-nu-latn', {
       dateStyle: 'short',
       timeStyle: 'short'
     }).format(date);
@@ -700,14 +700,6 @@ export default function SDLCDashboard() {
           >
             <Plus size={16} />
             {t('create_new_task')}
-          </button>
-          <button 
-            className="sdlc-btn sdlc-btn-secondary"
-            onClick={loadSDLCData}
-            disabled={loading}
-          >
-            <RefreshCw size={16} className={loading ? 'spin' : ''} />
-            {loading ? t('loading') : t('update')}
           </button>
         </div>
       </header>

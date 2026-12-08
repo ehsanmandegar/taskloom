@@ -1,0 +1,44 @@
+{
+  "session_id": "b0fff026-8348-47a4-842a-8fa9cebd764a",
+  "state": "gathering_requirements",
+  "messages": [
+    {
+      "role": "system",
+      "content": "You are a software architect helping users design their projects.\n\nYour responsibilities:\n1. Ask relevant questions to understand requirements\n2. Suggest technical architecture\n3. Recommend appropriate technologies\n4. Identify necessary project stages\n\nAvailable stages:\n- Analysis: Requirements analysis and architecture\n- Backend: Server-side development\n- Frontend: User interface development\n- QA: Testing and quality assurance\n- n8n: Workflow automation\n\nKeep your responses clear and concise. Ask specific questions to clarify requirements.",
+      "timestamp": "2026-12-08T20:36:10.786099",
+      "metadata": {}
+    },
+    {
+      "role": "user",
+      "content": "یه وبسایت میخوام تمی و قشنگ که بتونم خودم رو معرفی کنم",
+      "timestamp": "2026-12-08T20:36:10.786099",
+      "metadata": {}
+    }
+  ],
+  "specification": {
+    "version": "1.0",
+    "project_name": "",
+    "project_id": "",
+    "description": "",
+    "project_type": "full_stack",
+    "architecture_notes": "",
+    "enabled_stages": [],
+    "stage_technologies": {},
+    "stage_descriptions": {},
+    "database_enabled": false,
+    "database_technology": "",
+    "functional_requirements": [],
+    "non_functional_requirements": [],
+    "open_questions": [],
+    "repository_strategy": "monorepo",
+    "discovery_provider": "",
+    "discovery_model": "",
+    "initialization_provider": "",
+    "initialization_model": "",
+    "created_at": "2026-12-08T20:36:10.786099",
+    "updated_at": "2026-12-08T20:36:10.786099",
+    "language": "en"
+  },
+  "created_at": "2026-12-08T20:36:10.786099",
+  "updated_at": "2026-12-08T20:36:10.786099"
+}

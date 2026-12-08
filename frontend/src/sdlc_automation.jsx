@@ -81,7 +81,7 @@ export function Timeline({events}) {
               <small>
                 {event.actor === 'human' ? <User size={11} /> : <Bot size={11} />} {event.actor}
                 {event.duration_seconds != null && <> · <Timer size={11} /> {formatDuration(event.duration_seconds, t)}</>}
-                {' · '}{new Date(event.at).toLocaleTimeString('fa-IR')}
+                {' · '}{new Date(event.at).toLocaleTimeString('fa-IR-u-nu-latn')}
               </small>
             </li>
           );

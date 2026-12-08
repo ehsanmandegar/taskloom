@@ -79,7 +79,7 @@ export default function SDLCPipelineView({
                         </div>
                       )}
                       <div className="pipeline-task-time">
-                        {new Date(visibleTask.created_at).toLocaleString('fa-IR', {
+                        {new Date(visibleTask.created_at).toLocaleString('fa-IR-u-nu-latn', {
                           year: 'numeric',
                           month: '2-digit',
                           day: '2-digit',

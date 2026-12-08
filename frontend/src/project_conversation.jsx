@@ -119,7 +119,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
             <div className="message-content">
               <div className="message-text">{msg.content}</div>
               <div className="message-time">
-                {new Date(msg.timestamp).toLocaleTimeString(isRTL ? 'fa-IR' : 'en-US', {
+                {new Date(msg.timestamp).toLocaleTimeString(isRTL ? 'fa-IR-u-nu-latn' : 'en-US', {
                   hour: '2-digit',
                   minute: '2-digit'
                 })}

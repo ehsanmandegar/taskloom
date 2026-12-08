@@ -112,10 +112,11 @@ export const ProfileAPI = {
    * @returns {Promise<Object>} Updated project configuration
    */
   async applyProfile(profileId, project) {
+    const projectId = typeof project === 'string' ? project : (project && project.id);
     const response = await fetch(`${API_BASE}/profiles/${profileId}/apply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project })
+      body: JSON.stringify({ project_id: projectId, project })
     });
     return handleResponse(response);
   }

@@ -280,6 +280,7 @@ const en: Record<string, string> = {
   
   // Status messages
   "loading": "Loading...",
+  "refreshing": "Updating…",
   "error": "Error",
   "success": "Success",
   "warning": "Warning",
@@ -997,6 +998,7 @@ const fa: Record<string, string> = {
   
   // Status messages
   "loading": "در حال بارگذاری...",
+  "refreshing": "در حال بروزرسانی",
   "error": "خطا",
   "success": "موفقیت",
   "warning": "هشدار",
@@ -1497,7 +1499,7 @@ export function t(key: string, lang: "en" | "fa" = currentLanguage): string {
 // Format date in Persian or English
 export function formatDate(date: Date, lang: "en" | "fa" = currentLanguage): string {
   if (lang === "fa") {
-    return new Intl.DateTimeFormat("fa-IR", {
+    return new Intl.DateTimeFormat("fa-IR-u-nu-latn", {
       dateStyle: "short",
       timeStyle: "short",
     }).format(date);

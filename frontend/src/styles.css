@@ -584,7 +584,7 @@ pre{
 [dir="ltr"] .admin-menu-nav{text-align:left}
 [dir="ltr"] .admin-menu-item{text-align:left}
 
-.admin-menu-header{height:76px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--accent-5)}
+.admin-menu-header{height:64px;flex:none;display:flex;align-items:center;gap:10px;padding:0 14px;border-bottom:1px solid var(--accent-5)}
 .admin-menu-mark{width:34px;height:34px;flex:none;display:grid;place-items:center;border-radius:10px;background:var(--accent-9);color:var(--accent-contrast)}
 .admin-menu-name{min-width:0;display:flex;flex:1;flex-direction:column;white-space:nowrap;overflow:hidden}
 .admin-menu-name strong{font:700 14px system-ui,sans-serif;letter-spacing:.1px}
@@ -763,8 +763,9 @@ pre{
   display:flex;
   justify-content:space-between;
   align-items:center;
+  min-height:100px;
   margin-bottom:30px;
-  padding-bottom:20px;
+  padding-bottom:10px;
   border-bottom:1px solid var(--gray-6);
 }
 .sdlc-header-left h1{

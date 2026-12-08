@@ -78,7 +78,7 @@ describe('ProfileAPI', () => {
   });
 
   it('applyProfile should update project', async () => {
-    const mockProject = { name: 'TestProject' };
+    const mockProject = { id: 'proj-123', name: 'TestProject' };
     const mockUpdated = { ...mockProject, profile: 'fast' };
     
     fetch.mockResolvedValueOnce({
@@ -92,7 +92,7 @@ describe('ProfileAPI', () => {
       '/api/execution/profiles/fast/apply',
       expect.objectContaining({
         method: 'POST',
-        body: JSON.stringify({ project: mockProject })
+        body: JSON.stringify({ project_id: 'proj-123', project: mockProject })
       })
     );
     expect(result.profile).toBe('fast');

@@ -11,10 +11,9 @@ test('formats time without milliseconds - English', () => {
 test('formats time without milliseconds - Persian', () => {
   const testDate = new Date(2026, 0, 1, 7, 4, 9, 6);
   const result = formatTime(testDate, 'fa');
-  // Persian date will be in Jalali calendar with Persian digits
-  // Just verify it has the expected format and time part
+  // Persian date stays in the Jalali calendar but uses Latin digits (like the clock)
   assert.ok(result.includes('07:04:09'), 'Time part should be 07:04:09');
-  assert.ok(result.includes('/'), 'Should have date separators');
+  assert.match(result, /^\d{4}\/\d{2}\/\d{2} 07:04:09$/, 'Date should use Latin digits');
 });
 
 test('formats time with default language (English)', () => {

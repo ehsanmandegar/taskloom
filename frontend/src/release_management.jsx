@@ -29,7 +29,7 @@ async function call(path, {method = 'GET', body, token, user} = {}) {
   return data;
 }
 
-const formatDate = value => (value ? new Date(value).toLocaleString('fa-IR') : '—');
+const formatDate = value => (value ? new Date(value).toLocaleString('fa-IR-u-nu-latn') : '—');
 const Badge = ({tone, children}) => <span className={`rm-badge rm-${tone}`}>{children}</span>;
 const Sha = ({value}) => <code className="rm-sha" dir="ltr" title={value}>{shortSha(value) || '—'}</code>;
 

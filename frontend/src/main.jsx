@@ -36,7 +36,7 @@ const taskIdForBranch=value=>value.trim().replace(/^tasks\//,'');
 const taskBranchFor=value=>taskIdForBranch(value); // the branch is named exactly like the task (DWS-1001)
 const isTaskBranch=name=>/^tasks\//.test(name)||/^[A-Za-z][A-Za-z0-9]*-\d+$/.test(name);
 const localDateTimeValue=(date=new Date())=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}T${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
-const scheduledTime=value=>new Date(value).toLocaleString('fa-IR',{dateStyle:'medium',timeStyle:'short'});
+const scheduledTime=value=>new Date(value).toLocaleString('fa-IR-u-nu-latn',{dateStyle:'medium',timeStyle:'short'});
 const workspaceStorageKey='taskloom-workspaces-v1';
 const boardStorageKey='taskloom-board-roles-v1';
 const loadBoardAssignments=()=>{try{const saved=JSON.parse(localStorage.getItem(boardStorageKey)||'{}');return saved&&typeof saved==='object'&&!Array.isArray(saved)?saved:{}}catch{return {}}};
@@ -180,7 +180,7 @@ function TaskWorkspace({workspaceId,onIdentityChange}){
   const changeOutput=agentTyping&&task.live_output?task.live_output:(task?.diff||'در انتظار تغییرات…');
   const outputText=!task?'':tab==='changes'?changeOutput:tab==='tests'?(task.test_output||'تست‌ها هنوز اجرا نشده‌اند…'):tab==='test-setup'?(task.test_setup_output||'هنوز setup تست اجرا نشده است.'):(task.live_response||task.summary||task.logs.join('\n')||'در حال تحلیل…');
   const agentRateLimits=Object.values(agentStatus?.rate_limits?.rateLimitsByLimitId||{}), visibleAgentRateLimits=agentRateLimits.length?agentRateLimits:[agentStatus?.rate_limits?.rateLimits].filter(Boolean), agentUsage=agentStatus?.usage?.dailyUsageBuckets||[], activeAgentModel=agentStatus?.models?.find(model=>model.isDefault)||agentStatus?.models?.[0], selectedAgentLabel=agentLabelFor(form.agent_type), taskAgentLabel=agentLabelFor(task?.agent_type);
-  const number=value=>new Intl.NumberFormat('fa-IR').format(value||0), resetAt=value=>value?new Date(value*1000).toLocaleString('fa-IR',{dateStyle:'short',timeStyle:'short'}):'—';
+  const number=value=>new Intl.NumberFormat('fa-IR').format(value||0), resetAt=value=>value?new Date(value*1000).toLocaleString('fa-IR-u-nu-latn',{dateStyle:'short',timeStyle:'short'}):'—';
   const gitProviderControl=<label className="git-provider">Git hosting<select name="git_provider" value={form.git_provider} onChange={update}><option value="gitlab">GitLab</option><option value="github">GitHub</option><option value="auto">Auto</option></select></label>;
   const agentTypeControl=<label className="agent-type">Agent<select name="agent_type" value={form.agent_type} onChange={update} disabled={!!running} aria-describedby={`agent-type-help-${workspaceId}`}><option value="codex">Codex</option><option value="claude">Claude Code</option></select><small id={`agent-type-help-${workspaceId}`}>برای هر سشن پس از شروع ثابت می‌ماند</small></label>;
   return <div className="app" dir="rtl">

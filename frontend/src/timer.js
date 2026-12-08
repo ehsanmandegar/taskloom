@@ -6,7 +6,7 @@ export function formatTime(date, lang = 'en') {
   let dateStr;
   if (lang === 'fa') {
     // Persian date format using Intl.DateTimeFormat
-    dateStr = new Intl.DateTimeFormat('fa-IR', {
+    dateStr = new Intl.DateTimeFormat('fa-IR-u-nu-latn', {
       year: 'numeric',
       month: '2-digit',
       day: '2-digit'

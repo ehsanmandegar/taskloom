@@ -261,7 +261,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                       fontSize: '11px',
                       color: '#9ca3af'
                     }}>
-                      آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR')}
+                      آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR-u-nu-latn')}
                     </div>
                   )}
                 </>
@@ -402,7 +402,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
               fontSize: '10px',
               color: '#9ca3af'
             }}>
-              آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR')}
+              آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR-u-nu-latn')}
             </div>
           )}
         </>
