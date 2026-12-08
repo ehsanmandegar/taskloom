@@ -1,0 +1,215 @@
+{
+  "base_task": {
+    "id": "1bb0b577687e",
+    "task_id": "sdlc-1bb0b577",
+    "session_name": "analysis error: Repository has uncommitted changes on `selfdev`. A task can keep those changes only ",
+    "project_path": "",
+    "branch": "",
+    "base_branch": "main",
+    "guide_paths": [],
+    "role": "analyst",
+    "role_knowledge_path": "",
+    "test_command": null,
+    "test_working_directory": null,
+    "test_setup_enabled": false,
+    "auto_commit": false,
+    "auto_generate_commit_message": false,
+    "auto_push": false,
+    "auto_merge_request": false,
+    "test_setup_output": "",
+    "mcp_server_name": null,
+    "mcp_failure_mode": "warning",
+    "mcp_status": "not_configured",
+    "mcp_message": "",
+    "git_provider": "auto",
+    "agent_type": "codex",
+    "status": "queued",
+    "step": "SDLC task created",
+    "logs": [],
+    "live_output": "",
+    "live_response": "",
+    "summary": "analysis error: Repository has uncommitted changes on `selfdev`. A task can keep those changes only on the current branch; requested branch is `sdlc/sdlc-106d0d72`.",
+    "diff": "",
+    "changed_files": [],
+    "test_output": "",
+    "commit_message": "",
+    "error": null,
+    "committed": false,
+    "pushed": false,
+    "merge_request_url": "",
+    "codex_thread_id": "b6e6b362-cfe1-4225-acbb-26fe24f7827f",
+    "messages": [
+      {
+        "role": "user",
+        "content": "analysis error: Repository has uncommitted changes on `selfdev`. A task can keep those changes only on the current branch; requested branch is `sdlc/sdlc-106d0d72`."
+      }
+    ],
+    "todos": []
+  },
+  "title": "analysis error: Repository has uncommitted changes on `selfdev`. A task can keep those changes only on the current branch; requested branch is `sdlc/sdlc-106d0d72`.",
+  "description": "analysis error: Repository has uncommitted changes on `selfdev`. A task can keep those changes only on the current branch; requested branch is `sdlc/sdlc-106d0d72`.",
+  "priority": "medium",
+  "tags": [],
+  "sdlc_status": "done",
+  "current_stage": "qa",
+  "current_agent": "qa",
+  "execution_attempt": 0,
+  "revision_count": 0,
+  "previous_status": "pending_approval",
+  "transition_reason": "Approved by human",
+  "created_at": "2026-11-21 16:47:23.560800+00:00",
+  "updated_at": "2026-11-21 16:52:16.101985+00:00",
+  "project_config_id": "taskloom",
+  "agent_results": {
+    "analysis": {
+      "agent": "analysis",
+      "status": "completed",
+      "summary": "The error 'Repository has uncommitted changes on `selfdev`... requested branch is ...' comes from task_branch_preflight (services.py) when a managed clone was left dirty on another branch. It is already fixed by commit a9d50d1: prepare_task_branch now auto-stashes leftovers (stash_leftovers in sdlc_git.py) for managed clones, and tests/test_sdlc_git.py covers it. I made no code changes and recommend closing this task as resolved.",
+      "changes": [],
+      "tests": {
+        "executed": false,
+        "passed": false,
+        "results": []
+      },
+      "recommendations": {
+        "process": [
+          "Close the task as already fixed by a9d50d1; the next task on the clone will stash any leftover changes itself"
+        ],
+        "tests": [
+          "Add assertions that the tree is clean and the task log contains the 'Set aside uncommitted changes' message",
+          "Add a test for the stash-failure RuntimeError path"
+        ],
+        "maintenance": [
+          "Optionally warn about or prune old taskloom auto-stash entries"
+        ]
+      },
+      "issues": [
+        "The manual session flow still raises the error for a dirty worktree on another branch (intended, protects user work)",
+        "Auto-stash entries accumulate with no cleanup",
+        "The test does not assert a clean tree after stashing or the task log line, and a stash-failure path is untested"
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "The error in this task has already been fixed. Commit `a9d50d1` (\"Auto-stash uncommitted leftovers in managed clones before starting a task branch\") covers it, so I recommend no further code change.\n\n**Where the error comes from**\n- The message is raised by `task_branch_preflight` in `backend/app/services.py:547-564`. It fires when the worktree is dirty and the current branch differs from the requested one. Here that was `selfdev` versus `sdlc/sdlc-106d0d72`.\n- A previous task, probably one that ran `npm install` and rewrote a lockfile, left the clone dirty on `selfdev`. The next task then failed at its analysis stage. This task was created automatically from that failure.\n\n**What the fix does**\n- `prepare_task_branch` in `backend/app/sdlc_git.py:41-92` now calls `stash_leftovers` (lines 95-107) first when `auto_stash=True`. `backend/app/sdlc_runner.py:277` passes `auto_stash=has_repo`.\n- `stash_leftovers` runs `git stash push --include-untracked`, logs the stash on the task, and skips the stash if the clone is already on the task branch or is clean. The stash can be recovered with `git stash list`.\n- `tests/test_sdlc_git.py:238-242` covers this. I only read it and did not run it.\n\n**Remaining gaps**\n- `task_branch_preflight` is also used by the manual \"start session\" flow. That flow still raises this error for a dirty worktree on a different branch, and that is intended, because it protects the user's own work. Only managed clones auto-stash.\n- If `has_repo` is false, auto-stash is off. That case has no repo and no branch switch, so it isn't affected.\n- Stashes pile up with no cleanup. If that becomes a problem, a later task could cap them, or log a warning that a stash exists.\n- The test checks only the stash entry. It doesn't check that the tree is clean afterwards or that the log line is written. Adding those two assertions would be cheap.\n- A stash that fails, for example on a merge conflict state or a locked index, raises a clear `RuntimeError`, and I found no test for that path.\n\n**Suggested handling:** close this task as already resolved by `a9d50d1`. If the `selfdev` clone still has leftovers, the next task will stash them automatically, or someone can run `git stash`/`git status` there by hand.\n\n```json\n{\"status\": \"completed\", \"summary\": \"The error 'Repository has uncommitted changes on `selfdev`... requested branch is ...' comes from task_branch_preflight (services.py) when a managed clone was left dirty on another branch. It is already fixed by commit a9d50d1: prepare_task_branch now auto-stashes leftovers (stash_leftovers in sdlc_git.py) for managed clones, and tests/test_sdlc_git.py covers it. I made no code changes and recommend closing this task as resolved.\", \"issues\": [\"The manual session flow still raises the error for a dirty worktree on another branch (intended, protects user work)\", \"Auto-stash entries accumulate with no cleanup\", \"The test does not assert a clean tree after stashing or the task log line, and a stash-failure path is untested\"], \"recommendations\": {\"process\": [\"Close the task as already fixed by a9d50d1; the next task on the clone will stash any leftover changes itself\"], \"tests\": [\"Add assertions that the tree is clean and the task log contains the 'Set aside uncommitted changes' message\", \"Add a test for the stash-failure RuntimeError path\"], \"maintenance\": [\"Optionally warn about or prune old taskloom auto-stash entries\"]}}\n```"
+    },
+    "backend": {
+      "agent": "backend",
+      "status": "completed",
+      "summary": "I checked that `prepare_task_branch` calls `stash_leftovers` for managed clones (backend/app/sdlc_git.py). That is the fix from commit a9d50d1, and it addresses the 'uncommitted changes on selfdev' preflight error. I made no further changes, and this task can be closed as resolved. I did not run the tests.",
+      "changes": [],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "python -m pytest -q",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "........................................................................ [ 37%]\r\n........................................................................ [ 74%]\r\n..................................................                       [100%]\r\n============================== warnings summary ===============================\r\n..\\..\\..\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31\r\n  C:\\Users\\vira\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\r\n    [], typing.ContextManager[anyio.abc.BlockingPortal]\r\n\r\n..\\..\\..\\..\\..\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: 4 warnings\r\ntests/test_project_delete.py: 4 warnings\r\ntests/test_project_repository.py: 2 warnings\r\ntests/test_sdlc_locking.py: 1 warning\r\ntests/test_sdlc_recovery.py: 1 warning\r\ntests/test_secret_store.py: 2 warnings\r\n  C:\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.\r\n    warnings.warn(message, DeprecationWarning)\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n194 passed, 15 warnings in 57.32s\r\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "tests": [
+          "Extend tests/test_sdlc_git.py to assert a clean tree after the stash, the log line, and the stash-failure path."
+        ],
+        "maintenance": [
+          "Consider pruning old auto-stash entries."
+        ]
+      },
+      "issues": [
+        "The manual session flow still raises the error for a dirty worktree on another branch. This is intended, because it protects user work.",
+        "Auto-stash entries accumulate with no cleanup.",
+        "The existing test does not assert a clean tree after stashing or the task log line, and the stash-failure path is untested.",
+        "Claude finished without changing any file in C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "The fix from commit a9d50d1 is already in place (`stash_leftovers` in `backend/app/sdlc_git.py`). I made no code changes.\n\n```json\n{\"status\": \"completed\", \"summary\": \"I checked that `prepare_task_branch` calls `stash_leftovers` for managed clones (backend/app/sdlc_git.py). That is the fix from commit a9d50d1, and it addresses the 'uncommitted changes on selfdev' preflight error. I made no further changes, and this task can be closed as resolved. I did not run the tests.\", \"issues\": [\"The manual session flow still raises the error for a dirty worktree on another branch. This is intended, because it protects user work.\", \"Auto-stash entries accumulate with no cleanup.\", \"The existing test does not assert a clean tree after stashing or the task log line, and the stash-failure path is untested.\"], \"recommendations\": {\"tests\": [\"Extend tests/test_sdlc_git.py to assert a clean tree after the stash, the log line, and the stash-failure path.\"], \"maintenance\": [\"Consider pruning old auto-stash entries.\"]}}\n```"
+    },
+    "frontend": {
+      "agent": "frontend",
+      "status": "completed",
+      "summary": "No frontend work is needed. The preflight error comes from the backend and is already fixed by commit a9d50d1, so I changed no files. The task can be closed as resolved.",
+      "changes": [],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "npm run build",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "\n> taskloom-ui@0.1.0 build\n> vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 1367 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.42 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.29 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-D2pKT5TI.css  \u001b[39m\u001b[1m\u001b[2m118.22 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 21.43 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-Bn2xtLzD.js   \u001b[39m\u001b[1m\u001b[2m289.74 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 85.21 kB\u001b[22m\n\u001b[32m✓ built in 3.80s\u001b[39m\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "backend": [
+          "Add a cleanup or a list of auto-stash entries.",
+          "Extend tests/test_sdlc_git.py to cover a clean tree after stashing and the stash-failure path."
+        ]
+      },
+      "issues": [
+        "The manual session flow still raises the error for a dirty worktree on another branch. This is intended, because it protects user work.",
+        "Auto-stash entries accumulate with no cleanup.",
+        "The existing test does not assert a clean tree after stashing or the task log line, and the stash-failure path is untested.",
+        "Claude finished without changing any file in C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "The task is a backend-only issue. Earlier stages found that commit a9d50d1 already fixes the \"uncommitted changes\" preflight error, because `prepare_task_branch` now auto-stashes leftovers in managed clones. The dashboard needs no change, so I made none. I did not run the build or the tests.\n\n```json\n{\"status\": \"completed\", \"summary\": \"No frontend work is needed. The preflight error comes from the backend and is already fixed by commit a9d50d1, so I changed no files. The task can be closed as resolved.\", \"issues\": [\"The manual session flow still raises the error for a dirty worktree on another branch. This is intended, because it protects user work.\", \"Auto-stash entries accumulate with no cleanup.\", \"The existing test does not assert a clean tree after stashing or the task log line, and the stash-failure path is untested.\"], \"recommendations\": {\"backend\": [\"Add a cleanup or a list of auto-stash entries.\", \"Extend tests/test_sdlc_git.py to cover a clean tree after stashing and the stash-failure path.\"]}}\n```"
+    },
+    "qa": {
+      "agent": "qa",
+      "status": "completed",
+      "summary": "Reviewed by reading the code; I did not run pytest or the frontend build, since the shell refused my chained command. The 'uncommitted changes on selfdev' preflight error is already fixed by commit a9d50d1: prepare_task_branch auto-stashes leftovers for managed clones (sdlc_runner.py passes auto_stash=has_repo), and the manual flow still refuses by design. tests/test_sdlc_git.py:235-243 already asserts the refusal without auto_stash, then a clean tree, the stash entry and the log line, which contradicts the earlier stages' claim that these were unasserted. No changes needed; close as resolved.",
+      "changes": [],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "python -m pytest -q",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "........................................................................ [ 37%]\r\n........................................................................ [ 74%]\r\n..................................................                       [100%]\r\n============================== warnings summary ===============================\r\n..\\..\\..\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31\r\n  C:\\Users\\vira\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\r\n    [], typing.ContextManager[anyio.abc.BlockingPortal]\r\n\r\n..\\..\\..\\..\\..\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: 4 warnings\r\ntests/test_project_delete.py: 4 warnings\r\ntests/test_project_repository.py: 2 warnings\r\ntests/test_sdlc_locking.py: 1 warning\r\ntests/test_sdlc_recovery.py: 1 warning\r\ntests/test_secret_store.py: 2 warnings\r\n  C:\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.\r\n    warnings.warn(message, DeprecationWarning)\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n194 passed, 15 warnings in 55.78s\r\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "tests": [
+          "Add a test that forces `git stash push` to fail and asserts the RuntimeError message."
+        ],
+        "maintenance": [
+          "Consider pruning old 'taskloom: auto-stash' entries, or documenting that users should clear them with `git stash drop`."
+        ]
+      },
+      "issues": [
+        "The stash-failure path (RuntimeError 'Could not set aside uncommitted changes') has no test.",
+        "Auto-stash entries accumulate with no cleanup or pruning.",
+        "stash_leftovers skips when the repo is already on the task branch, so leftovers on the task branch itself are kept, which is intended for resumed tasks."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "I reviewed the fix by reading the code. I did not run pytest or the frontend build myself: the shell refused my chained command and I did not retry it. Taskloom runs `python -m pytest -q` after this stage. The earlier backend and frontend stages reported their tests as passed.\n\n- **The fix is in place.** `prepare_task_branch` in `backend/app/sdlc_git.py` calls `stash_leftovers` when `auto_stash` is set. It stashes uncommitted and untracked files, logs a line on the task, and raises if the stash fails.\n- **Where it applies.** `sdlc_runner.py:277` passes `auto_stash=has_repo`, which I take to mean the managed-clone path. Without `auto_stash`, a dirty tree on another branch still raises the original error, which protects a user's own folder.\n- **An earlier open issue is wrong.** The test at `tests/test_sdlc_git.py:235-243` already checks four things:\n  - the error is raised without `auto_stash`;\n  - the tree is clean afterward;\n  - the stash entry exists;\n  - the task log line is written.\n- **No code or test changes are needed.** I made no changes. This task can be closed as resolved.\n\n```json\n{\"status\": \"completed\", \"summary\": \"Reviewed by reading the code; I did not run pytest or the frontend build, since the shell refused my chained command. The 'uncommitted changes on selfdev' preflight error is already fixed by commit a9d50d1: prepare_task_branch auto-stashes leftovers for managed clones (sdlc_runner.py passes auto_stash=has_repo), and the manual flow still refuses by design. tests/test_sdlc_git.py:235-243 already asserts the refusal without auto_stash, then a clean tree, the stash entry and the log line, which contradicts the earlier stages' claim that these were unasserted. No changes needed; close as resolved.\", \"issues\": [\"The stash-failure path (RuntimeError 'Could not set aside uncommitted changes') has no test.\", \"Auto-stash entries accumulate with no cleanup or pruning.\", \"stash_leftovers skips when the repo is already on the task branch, so leftovers on the task branch itself are kept, which is intended for resumed tasks.\"], \"recommendations\": {\"tests\": [\"Add a test that forces `git stash push` to fail and asserts the RuntimeError message.\"], \"maintenance\": [\"Consider pruning old 'taskloom: auto-stash' entries, or documenting that users should clear them with `git stash drop`.\"]}}\n```"
+    }
+  },
+  "human_interventions": [],
+  "revisions": [],
+  "test_results": {},
+  "repos": {
+    "C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self": {
+      "path": "C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self",
+      "branch": "sdlc/sdlc-1bb0b577",
+      "base_branch": "sdlc-stabilize",
+      "commit_sha": "",
+      "pushed": false,
+      "pr_url": "",
+      "pr_number": null
+    }
+  },
+  "version": 12,
+  "checkpoint_path": "",
+  "last_checkpoint": null
+}

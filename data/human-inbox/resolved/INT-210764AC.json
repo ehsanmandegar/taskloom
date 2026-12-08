@@ -1,0 +1,20 @@
+{
+  "id": "INT-210764AC",
+  "task_id": "sdlc-045dc61a",
+  "requesting_agent": "qa",
+  "reason": "Interrupted: the server restarted during qa",
+  "description": "Taskloom stopped while the qa stage was running, so its result was lost. Files the agent had already changed are still in its working folder.\n\nAnswer 'resume' to run qa again (you may add guidance), or 'stop'.",
+  "context": {
+    "kind": "interrupted",
+    "stage": "qa"
+  },
+  "expected_action": "",
+  "response_options": [
+    "resume",
+    "stop"
+  ],
+  "created_at": "2026-11-21 17:17:42.083063+00:00",
+  "responded_at": "2026-11-21 17:17:58.431974+00:00",
+  "response": "resume",
+  "status": "responded"
+}

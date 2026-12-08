@@ -1,0 +1,279 @@
+{
+  "base_task": {
+    "id": "045dc61aca55",
+    "task_id": "sdlc-045dc61a",
+    "session_name": "هر ستون فقط یک تسک رو نشون بده ولی دکمه بعد و قبل داشته باشه",
+    "project_path": "",
+    "branch": "",
+    "base_branch": "main",
+    "guide_paths": [],
+    "role": "analyst",
+    "role_knowledge_path": "",
+    "test_command": null,
+    "test_working_directory": null,
+    "test_setup_enabled": false,
+    "auto_commit": false,
+    "auto_generate_commit_message": false,
+    "auto_push": false,
+    "auto_merge_request": false,
+    "test_setup_output": "",
+    "mcp_server_name": null,
+    "mcp_failure_mode": "warning",
+    "mcp_status": "not_configured",
+    "mcp_message": "",
+    "git_provider": "auto",
+    "agent_type": "codex",
+    "status": "queued",
+    "step": "SDLC task created",
+    "logs": [],
+    "live_output": "",
+    "live_response": "",
+    "summary": "هر ستون فقط یک تسک رو نشون بده ولی دکمه بعد و قبل داشته باشه",
+    "diff": "",
+    "changed_files": [],
+    "test_output": "",
+    "commit_message": "",
+    "error": null,
+    "committed": false,
+    "pushed": false,
+    "merge_request_url": "",
+    "codex_thread_id": "8a263b50-35b2-4213-ad76-239d6907e3a4",
+    "messages": [
+      {
+        "role": "user",
+        "content": "هر ستون فقط یک تسک رو نشون بده ولی دکمه بعد و قبل داشته باشه"
+      }
+    ],
+    "todos": []
+  },
+  "title": "هر ستون فقط یک تسک رو نشون بده ولی دکمه بعد و قبل داشته باشه",
+  "description": "هر ستون فقط یک تسک رو نشون بده ولی دکمه بعد و قبل داشته باشه",
+  "priority": "medium",
+  "tags": [],
+  "sdlc_status": "done",
+  "current_stage": "qa",
+  "current_agent": "qa",
+  "execution_attempt": 0,
+  "revision_count": 0,
+  "previous_status": "pending_approval",
+  "transition_reason": "Approved by human",
+  "created_at": "2026-11-21 17:04:18.714757+00:00",
+  "updated_at": "2026-11-21 17:21:24.393699+00:00",
+  "project_config_id": "taskloom",
+  "agent_results": {
+    "analysis": {
+      "agent": "analysis",
+      "status": "completed",
+      "summary": "Only the Kanban board in the Overview page (frontend/src/dashboard.jsx, .dashboard-board / .dashboard-lane, styled in styles.css ~344-360) has per-stage columns. Plan: keep per-lane selected-task state, render only that one card per lane, and add prev/next buttons with a position indicator (RTL-aware, disabled at ends, no wrap, hidden when a lane has 0-1 tasks). The pure index logic goes in a new board_nav.js with node tests. Add CSS with a dark-theme variant. Frontend-only change; no backend changes; drag/drop and the stage select remain.",
+      "changes": [],
+      "tests": {
+        "executed": false,
+        "passed": false,
+        "results": []
+      },
+      "recommendations": {
+        "frontend": [
+          "Create frontend/src/board_nav.js (clampIndex/stepIndex/resolveSelection) and use it in dashboard.jsx",
+          "Add lane nav row with Persian aria-labels, fa-IR position indicator, disabled at ends",
+          "Add .dashboard-lane-nav CSS with dark-theme variants"
+        ],
+        "qa": [
+          "Add frontend/src/board_nav.test.js for clamp, step at the ends, empty list and disappearing selected id",
+          "Manually verify drag/drop, stage select, and the 5s refresh with multiple tasks in one lane, in light and dark themes",
+          "Run npm test and npm run build in frontend/"
+        ],
+        "backend": [
+          "No changes needed"
+        ]
+      },
+      "issues": [
+        "No existing tests cover dashboard.jsx; only pure-JS helpers can be tested with node --test, so the nav logic must be extracted to a plain JS module.",
+        "Auto-refresh every 5s and moves can change lane contents; the selection must be keyed by task id with a clamped fallback to avoid jumping or out-of-range.",
+        "Check whether frontend/dist is tracked in git before rebuilding it.",
+        "Only one task per lane is visible, so status of others is hidden; the count badge and position indicator mitigate this."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "The only column-based board is the Kanban board in the \"Overview\" page. The SDLC dashboard has no board.\n\n## Analysis\n\n**Where:** `frontend/src/dashboard.jsx:26`, the `.dashboard-board` section. It renders one `.dashboard-lane` per stage (analyst, developer, tester, product_owner). Each lane lists every task assigned to that stage in `.dashboard-lane-cards`. Each card is a draggable `article.dashboard-task-card` with a stage `<select>`.\n\nThe lane assignment is `assignments[task.id]||'analyst'`. Counts come from `counts[index]`, computed at line 16.\n\n**Styles:** `frontend/src/styles.css` around lines 344–360. Dark-theme overrides are around line 442.\n\n**Tests:** there are none for the dashboard. `frontend/package.json` runs `node --test src/*.test.js`, which only covers pure JS helpers (`main.test.js`, `git_tasks.test.js`, `theme.test.js`, `timer.test.js`). There are no backend changes.\n\n## Plan (frontend only)\n\n1. **Extract the pure logic into a testable module.** Create `frontend/src/board_nav.js` with helpers such as `clampIndex(index, length)` and `stepIndex(index, delta, length)`. Follow the pattern of `git_tasks.js` and `timer.js`.\n2. **Per-lane state.** In `dashboard.jsx`, `DashboardPages` holds `const [laneIndex, setLaneIndex] = useState({})` keyed by stage id.\n   - For each lane, compute `laneTasks = tasks.filter(...)` once.\n   - Render only `laneTasks[clamp(laneIndex[stage.id] ?? 0, laneTasks.length)]`.\n   - Clamping at render time handles tasks being added, removed or moved by the 5-second auto-refresh and by drag/drop. The index never goes out of range, so no effect is needed.\n3. **Navigation controls.** Add a `.dashboard-lane-nav` row below the card.\n   - It has \"قبلی\" and \"بعدی\" buttons (lucide `ChevronRight` and `ChevronLeft`; the UI is RTL, so \"previous\" points right).\n   - Between them it shows a position indicator such as `۲ / ۵` using `toLocaleString('fa-IR')`.\n   - Give each button an `aria-label` and `disabled` it at the ends. Do not wrap around.\n   - Show the nav only when `laneTasks.length > 1`. The empty-lane message stays as it is.\n4. **Keep the current task stable.** Preferably store the selected `task.id` per lane instead of a numeric index.\n   - If that id is no longer in the lane (for example it was moved), fall back to the clamped neighbouring index.\n   - Otherwise the visible card jumps whenever the list reorders after a refresh.\n   - When a task is dropped onto a lane, optionally select it there.\n5. **Drag/drop and stage select.** Both continue to work unchanged. A lane now shows one draggable card. The lane `onDrop` handler stays on the section, so dropping onto the lane works regardless of which card is visible.\n6. **CSS.** Add `.dashboard-lane-nav` (flex, centered, gap) plus button and counter styles in the existing green palette. Add `html[data-theme=\"dark\"]` variants and disabled styling. The lane's `min-height:230px` fits one card, so no layout change is needed.\n7. **Tests.** Add `frontend/src/board_nav.test.js` covering clamp, step at both ends, an empty list, and fallback when the selected id disappears. Run `npm test` and `npm run build` in `frontend/`.\n\n## Open points and risks\n- The `frontend/dist` folder is committed or built output. Check whether it is tracked in git before deciding whether to rebuild it.\n- Showing one card hides the status of the other tasks in the lane. The lane header count `b` still shows the total, which the position indicator complements.\n- The existing stage `<select>` on the card still moves the task out of its lane. The visible card then switches to the next one in that lane.\n\n```json\n{\"status\": \"completed\", \"summary\": \"Only the Kanban board in the Overview page (frontend/src/dashboard.jsx, .dashboard-board / .dashboard-lane, styled in styles.css ~344-360) has per-stage columns. Plan: keep per-lane selected-task state, render only that one card per lane, and add prev/next buttons with a position indicator (RTL-aware, disabled at ends, no wrap, hidden when a lane has 0-1 tasks). The pure index logic goes in a new board_nav.js with node tests. Add CSS with a dark-theme variant. Frontend-only change; no backend changes; drag/drop and the stage select remain.\", \"issues\": [\"No existing tests cover dashboard.jsx; only pure-JS helpers can be tested with node --test, so the nav logic must be extracted to a plain JS module.\", \"Auto-refresh every 5s and moves can change lane contents; the selection must be keyed by task id with a clamped fallback to avoid jumping or out-of-range.\", \"Check whether frontend/dist is tracked in git before rebuilding it.\", \"Only one task per lane is visible, so status of others is hidden; the count badge and position indicator mitigate this.\"], \"recommendations\": {\"frontend\": [\"Create frontend/src/board_nav.js (clampIndex/stepIndex/resolveSelection) and use it in dashboard.jsx\", \"Add lane nav row with Persian aria-labels, fa-IR position indicator, disabled at ends\", \"Add .dashboard-lane-nav CSS with dark-theme variants\"], \"qa\": [\"Add frontend/src/board_nav.test.js for clamp, step at the ends, empty list and disappearing selected id\", \"Manually verify drag/drop, stage select, and the 5s refresh with multiple tasks in one lane, in light and dark themes\", \"Run npm test and npm run build in frontend/\"], \"backend\": [\"No changes needed\"]}}\n```"
+    },
+    "backend": {
+      "agent": "backend",
+      "status": "completed",
+      "summary": "No backend work needed. The task is a pure UI change (one visible card per Kanban lane with prev/next buttons) in frontend/src. The existing API already returns all the data the board needs. I made no backend changes.",
+      "changes": [],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "python -m pytest -q",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "........................................................................ [ 37%]\r\n........................................................................ [ 74%]\r\n..................................................                       [100%]\r\n============================== warnings summary ===============================\r\n..\\..\\..\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31\r\n  C:\\Users\\vira\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\r\n    [], typing.ContextManager[anyio.abc.BlockingPortal]\r\n\r\n..\\..\\..\\..\\..\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: 4 warnings\r\ntests/test_project_delete.py: 4 warnings\r\ntests/test_project_repository.py: 2 warnings\r\ntests/test_sdlc_locking.py: 1 warning\r\ntests/test_sdlc_recovery.py: 1 warning\r\ntests/test_secret_store.py: 2 warnings\r\n  C:\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.\r\n    warnings.warn(message, DeprecationWarning)\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n194 passed, 15 warnings in 47.26s\r\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "frontend": [
+          "Key the per-lane selection by task id with a clamped fallback, so the 5s auto-refresh doesn't make the visible card jump.",
+          "Put the prev/next index logic in a plain JS module with node tests."
+        ]
+      },
+      "issues": [
+        "Claude finished without changing any file in C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "The analysis stage found this task is frontend-only: it only touches the Overview Kanban board in `dashboard.jsx` and `styles.css`. It needs no backend change, so I made no backend edits.\n\n```json\n{\"status\": \"completed\", \"summary\": \"No backend work needed. The task is a pure UI change (one visible card per Kanban lane with prev/next buttons) in frontend/src. The existing API already returns all the data the board needs. I made no backend changes.\", \"issues\": [], \"recommendations\": {\"frontend\": [\"Key the per-lane selection by task id with a clamped fallback, so the 5s auto-refresh doesn't make the visible card jump.\", \"Put the prev/next index logic in a plain JS module with node tests.\"]}}\n```"
+    },
+    "frontend": {
+      "agent": "frontend",
+      "status": "completed",
+      "summary": "Each Kanban lane now renders only one task card, with prev/next buttons and a position indicator (hidden for lanes with 0-1 tasks, disabled at ends, no wrap). Selection is stored per lane by task id with a clamped fallback. Pure index logic is in board_nav.js with node tests; CSS added including dark theme.",
+      "changes": [
+        {
+          "file": "frontend/src/board_nav.js",
+          "description": "",
+          "kind": "created"
+        },
+        {
+          "file": "frontend/src/board_nav.test.js",
+          "description": "",
+          "kind": "created"
+        },
+        {
+          "file": "frontend/src/dashboard.jsx",
+          "description": "",
+          "kind": "modified"
+        },
+        {
+          "file": "frontend/src/styles.css",
+          "description": "",
+          "kind": "modified"
+        }
+      ],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "npm run build",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "\n> taskloom-ui@0.1.0 build\n> vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 1368 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.42 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.28 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-UmghKpLv.css  \u001b[39m\u001b[1m\u001b[2m118.76 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 21.55 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-Cb9a_mch.js   \u001b[39m\u001b[1m\u001b[2m290.78 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 85.50 kB\u001b[22m\n\u001b[32m✓ built in 3.68s\u001b[39m\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "qa": [
+          "Check in the browser that prev/next order feels right in RTL and in the dark theme.",
+          "Check that dragging a card to another lane and the 5s auto-refresh keep the selection sensible."
+        ]
+      },
+      "issues": [
+        "Only one task per lane is visible, so the status of other tasks is hidden; the count badge and position indicator partly mitigate this.",
+        "Button placement assumes the page is RTL; not visually verified.",
+        "Did not check whether frontend/dist is tracked in git."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "Each Kanban lane on the Overview page now shows one task card at a time, with \"قبلی\" and \"بعدی\" buttons to move between that lane's tasks. I haven't built it or run the tests; Taskloom will run `npm run build` afterwards.\n\n- **Navigation:** A lane with two or more tasks gets a bar above the card with the two buttons and a \"n از m\" position indicator. The buttons are disabled at the first and last task and never wrap around. The bar is hidden when a lane has zero or one task.\n- **Selection:** The chosen task is remembered by its id, so the 5-second auto-refresh doesn't make the card jump. If the chosen task leaves the lane, the lane falls back to its first task.\n- **Right-to-left:** I placed the buttons and chevrons assuming the page direction is RTL, so \"قبلی\" sits on the right. I haven't checked how it renders.\n- **Unchanged:** Drag and drop, the stage select on each card, the lane count badge and the empty-lane message still work as before.\n- **Files:**\n  - New `frontend/src/board_nav.js` holds the index logic, and `frontend/src/board_nav.test.js` tests it with `node --test`.\n  - `frontend/src/dashboard.jsx` uses it.\n  - `frontend/src/styles.css` gets the bar styling, including a dark-theme variant.\n\nI didn't check whether `frontend/dist` is tracked in git, so I haven't rebuilt it. I didn't touch any docs.\n\n```json\n{\"status\":\"completed\",\"summary\":\"Each Kanban lane now renders only one task card, with prev/next buttons and a position indicator (hidden for lanes with 0-1 tasks, disabled at ends, no wrap). Selection is stored per lane by task id with a clamped fallback. Pure index logic is in board_nav.js with node tests; CSS added including dark theme.\",\"issues\":[\"Only one task per lane is visible, so the status of other tasks is hidden; the count badge and position indicator partly mitigate this.\",\"Button placement assumes the page is RTL; not visually verified.\",\"Did not check whether frontend/dist is tracked in git.\"],\"recommendations\":{\"qa\":[\"Check in the browser that prev/next order feels right in RTL and in the dark theme.\",\"Check that dragging a card to another lane and the 5s auto-refresh keep the selection sensible.\"]}}\n```"
+    },
+    "qa": {
+      "agent": "qa",
+      "status": "completed",
+      "summary": "Reviewed the Kanban one-task-per-lane change and ran the checks. Backend pytest 194 passed; frontend node tests 48 passed (direct node --test); vite build succeeded. npm test fails on Node 22.20 (--test-isolation=none rejected, pre-existing). Restore and bulk-delete of failed tasks do not exist in the code, so those scenarios are N/A; single delete was reviewed statically only. Task-creation issue not reproduced. Reports rewritten in analysis/qa/. Decision: PASS WITH WARNINGS.",
+      "changes": [
+        {
+          "file": "analysis/qa/SDLC_LIFECYCLE_BUGS.md",
+          "description": "",
+          "kind": "modified"
+        },
+        {
+          "file": "analysis/qa/SDLC_LIFECYCLE_QA.md",
+          "description": "",
+          "kind": "modified"
+        },
+        {
+          "file": "analysis/qa/SDLC_LIFECYCLE_TEST_CASES.md",
+          "description": "",
+          "kind": "modified"
+        }
+      ],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "python -m pytest -q",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "........................................................................ [ 37%]\r\n........................................................................ [ 74%]\r\n..................................................                       [100%]\r\n============================== warnings summary ===============================\r\n..\\..\\..\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31\r\n  C:\\Users\\vira\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\r\n    [], typing.ContextManager[anyio.abc.BlockingPortal]\r\n\r\n..\\..\\..\\..\\..\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: 4 warnings\r\ntests/test_project_delete.py: 4 warnings\r\ntests/test_project_repository.py: 2 warnings\r\ntests/test_sdlc_locking.py: 1 warning\r\ntests/test_sdlc_recovery.py: 1 warning\r\ntests/test_secret_store.py: 2 warnings\r\n  C:\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.\r\n    warnings.warn(message, DeprecationWarning)\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n194 passed, 15 warnings in 59.44s\r\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "frontend": [
+          "Share one lane-membership helper between counts, chart and lane",
+          "Add aria-live to the position indicator",
+          "Visually check RTL placement of prev/next",
+          "Fix or drop --test-isolation=none in the npm test script"
+        ],
+        "backend": [
+          "Add tests for single task delete (404, 409 when running, success)"
+        ],
+        "qa": [
+          "Collect the failing create-task request/response to investigate the reported creation block"
+        ]
+      },
+      "issues": [
+        "Lane filter uses assignments[id]||'analyst' while counts use task.role too; count badge and lane contents can disagree",
+        "npm test fails on Node 22.20 due to --test-isolation=none (pre-existing)",
+        "JSX rendering, RTL placement and dark theme not verified at runtime",
+        "No tests for DELETE /api/sdlc/tasks/{id}; restore and bulk delete not implemented",
+        "Task creation blocked by failed task not reproduced; needs exact request/response and lock state"
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "Decision: **PASS WITH WARNINGS.** The one-task-per-lane change builds and its tests pass. The restore, bulk-delete and task-creation scenarios in the brief could not be verified.\n\n- **Scope:** The task is only the Kanban change, with one card per lane plus prev/next buttons. Restore and bulk delete of failed tasks don't exist anywhere in the code, so those scenarios are marked N/A. I read the single-delete code but did not run it, and no test covers it.\n- **Tests run:**\n  - `python -m pytest -q`: 194 passed.\n  - `node --test src/*.test.js`: 48 passed.\n  - `npm run build`: succeeded.\n  - `npm test`: fails on Node 22.20 with `node: bad option: --test-isolation=none`. `package.json` isn't in this diff, so this was already broken.\n- **Not verified:** I did not render the page, so the one-card-per-lane display, RTL button placement and the dark theme are unchecked. Task creation being blocked by a failed task was not reproduced, and I didn't run it. I'd need the exact failing request and response and the project lock state.\n- **Lane mismatch:** A lane lists tasks by `assignments[id]||'analyst'`, but the counts and chart also use `task.role`. A task with a role and no assignment is counted in one lane and shown in another.\n- **Smaller points:** The position indicator has no `aria-live`. `frontend/dist` is not tracked in git.\n- **Reports:** I replaced the three earlier \"BLOCKED\" reports in `analysis/qa/` with this run's results.\n\n```json\n{\"status\": \"completed\", \"summary\": \"Reviewed the Kanban one-task-per-lane change and ran the checks. Backend pytest 194 passed; frontend node tests 48 passed (direct node --test); vite build succeeded. npm test fails on Node 22.20 (--test-isolation=none rejected, pre-existing). Restore and bulk-delete of failed tasks do not exist in the code, so those scenarios are N/A; single delete was reviewed statically only. Task-creation issue not reproduced. Reports rewritten in analysis/qa/. Decision: PASS WITH WARNINGS.\", \"issues\": [\"Lane filter uses assignments[id]||'analyst' while counts use task.role too; count badge and lane contents can disagree\", \"npm test fails on Node 22.20 due to --test-isolation=none (pre-existing)\", \"JSX rendering, RTL placement and dark theme not verified at runtime\", \"No tests for DELETE /api/sdlc/tasks/{id}; restore and bulk delete not implemented\", \"Task creation blocked by failed task not reproduced; needs exact request/response and lock state\"], \"recommendations\": {\"frontend\": [\"Share one lane-membership helper between counts, chart and lane\", \"Add aria-live to the position indicator\", \"Visually check RTL placement of prev/next\", \"Fix or drop --test-isolation=none in the npm test script\"], \"backend\": [\"Add tests for single task delete (404, 409 when running, success)\"], \"qa\": [\"Collect the failing create-task request/response to investigate the reported creation block\"]}}\n```"
+    }
+  },
+  "human_interventions": [
+    {
+      "id": "INT-210764AC",
+      "task_id": "sdlc-045dc61a",
+      "requesting_agent": "qa",
+      "reason": "Interrupted: the server restarted during qa",
+      "description": "Taskloom stopped while the qa stage was running, so its result was lost. Files the agent had already changed are still in its working folder.\n\nAnswer 'resume' to run qa again (you may add guidance), or 'stop'.",
+      "context": {
+        "kind": "interrupted",
+        "stage": "qa"
+      },
+      "expected_action": "",
+      "response_options": [
+        "resume",
+        "stop"
+      ],
+      "created_at": "2026-11-21 17:17:42.083063+00:00",
+      "responded_at": "2026-11-21 17:17:58.431974+00:00",
+      "response": "resume",
+      "status": "responded"
+    }
+  ],
+  "revisions": [],
+  "test_results": {},
+  "repos": {
+    "C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self": {
+      "path": "C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self",
+      "branch": "sdlc/sdlc-045dc61a",
+      "base_branch": "sdlc-stabilize",
+      "commit_sha": "",
+      "pushed": false,
+      "pr_url": "",
+      "pr_number": null
+    }
+  },
+  "version": 17,
+  "checkpoint_path": "",
+  "last_checkpoint": null
+}

@@ -1,0 +1,275 @@
+{
+  "base_task": {
+    "id": "09b2b3b2a605",
+    "task_id": "sdlc-09b2b3b2",
+    "session_name": "فقط یک تسک نشون بده",
+    "project_path": "",
+    "branch": "",
+    "base_branch": "main",
+    "guide_paths": [],
+    "role": "analyst",
+    "role_knowledge_path": "",
+    "test_command": null,
+    "test_working_directory": null,
+    "test_setup_enabled": false,
+    "auto_commit": false,
+    "auto_generate_commit_message": false,
+    "auto_push": false,
+    "auto_merge_request": false,
+    "test_setup_output": "",
+    "mcp_server_name": null,
+    "mcp_failure_mode": "warning",
+    "mcp_status": "not_configured",
+    "mcp_message": "",
+    "git_provider": "auto",
+    "agent_type": "codex",
+    "status": "queued",
+    "step": "SDLC task created",
+    "logs": [],
+    "live_output": "",
+    "live_response": "",
+    "summary": "توی ستون های تسک ها  مثلا \nایجاد شده\nدر حال تحلیل\nبازبینی انسانی\nتأیید تحلیل\nتوسعه بک‌اند\nو بقیه فقط یدونه تسک نشون بده ولی دکمه قبلی و بعدی داشته باشه که بشه بین تسک ها جا به جا شد",
+    "diff": "",
+    "changed_files": [],
+    "test_output": "",
+    "commit_message": "",
+    "error": null,
+    "committed": false,
+    "pushed": false,
+    "merge_request_url": "",
+    "codex_thread_id": "805ea7f4-8797-4cbc-8268-b6a628c995cc",
+    "messages": [
+      {
+        "role": "user",
+        "content": "توی ستون های تسک ها  مثلا \nایجاد شده\nدر حال تحلیل\nبازبینی انسانی\nتأیید تحلیل\nتوسعه بک‌اند\nو بقیه فقط یدونه تسک نشون بده ولی دکمه قبلی و بعدی داشته باشه که بشه بین تسک ها جا به جا شد"
+      }
+    ],
+    "todos": []
+  },
+  "title": "فقط یک تسک نشون بده",
+  "description": "توی ستون های تسک ها  مثلا \nایجاد شده\nدر حال تحلیل\nبازبینی انسانی\nتأیید تحلیل\nتوسعه بک‌اند\nو بقیه فقط یدونه تسک نشون بده ولی دکمه قبلی و بعدی داشته باشه که بشه بین تسک ها جا به جا شد",
+  "priority": "medium",
+  "tags": [],
+  "sdlc_status": "done",
+  "current_stage": "qa",
+  "current_agent": "qa",
+  "execution_attempt": 0,
+  "revision_count": 0,
+  "previous_status": "pending_approval",
+  "transition_reason": "Approved by human",
+  "created_at": "2026-11-21 17:23:45.322064+00:00",
+  "updated_at": "2026-11-21 17:36:19.663695+00:00",
+  "project_config_id": "taskloom",
+  "agent_results": {
+    "analysis": {
+      "agent": "analysis",
+      "status": "completed",
+      "summary": "The change is frontend-only, in frontend/src/sdlc_dashboard.jsx (pipeline view, lines ~872-937) and styles.css. Each stage column currently shows up to 5 task cards plus a '+N more' line. The plan is to track a per-stage index in state, render only the current task, and add Previous/Next buttons with a 'k / n' indicator, shown only when a column has more than one task. It also covers RTL arrow direction, index clamping when the list changes, and stopping button clicks from opening the task detail. It adds CSS including dark theme, and source-regex tests in main.test.js (no SDLC dashboard tests exist yet).",
+      "changes": [],
+      "tests": {
+        "executed": false,
+        "passed": false,
+        "results": []
+      },
+      "recommendations": {
+        "frontend": [
+          "Add a stageIndex state map and render stageTasks[idx] only",
+          "Remove the slice(0,5) and the '+N more' element",
+          "Add ChevronLeft to the lucide import and RTL-aware Previous/Next buttons with an fa-IR position indicator",
+          "Use stopPropagation or place the navigator outside the clickable card"
+        ],
+        "styles": [
+          "Add .sdlc-stage-nav styles plus dark-theme variants",
+          "Give .sdlc-stage-tasks a stable min-height"
+        ],
+        "qa": [
+          "Add source-regex tests in main.test.js",
+          "Manually test 0, 1 and many tasks per stage, search, refresh and dark theme"
+        ]
+      },
+      "issues": [
+        "Behaviour at the ends (wrap around vs disabled) is not specified; the plan assumes disabled buttons.",
+        "Polling refresh and the search filter can change the stage lists; the index must be clamped, ideally keyed by task id, so the visible task does not jump.",
+        "Existing frontend tests are source-regex only, so interaction behaviour can only be checked manually.",
+        "Assumes the request refers to the SDLC pipeline view, not the role-based overview board in dashboard.jsx."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "## Analysis\n\n**Where the change goes.** The columns named in the request (ایجاد شده، در حال تحلیل، بازبینی انسانی، تأیید تحلیل، توسعه بک‌اند…) are the stages in the SDLC pipeline view. They are defined by `sdlcStages` in `frontend/src/sdlc_dashboard.jsx` and rendered in the `activeTab === 'pipeline'` block (lines ~872–937). This is a frontend-only change. No backend changes are needed.\n\n**Current behaviour.**\n- `tasksByStatus` (line 280) groups `filteredTasks` by `sdlc_status`.\n- Each column renders `stageTasks.slice(0, 5)` as `.sdlc-pipeline-task` cards.\n- Below the cards, `stageTasks.length > 5` adds a \"+ N تسک دیگر\" line (`.sdlc-more-tasks`). Tasks beyond five cannot be reached from the column.\n- Card click calls `handleViewTask(task)`.\n- Styles are in `frontend/src/styles.css`: `.sdlc-stage-tasks` (~761), `.sdlc-pipeline-task` (~773), and dark-theme overrides (~1258–1343).\n\n## Plan\n\n1. **Per-stage index state** in `SDLCDashboard`:\n   - Add `const [stageIndex, setStageIndex] = useState({})`, a map of `stage.id` to the current index.\n   - Add a helper that clamps the index to `[0, stageTasks.length-1]`. Clamping at render time covers the list shrinking after polling, filtering, or search.\n   - Keep the index in state rather than resetting it on each poll refresh, so the visible task does not jump. Ideally key the index by `task.base_task.id` so the shown task stays stable when the order changes. This is optional; clamping is the minimum.\n\n2. **Render one card per column.** Replace `stageTasks.slice(0, 5).map(...)` with the single task `stageTasks[idx]`, using the existing card markup unchanged. Remove the `+ N تسک دیگر` block, which is now obsolete.\n\n3. **Add a navigator** below the card, shown only when `stageTasks.length > 1`:\n   - \"قبلی\" and \"بعدی\" buttons with `aria-label`s, using `ChevronRight` (already imported) and `ChevronLeft`. `ChevronLeft` must be added to the lucide import on line 5.\n   - Because the page is `dir=\"rtl\"`, \"next\" should visually point left and \"previous\" right.\n   - An indicator such as `۲ / ۵`, formatted with `toLocaleString('fa-IR')` like the existing count.\n   - Decide whether to wrap around or disable at the ends. I recommend disabling at the ends, which is simpler and predictable.\n   - The buttons must call `e.stopPropagation()` or sit outside the clickable card, so they do not open the task detail.\n\n4. **CSS** in `styles.css`:\n   - Add `.sdlc-stage-nav`, `.sdlc-stage-nav button` and `.sdlc-stage-nav button:disabled`, plus the position text.\n   - Add matching `html[data-theme=\"dark\"]` rules.\n   - Optionally give `.sdlc-stage-tasks` a stable `min-height`, so columns do not resize when the shown card changes.\n\n5. **Tests.** `frontend/src/main.test.js` uses source-regex assertions, and nothing in it covers the SDLC dashboard yet. Add assertions that:\n   - the pipeline no longer uses `slice(0, 5)`;\n   - `sdlc_dashboard.jsx` contains the previous/next buttons (labels \"قبلی\" and \"بعدی\") and the `stageIndex` state.\n\n   Also run `npm run build` or the existing frontend test command to check that the JSX compiles.\n\n6. **Manual check** with a stage holding 0, 1 and several tasks:\n   - Zero tasks: the empty message shows and there is no navigator.\n   - One task: the card shows and there is no navigator.\n   - Several tasks: Previous and Next move through them, the ends are handled, and clicking the card still opens the detail view.\n   - The search filter and the 5-second refresh do not break the index.\n   - Dark theme looks right.\n\n## Out of scope\n- The `main.jsx`/`dashboard.jsx` overview board (`.dashboard-board`, grouped by team role) is a different view. The request lists SDLC stage names, so I assume it does not apply there.\n- The task table in the \"tasks\" tab.\n\n```json\n{\"status\": \"completed\", \"summary\": \"The change is frontend-only, in frontend/src/sdlc_dashboard.jsx (pipeline view, lines ~872-937) and styles.css. Each stage column currently shows up to 5 task cards plus a '+N more' line. The plan is to track a per-stage index in state, render only the current task, and add Previous/Next buttons with a 'k / n' indicator, shown only when a column has more than one task. It also covers RTL arrow direction, index clamping when the list changes, and stopping button clicks from opening the task detail. It adds CSS including dark theme, and source-regex tests in main.test.js (no SDLC dashboard tests exist yet).\", \"issues\": [\"Behaviour at the ends (wrap around vs disabled) is not specified; the plan assumes disabled buttons.\", \"Polling refresh and the search filter can change the stage lists; the index must be clamped, ideally keyed by task id, so the visible task does not jump.\", \"Existing frontend tests are source-regex only, so interaction behaviour can only be checked manually.\", \"Assumes the request refers to the SDLC pipeline view, not the role-based overview board in dashboard.jsx.\"], \"recommendations\": {\"frontend\": [\"Add a stageIndex state map and render stageTasks[idx] only\", \"Remove the slice(0,5) and the '+N more' element\", \"Add ChevronLeft to the lucide import and RTL-aware Previous/Next buttons with an fa-IR position indicator\", \"Use stopPropagation or place the navigator outside the clickable card\"], \"styles\": [\"Add .sdlc-stage-nav styles plus dark-theme variants\", \"Give .sdlc-stage-tasks a stable min-height\"], \"qa\": [\"Add source-regex tests in main.test.js\", \"Manually test 0, 1 and many tasks per stage, search, refresh and dark theme\"]}}\n```"
+    },
+    "backend": {
+      "agent": "backend",
+      "status": "completed",
+      "summary": "No backend changes are needed. The one-task-per-column view with Previous/Next navigation is a pure frontend change in sdlc_dashboard.jsx and styles.css. I made no edits in backend/app or tests/.",
+      "changes": [],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "python -m pytest -q",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "........................................................................ [ 37%]\r\n........................................................................ [ 74%]\r\n..................................................                       [100%]\r\n============================== warnings summary ===============================\r\n..\\..\\..\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31\r\n  C:\\Users\\vira\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\r\n    [], typing.ContextManager[anyio.abc.BlockingPortal]\r\n\r\n..\\..\\..\\..\\..\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: 4 warnings\r\ntests/test_project_delete.py: 4 warnings\r\ntests/test_project_repository.py: 2 warnings\r\ntests/test_sdlc_locking.py: 1 warning\r\ntests/test_sdlc_recovery.py: 1 warning\r\ntests/test_secret_store.py: 2 warnings\r\n  C:\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.\r\n    warnings.warn(message, DeprecationWarning)\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n194 passed, 15 warnings in 51.07s\r\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "frontend": [
+          "Track a per-stage current task id or index in state and clamp it when the list changes.",
+          "Show the Previous/Next controls and the 'k / n' indicator only when a column has more than one task.",
+          "Stop button clicks from opening the task detail, and flip the arrow direction for RTL."
+        ],
+        "qa": [
+          "Check the navigation manually in the browser, since the frontend tests only match the source with regexes."
+        ]
+      },
+      "issues": [
+        "Behaviour at the ends of a column (wrap around vs disabled buttons) is unspecified; the frontend stage should choose one.",
+        "Polling and the search filter can change a column's task list, so the frontend must clamp the index, ideally keyed by task id.",
+        "Claude finished without changing any file in C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "The analysis found no backend work for this task, so I made no changes and ran nothing. The change is only in the pipeline view of `frontend/src/sdlc_dashboard.jsx` and in `styles.css`. Each stage column will show a single task with Previous/Next buttons. Both the stage lists and the task data they use already reach the frontend through the existing API.\n\n```json\n{\"status\": \"completed\", \"summary\": \"No backend changes are needed. The one-task-per-column view with Previous/Next navigation is a pure frontend change in sdlc_dashboard.jsx and styles.css. I made no edits in backend/app or tests/.\", \"issues\": [\"Behaviour at the ends of a column (wrap around vs disabled buttons) is unspecified; the frontend stage should choose one.\", \"Polling and the search filter can change a column's task list, so the frontend must clamp the index, ideally keyed by task id.\"], \"recommendations\": {\"frontend\": [\"Track a per-stage current task id or index in state and clamp it when the list changes.\", \"Show the Previous/Next controls and the 'k / n' indicator only when a column has more than one task.\", \"Stop button clicks from opening the task detail, and flip the arrow direction for RTL.\"], \"qa\": [\"Check the navigation manually in the browser, since the frontend tests only match the source with regexes.\"]}}\n```"
+    },
+    "frontend": {
+      "agent": "frontend",
+      "status": "completed",
+      "summary": "Pipeline stage columns in sdlc_dashboard.jsx now show a single task with Previous/Next buttons and a k/n indicator (only when a column has more than 1 task). The current task is tracked per stage by task id, so polling and filtering don't make it jump. Buttons are disabled at the ends and don't open the task detail. Old '+N more' element removed. Added light and dark CSS, and a source-regex test in main.test.js.",
+      "changes": [
+        {
+          "file": "frontend/src/main.test.js",
+          "description": "",
+          "kind": "modified"
+        },
+        {
+          "file": "frontend/src/sdlc_dashboard.jsx",
+          "description": "",
+          "kind": "modified"
+        },
+        {
+          "file": "frontend/src/styles.css",
+          "description": "",
+          "kind": "modified"
+        }
+      ],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "npm run build",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "\n> taskloom-ui@0.1.0 build\n> vite build\n\n\u001b[36mvite v5.4.21 \u001b[32mbuilding for production...\u001b[36m\u001b[39m\ntransforming...\n\u001b[32m✓\u001b[39m 1367 modules transformed.\nrendering chunks...\ncomputing gzip size...\n\u001b[2mdist/\u001b[22m\u001b[32mindex.html                 \u001b[39m\u001b[1m\u001b[2m  0.42 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip:  0.29 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[35massets/index-DPzVOXH5.css  \u001b[39m\u001b[1m\u001b[2m118.68 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 21.51 kB\u001b[22m\n\u001b[2mdist/\u001b[22m\u001b[36massets/index-BvQ7XiIg.js   \u001b[39m\u001b[1m\u001b[2m290.26 kB\u001b[22m\u001b[1m\u001b[22m\u001b[2m │ gzip: 85.37 kB\u001b[22m\n\u001b[32m✓ built in 4.06s\u001b[39m\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "ux": [
+          "Consider wrap-around navigation or keyboard arrow support if users want faster cycling."
+        ]
+      },
+      "issues": [
+        "Disabled at the ends rather than wrapping around, as assumed in analysis.",
+        "Interaction behaviour is only covered by source-regex tests; manual check recommended.",
+        "Build and tests were not run by me; Taskloom runs npm run build."
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "I changed the pipeline view so each stage column shows one task at a time, with قبلی (previous) and بعدی (next) buttons to move between them. I haven't run the build or the tests.\n\n- **Navigation:** the two buttons and a \"k / n\" counter in Persian digits appear only when a column has more than one task. At the first and last task the matching button is disabled, so it doesn't wrap around.\n- **Stable position:** each column remembers the task you're on by its id, not its index. A polling refresh or a search filter that changes the list won't make the visible task jump. If that task disappears, the column falls back to the first one.\n- **Clicks:** pressing قبلی or بعدی doesn't open the task detail.\n- **Removed:** the old \"+N تسک دیگر\" line and the five-task limit, since navigation replaces them.\n- **Files:** the change is in `frontend/src/sdlc_dashboard.jsx` and `frontend/src/styles.css` (light and dark styles for the new controls). I also added a source-regex test to `frontend/src/main.test.js`.\n\n```json\n{\"status\": \"completed\", \"summary\": \"Pipeline stage columns in sdlc_dashboard.jsx now show a single task with Previous/Next buttons and a k/n indicator (only when a column has more than 1 task). The current task is tracked per stage by task id, so polling and filtering don't make it jump. Buttons are disabled at the ends and don't open the task detail. Old '+N more' element removed. Added light and dark CSS, and a source-regex test in main.test.js.\", \"issues\": [\"Disabled at the ends rather than wrapping around, as assumed in analysis.\", \"Interaction behaviour is only covered by source-regex tests; manual check recommended.\", \"Build and tests were not run by me; Taskloom runs npm run build.\"], \"recommendations\": {\"ux\": [\"Consider wrap-around navigation or keyboard arrow support if users want faster cycling.\"]}}\n```"
+    },
+    "qa": {
+      "agent": "qa",
+      "status": "completed",
+      "summary": "Reviewed the one-task-per-column pipeline change (sdlc_dashboard.jsx, styles.css, main.test.js) by code inspection and found no functional bugs. I could not run pytest, npm test or the build because shell approval was not granted, so no test is marked PASS on execution evidence. The QA brief's lifecycle scenarios (restore/delete/bulk delete/creation block) do not relate to this task's diff and were marked N/A or BLOCKED. Reports written to analysis/qa/. Decision: PASS WITH WARNINGS.",
+      "changes": [
+        {
+          "file": "analysis/qa/SDLC_LIFECYCLE_BUGS.md",
+          "description": "",
+          "kind": "created"
+        },
+        {
+          "file": "analysis/qa/SDLC_LIFECYCLE_QA.md",
+          "description": "",
+          "kind": "created"
+        },
+        {
+          "file": "analysis/qa/SDLC_LIFECYCLE_TEST_CASES.md",
+          "description": "",
+          "kind": "created"
+        }
+      ],
+      "tests": {
+        "executed": true,
+        "passed": true,
+        "results": [
+          {
+            "name": "python -m pytest -q",
+            "status": "passed",
+            "exit_code": 0,
+            "output": "........................................................................ [ 37%]\r\n........................................................................ [ 74%]\r\n..................................................                       [100%]\r\n============================== warnings summary ===============================\r\n..\\..\\..\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31\r\n  C:\\Users\\vira\\AppData\\Roaming\\Python\\Python312\\site-packages\\starlette\\testclient.py:31: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.\r\n    [], typing.ContextManager[anyio.abc.BlockingPortal]\r\n\r\n..\\..\\..\\..\\..\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: 4 warnings\r\ntests/test_project_delete.py: 4 warnings\r\ntests/test_project_repository.py: 2 warnings\r\ntests/test_sdlc_locking.py: 1 warning\r\ntests/test_sdlc_recovery.py: 1 warning\r\ntests/test_secret_store.py: 2 warnings\r\n  C:\\Python312\\Lib\\site-packages\\httpx\\_client.py:680: DeprecationWarning: The 'app' shortcut is now deprecated. Use the explicit style 'transport=WSGITransport(app=...)' instead.\r\n    warnings.warn(message, DeprecationWarning)\r\n\r\n-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html\r\n194 passed, 15 warnings in 51.62s\r\n"
+          }
+        ]
+      },
+      "recommendations": {
+        "testing": [
+          "Run npm test and npm run build, plus a manual browser check of a column with 3+ tasks in light and dark themes",
+          "Extract the cursor logic into a pure helper and unit-test it"
+        ],
+        "process": [
+          "Run the lifecycle QA brief against the task that actually implements restore/delete/bulk delete"
+        ]
+      },
+      "issues": [
+        "Frontend tests and build were not executed by me (no shell approval); results are unverified beyond the earlier stage reports",
+        "Existing test is source-regex only; interaction behaviour is untested",
+        "Disabled-at-ends vs wrap-around was assumed, never confirmed with the requester",
+        "QA brief scope (restore/delete/bulk delete/task creation) does not match task sdlc-09b2b3b2, so those scenarios and the creation-blocked investigation were not tested",
+        "RTL layout and Persian-digit indicator not checked in a browser"
+      ],
+      "revision_request": null,
+      "human_intervention": null,
+      "raw_output": "I reviewed the one-task-per-column change by reading the diff, but I could not run pytest, `npm test` or `npm run build` (shell approval was not granted). Taskloom runs pytest after this stage. Nothing is marked PASS on execution evidence, only code-review PASS. My decision is PASS WITH WARNINGS for the actual change, which holds only if the tests and build pass.\n\n- **The change looks correct by review.** I found no bug in the changed code.\n  - Each pipeline column renders one task.\n  - The Previous/Next bar appears only when a column has more than one task.\n  - The buttons are disabled at the ends.\n  - Clicking a button does not open the task detail.\n  - The visible task is tracked by task id, so polling and filtering don't make it jump. If that task leaves the list, the column falls back to the first task.\n- **The QA brief does not match this task.** It describes restore, delete, bulk delete and task-creation blocking, but this task's diff touches only `frontend/src/sdlc_dashboard.jsx`, `frontend/src/styles.css` and `frontend/src/main.test.js`. I marked those scenarios N/A or BLOCKED and did not investigate the \"creation blocked by a failed task\" issue.\n- **Still unchecked:** a real browser pass for the RTL layout and the Persian digits in the `k / n` indicator.\n\nThe reports are in `analysis/qa/`: `SDLC_LIFECYCLE_QA.md`, `SDLC_LIFECYCLE_TEST_CASES.md` and `SDLC_LIFECYCLE_BUGS.md`.\n\n```json\n{\"status\": \"completed\", \"summary\": \"Reviewed the one-task-per-column pipeline change (sdlc_dashboard.jsx, styles.css, main.test.js) by code inspection and found no functional bugs. I could not run pytest, npm test or the build because shell approval was not granted, so no test is marked PASS on execution evidence. The QA brief's lifecycle scenarios (restore/delete/bulk delete/creation block) do not relate to this task's diff and were marked N/A or BLOCKED. Reports written to analysis/qa/. Decision: PASS WITH WARNINGS.\", \"issues\": [\"Frontend tests and build were not executed by me (no shell approval); results are unverified beyond the earlier stage reports\", \"Existing test is source-regex only; interaction behaviour is untested\", \"Disabled-at-ends vs wrap-around was assumed, never confirmed with the requester\", \"QA brief scope (restore/delete/bulk delete/task creation) does not match task sdlc-09b2b3b2, so those scenarios and the creation-blocked investigation were not tested\", \"RTL layout and Persian-digit indicator not checked in a browser\"], \"recommendations\": {\"testing\": [\"Run npm test and npm run build, plus a manual browser check of a column with 3+ tasks in light and dark themes\", \"Extract the cursor logic into a pure helper and unit-test it\"], \"process\": [\"Run the lifecycle QA brief against the task that actually implements restore/delete/bulk delete\"]}}\n```"
+    }
+  },
+  "human_interventions": [
+    {
+      "id": "INT-E249FD7B",
+      "task_id": "sdlc-09b2b3b2",
+      "requesting_agent": "analysis",
+      "reason": "Interrupted: the server restarted during analysis",
+      "description": "Taskloom stopped while the analysis stage was running, so its result was lost. Files the agent had already changed are still in its working folder.\n\nAnswer 'resume' to run analysis again (you may add guidance), or 'stop'.",
+      "context": {
+        "kind": "interrupted",
+        "stage": "analysis"
+      },
+      "expected_action": "",
+      "response_options": [
+        "resume",
+        "stop"
+      ],
+      "created_at": "2026-11-21 17:24:36.421334+00:00",
+      "responded_at": "2026-11-21 17:25:01.549424+00:00",
+      "response": "resume",
+      "status": "responded"
+    }
+  ],
+  "revisions": [],
+  "test_results": {},
+  "repos": {
+    "C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self": {
+      "path": "C:\\Users\\vira\\taskloom-workspaces\\taskloom\\self",
+      "branch": "sdlc/sdlc-09b2b3b2",
+      "base_branch": "sdlc-stabilize",
+      "commit_sha": "",
+      "pushed": false,
+      "pr_url": "",
+      "pr_number": null
+    }
+  },
+  "version": 15,
+  "checkpoint_path": "",
+  "last_checkpoint": null
+}
