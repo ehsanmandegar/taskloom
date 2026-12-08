@@ -160,16 +160,20 @@ class OpenCodeRuntimeAdapter(RuntimeAdapter):
         return "unknown"
     
     async def _get_models_internal(self) -> list:
-        """Internal model discovery."""
+        """Internal model discovery via `opencode models` (plain text, one
+        provider/model per line; --format json is not supported)."""
         try:
-            # OpenCode has a 'models' command that lists available models
             code, output = await command(
-                [self._executable, "models", "--format", "json"],
+                [self._executable, "models"],
                 Path.cwd(),
                 timeout=15
             )
             if code == 0:
-                models = json.loads(output)
+                models = [
+                    {"id": line.strip()}
+                    for line in output.splitlines()
+                    if line.strip() and "/" in line.strip()
+                ]
                 self._cached_models = models
                 return models
         except Exception:
@@ -321,10 +325,7 @@ class OpenCodeRuntimeAdapter(RuntimeAdapter):
         
         # Auto-approve permissions (for SDLC automated execution)
         args.append("--auto")
-        
-        # Create session archived (keeps CI runs out of main session list)
-        args.append("--archived")
-        
+
         # JSON output format (easier to parse)
         args.extend(["--format", "json"])
         

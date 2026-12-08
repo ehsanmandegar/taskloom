@@ -2093,6 +2093,78 @@ async def get_runtimes():
         raise HTTPException(500, f"Failed to get runtimes: {exc}")
 
 
+@app.get("/api/execution/combo-models")
+async def get_execution_combos(force: bool = False):
+    """
+    Get the catalog of runtime+model combinations ("who writes the code").
+
+    Each combo pairs a runtime (codex, claude, opencode, hermes, native)
+    with a concrete model, including local Ollama models and gateway
+    (AvalAI) models. `force=1` bypasses the short cache.
+    """
+    from .execution_combos import list_execution_combos
+
+    try:
+        return await list_execution_combos(force_refresh=force)
+    except Exception as exc:
+        raise HTTPException(500, f"Failed to build execution combos: {exc}")
+
+
+@app.post("/api/execution/combos/{combo_id}/apply")
+async def apply_execution_combo(combo_id: str, body: dict = None):
+    """
+    Apply an execution combo to a project.
+
+    Body: {"project_id": "..."} - all agents of the project are switched to
+    the combo's runtime, provider and model.
+    """
+    from .execution_combos import list_execution_combos
+
+    body = body or {}
+    project_id = body.get("project_id")
+    if not project_id:
+        raise HTTPException(422, "project_id is required")
+
+    catalog = await list_execution_combos()
+    combo = next((c for c in catalog["combos"] if c["id"] == combo_id), None)
+    if not combo:
+        raise HTTPException(404, f"Combo '{combo_id}' not found")
+    if not combo.get("available"):
+        requires = combo.get("requires") or "configuration"
+        raise HTTPException(409, f"Combo is not usable yet, missing: {requires}")
+
+    project = sdlc_project_manager.get_project(project_id)
+    if not project:
+        raise HTTPException(404, f"Project '{project_id}' not found")
+
+    from .models import StageRunner
+
+    runner_map = {
+        "codex": StageRunner.codex,
+        "claude": StageRunner.claude,
+        "opencode": StageRunner.opencode,
+        "hermes": StageRunner.hermes,
+        "native": StageRunner.ollama,
+    }
+    provider_map = {
+        "openai_compatible": "ollama",
+    }
+    provider = provider_map.get(combo["provider"], combo["provider"])
+
+    for agent in project.agents.values():
+        agent.runner = runner_map[combo["runtime"]]
+        agent.provider_override = provider
+        agent.model_override = combo["model"]
+
+    sdlc_project_manager.save_project(project)
+    return {
+        "applied": True,
+        "combo": combo,
+        "project_id": project_id,
+    }
+
+
+
 @app.get("/api/execution/runtimes/{runtime_id}")
 async def get_runtime_info(runtime_id: str):
     """
@@ -2312,29 +2384,34 @@ async def apply_execution_profile(profile_id: str, request: dict):
     
     try:
         project_id = request.get("project_id")
+        project_body = request.get("project") if isinstance(request.get("project"), dict) else {}
         if not project_id:
+            project_id = project_body.get("id")
+
+        # Prefer the persisted project; fall back to the project body sent
+        # by the caller (e.g. the creation wizard before the project is saved).
+        project = sdlc_project_manager.get_project(project_id) if project_id else None
+        if project is not None:
+            project_dict = project.model_dump()
+        elif project_body:
+            project_dict = project_body
+        else:
             raise HTTPException(400, "project_id is required")
-        
-        # Load project
-        project = sdlc_project_manager.load_project(project_id)
-        if not project:
-            raise HTTPException(404, f"Project '{project_id}' not found")
-        
-        # Convert to dict
-        project_dict = project.model_dump()
-        
+
         # Apply profile
         updated = profile_manager.apply_to_project(profile_id, project_dict)
-        
-        # Save project
-        updated_project = SDLCProjectConfig.model_validate(updated)
-        sdlc_project_manager.save_project(updated_project)
+
+        # Persist only when we loaded a saved project
+        if project is not None:
+            updated_project = SDLCProjectConfig.model_validate(updated)
+            sdlc_project_manager.save_project(updated_project)
         
         return {
             "success": True,
             "project_id": project_id,
             "profile": profile_id,
-            "message": f"Profile '{profile_id}' applied successfully"
+            "message": f"Profile '{profile_id}' applied successfully",
+            "project": updated
         }
         
     except HTTPException:

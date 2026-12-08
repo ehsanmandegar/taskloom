@@ -124,6 +124,14 @@ class ExecutionManager:
             )
         
         # Build execution config
+        from .execution_combos import apply_combo_env
+
+        runtime_options = {
+            "extra_read_dirs": [str(d) for d in (extra_read_dirs or [])],
+        }
+        # Gateway credentials (e.g. claude+avalai) travel through env vars
+        apply_combo_env(resolved.runtime_id, resolved.provider, runtime_options)
+
         exec_config = ExecutionConfig(
             workdir=workdir,
             prompt=prompt,
@@ -131,9 +139,7 @@ class ExecutionManager:
             model=resolved.model,
             tools=[],  # TODO: Get from configuration
             timeout_seconds=resolved.timeout_seconds,
-            runtime_specific_options={
-                "extra_read_dirs": [str(d) for d in (extra_read_dirs or [])],
-            }
+            runtime_specific_options=runtime_options,
         )
         
         # Execute with appropriate runtime

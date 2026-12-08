@@ -6,6 +6,7 @@ isolating all Codex-specific logic from the SDLC orchestrator.
 """
 
 import asyncio
+import os
 import shutil
 import time
 from pathlib import Path
@@ -153,14 +154,16 @@ class CodexRuntimeAdapter(RuntimeAdapter):
         if config.provider not in self.supported_providers():
             return False, f"Codex does not support provider '{config.provider}'. Supported: {self.supported_providers()}"
         
-        # Codex gets models from App Server, so we don't validate model name here
-        # (CompatibilityValidator will check it against the catalog)
+        # Codex accepts models from its App Server, Ollama (local) or
+        # any configured model_provider (e.g. avalai); model names are
+        # validated when a matching ~/.codex/<profile>.config.toml exists.
         
         return True, ""
     
     def supported_providers(self) -> list[str]:
-        """Codex only supports OpenAI via the App Server."""
-        return ["openai"]
+        """Codex runs OpenAI models by default and any OpenAI-compatible
+        endpoint (Ollama, AvalAI, ...) through ~/.codex profiles."""
+        return ["openai", "ollama", "avalai", "codex"]
     
     # ========== Execution ==========
     
@@ -186,6 +189,15 @@ class CodexRuntimeAdapter(RuntimeAdapter):
         # Build command
         args = self._build_command(config)
         
+        # Environment: make sure requests to localhost/Ollama bypass any
+        # system HTTP proxy (a local proxy on this machine intercepts
+        # even 127.0.0.1 traffic otherwise).
+        env = dict(os.environ)
+        env.setdefault("NO_PROXY", "localhost,127.0.0.1")
+        env.setdefault("no_proxy", "localhost,127.0.0.1")
+        extra_env = config.runtime_specific_options.get("env") or {}
+        env.update({str(k): str(v) for k, v in extra_env.items()})
+        
         # Execute
         try:
             if output_callback:
@@ -196,7 +208,8 @@ class CodexRuntimeAdapter(RuntimeAdapter):
                     exit_code, output = await command(
                         args,
                         config.workdir,
-                        timeout=config.timeout_seconds
+                        timeout=config.timeout_seconds,
+                        env=env,
                     )
                 finally:
                     _command_output_handler.reset(token)
@@ -204,7 +217,8 @@ class CodexRuntimeAdapter(RuntimeAdapter):
                 exit_code, output = await command(
                     args,
                     config.workdir,
-                    timeout=config.timeout_seconds
+                    timeout=config.timeout_seconds,
+                    env=env,
                 )
             
             duration = time.time() - start_time
@@ -245,46 +259,74 @@ class CodexRuntimeAdapter(RuntimeAdapter):
     
     def _build_command(self, config: ExecutionConfig) -> list[str]:
         """
-        Build the Codex CLI command.
+        Build the Codex CLI command (v0.172+ syntax).
         
         Format:
-            codex run [--thread <session_id>] [--model <model>] [--mcp <name>] [--sandbox <dirs>] --prompt <text>
+            codex exec --skip-git-repo-check -s workspace-write [-p profile] [-m model] [prompt]
+            codex exec resume <session_id> [prompt]  (for session continuation)
+        
+        Profiles are loaded from ~/.codex/<name>.config.toml and select a
+        model_provider (ollama, avalai, ...) together with a model, which is
+        how local/custom models are attached to Codex.
         """
-        args = [self._executable, "run"]
+        args = [self._executable, "exec"]
         
         # Session continuation
-        if config.session_id:
-            session = sanitize_session_id(config.session_id)
-            if session:
-                args.extend(["--thread", session])
+        session_id = sanitize_session_id(config.session_id) if config.session_id else ""
+        if session_id:
+            args.extend(["resume", session_id])
         
-        # Model selection
-        if config.model:
-            args.extend(["--model", config.model])
+        args.append("--skip-git-repo-check")
         
-        # MCP servers
-        mcp_servers = [tool for tool in config.tools if tool.startswith("mcp:")]
-        for mcp in mcp_servers:
-            # Format: "mcp:server_name" → extract "server_name"
-            server_name = mcp.split(":", 1)[1] if ":" in mcp else mcp
-            args.extend(["--mcp", server_name])
+        # Sandbox: the SDLC agent needs to write files in the workdir
+        sandbox = config.runtime_specific_options.get("codex_sandbox", "workspace-write")
+        args.extend(["-s", sandbox])
         
-        # Sandbox mode (readable directories)
+        # Profile: explicit option wins, otherwise auto-detect from the model
+        profile = config.runtime_specific_options.get("codex_profile")
+        if profile is None:
+            profile = self._find_profile_for_model(config.model)
+        if profile:
+            args.extend(["-p", profile])
+        elif config.model:
+            args.extend(["-m", config.model])
+        
+        # Readable directories (extra sandbox permissions)
         readable_dirs = config.runtime_specific_options.get("readable_dirs", [])
-        if readable_dirs:
-            for directory in readable_dirs:
-                args.extend(["--sandbox", str(directory)])
+        for directory in readable_dirs:
+            args.extend(["-c", f'sandbox_workspace_read=[{{"read": "{directory}"}}]'])
         
-        # Allowed tools
-        allowed_tools = config.runtime_specific_options.get("allowed_tools", [])
-        if allowed_tools:
-            for tool in allowed_tools:
-                args.extend(["--allow", tool])
-        
-        # Prompt (must be last)
-        args.extend(["--prompt", config.prompt])
+        # Prompt (positional, after -- so it is never parsed as a flag)
+        if config.prompt:
+            args.extend(["--", config.prompt])
         
         return args
+    
+    def _find_profile_for_model(self, model: str) -> Optional[str]:
+        """
+        Find a ~/.codex/<name>.config.toml profile whose model matches.
+        
+        Returns the profile name, or None when no profile matches (in which
+        case the model is used with Codex's default provider).
+        """
+        if not model:
+            return None
+        codex_home = Path.home() / ".codex"
+        if not codex_home.is_dir():
+            return None
+        try:
+            import tomllib
+        except ImportError:  # Python < 3.11
+            return None
+        for config_file in sorted(codex_home.glob("*.config.toml")):
+            try:
+                with open(config_file, "rb") as handle:
+                    data = tomllib.load(handle)
+                if str(data.get("model", "")) == model:
+                    return config_file.name[: -len(".config.toml")]
+            except Exception:
+                continue
+        return None
     
     # ========== Advanced Features ==========
     

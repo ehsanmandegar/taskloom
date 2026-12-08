@@ -6,6 +6,7 @@ isolating all Claude-specific logic from the SDLC orchestrator.
 """
 
 import asyncio
+import os
 import re
 import shutil
 import time
@@ -178,8 +179,9 @@ class ClaudeRuntimeAdapter(RuntimeAdapter):
         return True, ""
     
     def supported_providers(self) -> list[str]:
-        """Claude Code CLI only supports Anthropic models."""
-        return ["anthropic"]
+        """Claude Code runs Anthropic models, and any Anthropic-compatible
+        endpoint (e.g. AvalAI) when ANTHROPIC_BASE_URL is configured."""
+        return ["anthropic", "claude", "avalai", "anthropic_avalai"]
     
     # ========== Execution ==========
     
@@ -205,6 +207,12 @@ class ClaudeRuntimeAdapter(RuntimeAdapter):
         # Build command
         args = self._build_command(config)
         
+        # Environment: an Anthropic-compatible gateway (e.g. AvalAI) is
+        # attached purely through env vars.
+        env = dict(os.environ)
+        extra_env = config.runtime_specific_options.get("env") or {}
+        env.update({str(k): str(v) for k, v in extra_env.items()})
+        
         # Execute
         try:
             if output_callback:
@@ -215,7 +223,8 @@ class ClaudeRuntimeAdapter(RuntimeAdapter):
                     exit_code, output = await command(
                         args,
                         config.workdir,
-                        timeout=config.timeout_seconds
+                        timeout=config.timeout_seconds,
+                        env=env,
                     )
                 finally:
                     _command_output_handler.reset(token)
@@ -223,7 +232,8 @@ class ClaudeRuntimeAdapter(RuntimeAdapter):
                 exit_code, output = await command(
                     args,
                     config.workdir,
-                    timeout=config.timeout_seconds
+                    timeout=config.timeout_seconds,
+                    env=env,
                 )
             
             duration = time.time() - start_time
@@ -266,51 +276,42 @@ class ClaudeRuntimeAdapter(RuntimeAdapter):
     
     def _build_command(self, config: ExecutionConfig) -> list[str]:
         """
-        Build Claude Code CLI command from execution config.
+        Build Claude Code CLI command (2.x syntax).
         
-        Claude Code CLI command structure:
-            claude code [options] [prompt]
+        Format:
+            claude -p <prompt> --model <model> [--resume <session_id>] [--permission-mode acceptEdits]
         
-        Options:
-            --model MODEL           - Specify Claude model
-            --mcp SERVER            - Add MCP server (repeatable)
-            --acceptEdits           - Accept edits mode (restricts shell commands)
-            --allow TOOL_PREFIX     - Allow specific tools (for accept edits mode)
-            --prompt TEXT           - Prompt text
-        
-        Session continuation:
-            (Session management may differ from Codex - needs investigation)
+        Notes:
+        - `-p` (print mode) runs non-interactively, which is what the
+          orchestrated SDLC workflow needs.
+        - `--permission-mode acceptEdits` lets the agent edit files while
+          shell commands still require approval (auto-denied in headless).
+        - Local/custom models reach Claude Code only through an
+          Anthropic-compatible gateway configured via ANTHROPIC_BASE_URL.
         """
-        args = [self._executable, "code"]
+        args = [self._executable, "-p"]
         
         # Model selection
         if config.model:
             args.extend(["--model", config.model])
         
+        # Permission mode: SDLC stages edit files in the workdir
+        permission_mode = config.runtime_specific_options.get(
+            "claude_permission_mode", "acceptEdits"
+        )
+        args.extend(["--permission-mode", permission_mode])
+        
+        # Session continuation
+        if config.session_id:
+            args.extend(["--resume", config.session_id])
+        
         # MCP servers
         mcp_servers = config.runtime_specific_options.get("mcp_servers", [])
         for server in mcp_servers:
-            args.extend(["--mcp", server])
+            args.extend(["--mcp-config", server])
         
-        # Accept edits mode (for SDLC - allows file edits but restricts shell commands)
-        if config.runtime_specific_options.get("accept_edits", False):
-            args.append("--acceptEdits")
-            
-            # Allowed tools in accept edits mode
-            allowed_tools = config.tools or []
-            for tool in allowed_tools:
-                args.extend(["--allow", tool])
-        
-        # Session continuation
-        # Note: Claude CLI session management may work differently than Codex
-        # This is a placeholder - needs investigation of actual Claude CLI behavior
-        if config.session_id:
-            session_opt = config.runtime_specific_options.get("session_flag", "--session")
-            args.extend([session_opt, config.session_id])
-        
-        # Prompt
-        if config.prompt:
-            args.extend(["--prompt", config.prompt])
+        # Prompt (positional)
+        args.append(config.prompt)
         
         return args
     

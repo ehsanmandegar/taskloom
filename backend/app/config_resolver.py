@@ -297,11 +297,17 @@ class ConfigurationResolver:
                 StageRunner.codex: "codex",
                 StageRunner.claude: "claude",
                 StageRunner.ollama: "ollama",
+                StageRunner.opencode: "opencode",
+                StageRunner.hermes: "hermes",
             }
             runtime_id = legacy_map.get(agent_config.runner)
-            if runtime_id:
+            if runtime_id and runtime_id in self.registry.list_ids():
                 # Verify it supports the provider
-                if self.registry.supports_provider(runtime_id, provider):
+                if not self.registry.supports_provider(runtime_id, provider):
+                    # The named runner cannot serve this provider; fall through
+                    # to auto-selection below instead of failing outright.
+                    runtime_id = None
+                else:
                     return runtime_id, "explicit", None
         
         # Auto-select: find first available runtime for provider

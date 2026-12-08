@@ -368,6 +368,8 @@ class StageRunner(str, Enum):
     ollama = "ollama"
     claude = "claude"
     codex = "codex"
+    opencode = "opencode"
+    hermes = "hermes"
 
 
 class RepositoryMode(str, Enum):
