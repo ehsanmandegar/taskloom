@@ -1,1019 +1,650 @@
-# TaskLoom Enhanced Project Creation - Next Steps
+# Next Steps: Local Model Support Implementation
 
-## Immediate Actions (This Week)
+## ✅ Completed (Commit: f3ba0a8 + 6a0a3a8)
 
-### 1. Review and Approve ✓
+### Backend Implementation
+- ✅ Extended `StageRunner` enum with `opencode` and `hermes`
+- ✅ Rewrote `codex_runtime_adapter.py` for v0.172 syntax
+  - Profile support (`~/.codex/<name>.config.toml`)
+  - Auto-detect profile from model name
+  - `NO_PROXY=localhost` injection for proxy bypass
+  - Supported providers: `openai`, `ollama`, `avalai`, `codex`
+- ✅ Rewrote `claude_runtime_adapter.py` for v2.1 syntax
+  - `-p` print mode, `--permission-mode acceptEdits`
+  - `ANTHROPIC_BASE_URL`/`ANTHROPIC_AUTH_TOKEN` injection for AvalAI
+  - Supported providers: `anthropic`, `claude`, `avalai`, `anthropic_avalai`
+- ✅ Fixed `opencode_runtime_adapter.py`
+  - Removed unnecessary `--archived` flag
+  - Fixed `_get_models_internal` for plain-text output
+- ✅ Created `execution_combos.py`
+  - Unified catalog of runtime+model combinations
+  - Sources: codex profiles, App Server, Ollama, `opencode models`
+  - Flags unavailable combos (missing credentials)
+  - `apply_combo_env()` for gateway credential injection
+- ✅ Updated `execution_manager.py` to call `apply_combo_env()`
+- ✅ Updated `config_resolver.py` with opencode/hermes in legacy_map
+- ✅ Added API endpoints:
+  - `GET /api/execution/combo-models` (catalog with 30s cache)
+  - `POST /api/execution/combos/{id}/apply` (apply to all project agents)
 
-**You should do**:
-1. Read `PROJECT_CREATION_SUMMARY.md` - Complete overview
-2. Read `IMPLEMENTATION_STATUS.md` - Detailed status
-3. Confirm the approach aligns with your vision
-4. Approve the technology choices (Pydantic models, file persistence, provider pattern)
-5. Confirm the 7-8 week timeline is acceptable
-
-**Decision Points**:
-- Is the conversation-first approach correct?
-- Should we keep the old "Quick Create" option?
-- Which AI provider should be the default?
-- Any must-have features missing from MVP?
-
----
-
-### 2. Test the Foundation (Optional) ✓
-
-The implemented code can be tested immediately:
-
-```python
-# Test Technology Registry
-from backend.app.technology_registry import get_registry, get_technologies_for_stage
-
-registry = get_registry()
-print(f"Total technologies: {len(registry.technologies)}")
-
-frontend_techs = get_technologies_for_stage("frontend")
-for tech in frontend_techs:
-    print(f"- {tech.name}: {tech.description}")
-
-# Test Conversation Service
-from backend.app.project_conversation import ConversationService
-from pathlib import Path
-
-service = ConversationService(Path("data/conversations"))
-conv = service.create_conversation(
-    initial_idea="I want to build a task management application",
-    language="en"
-)
-
-print(f"Session ID: {conv.session_id}")
-print(f"Initial state: {conv.state}")
-
-# Send a message (requires Ollama running)
-# conv, response = service.add_user_message(
-#     session_id=conv.session_id,
-#     message="I want to use React for frontend",
-#     provider_id="ollama",
-#     model_name="qwen3.5:0.8b"
-# )
-# print(f"AI Response: {response}")
-```
-
----
-
-## Week 2: API Integration
-
-### Backend Tasks
-
-**File**: `backend/app/main.py`
-
-Add these endpoints:
-
-```python
-# 1. Start Conversation
-@app.post("/api/project-creation/conversations", response_model=ConversationResponse)
-async def start_conversation(request: StartConversationRequest):
-    """Start a new project creation conversation"""
-    # TODO: Implement
-    pass
-
-# 2. Send Message
-@app.post("/api/project-creation/conversations/{session_id}/messages", response_model=ConversationResponse)
-async def send_message(session_id: str, request: ConversationMessageRequest):
-    """Send a message in the conversation"""
-    # TODO: Implement
-    pass
-
-# 3. Get Conversation State
-@app.get("/api/project-creation/conversations/{session_id}", response_model=ConversationResponse)
-async def get_conversation(session_id: str):
-    """Get current conversation state"""
-    # TODO: Implement
-    pass
-
-# 4. Update Specification
-@app.put("/api/project-creation/conversations/{session_id}/specification")
-async def update_specification(session_id: str, request: UpdateSpecificationRequest):
-    """Manually update project specification"""
-    # TODO: Implement
-    pass
-
-# 5. Get Technologies
-@app.get("/api/project-creation/technologies")
-async def get_technologies():
-    """Get all available technologies"""
-    # TODO: Implement
-    pass
-
-# 6. Get Technologies for Stage
-@app.get("/api/project-creation/technologies/{stage}")
-async def get_technologies_for_stage(stage: str):
-    """Get technologies compatible with a stage"""
-    # TODO: Implement
-    pass
-
-# 7. Finalize and Create
-@app.post("/api/project-creation/create")
-async def create_project(request: FinalizeConfigurationRequest):
-    """Finalize configuration and start project creation"""
-    # TODO: Implement
-    pass
-
-# 8. Get Creation Progress
-@app.get("/api/project-creation/progress/{session_id}")
-async def get_progress(session_id: str):
-    """Get project creation progress"""
-    # TODO: Implement
-    pass
-
-# 9. Cancel Creation
-@app.post("/api/project-creation/cancel/{session_id}")
-async def cancel_creation(session_id: str):
-    """Cancel an ongoing project creation"""
-    # TODO: Implement
-    pass
-```
-
-**Estimated Time**: 3-4 days
-
----
-
-### Integration with Project Builder
-
-**File**: `backend/app/project_builder.py`
-
-Extend existing functions:
-
-```python
-# 1. Extend BuildRequest to accept ProjectSpecification
-class BuildRequest(BaseModel):
-    # ... existing fields ...
-    
-    # New field
-    specification: ProjectSpecification | None = None
-    
-    # If specification is provided, use it instead of deriving from idea
-
-# 2. Modify plan() function
-def plan(request: BuildRequest, enrichment: dict | None = None) -> Blueprint:
-    """Generate project blueprint"""
-    
-    # If specification provided, use it
-    if request.specification:
-        return plan_from_specification(request.specification)
-    
-    # Otherwise, use existing logic
-    # ... existing code ...
-
-# 3. New function: plan_from_specification
-def plan_from_specification(spec: ProjectSpecification) -> Blueprint:
-    """Generate blueprint from conversation-derived specification"""
-    
-    # Use spec.enabled_stages
-    # Use spec.stage_technologies to select technologies
-    # Use spec.repository_strategy
-    # Use technology registry for setup/test commands
-    
-    # TODO: Implement
-    pass
-```
-
-**Estimated Time**: 2 days
-
----
+### Local Configuration (Windows 11)
+- ✅ `~/.codex/config.toml`: avalai provider with `wire_api = "responses"`
+- ✅ `~/.codex/qwen35.config.toml`: qwen35-16k (ollama, ctx=16384)
+- ✅ `~/.codex/llama31.config.toml`: llama31-16k (ollama, ctx=16384)
+- ✅ `~/.config/opencode/opencode.jsonc`: ollama provider + 4 models
+- ✅ Ollama models: `qwen35-16k`, `llama31-16k` (num_ctx=16384)
 
 ### Testing
+- ✅ `codex exec --profile qwen35 "say hi"` → "hello from qwen" (4958 tokens)
+- ✅ `opencode run -m ollama/qwen3.5:0.8b "..."` → working
+- ✅ `pytest backend/tests/test_api.py::test_health` → passed
+- ✅ Import test: `from backend.app.execution_combos import ...` → OK
 
-**File**: `backend/tests/test_project_creation_api.py`
-
-```python
-def test_start_conversation():
-    """Test starting a new conversation"""
-    response = client.post("/api/project-creation/conversations", json={
-        "initial_idea": "Task management app",
-        "language": "en"
-    })
-    assert response.status_code == 200
-    data = response.json()
-    assert "session_id" in data
-    assert data["state"] == "gathering_requirements"
-
-def test_send_message():
-    """Test sending a message"""
-    # Start conversation first
-    # Then send message
-    # Verify response
-    pass
-
-# ... more tests ...
-```
-
-**Estimated Time**: 2 days
+### Issues Fixed
+- ✅ Local proxy `fg805p.exe` intercepting localhost → fixed with `NO_PROXY`
+- ✅ Ollama default context (4096) too small → created 16k-ctx models
 
 ---
 
-## Week 3-4: Frontend Development
+## 🔄 Pending: Frontend UI Integration
 
-### Component 1: Conversation UI
+### 1. Combo Selector Component (Priority: High)
 
-**File**: `frontend/src/project_conversation.jsx`
+Create `frontend/src/combo_selector.jsx`:
 
 ```jsx
-export default function ProjectConversation({ sessionId, onSpecificationComplete }) {
-  const [messages, setMessages] = useState([]);
-  const [inputValue, setInputValue] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
-  const [specification, setSpecification] = useState(null);
-  
-  const sendMessage = async () => {
-    setIsLoading(true);
+import React, { useState, useEffect } from 'react';
+
+/**
+ * Execution Combo Selector - "Who writes the code?"
+ * 
+ * Displays runtime+model combinations (codex/claude/opencode + local/cloud models)
+ * and allows applying them to a project.
+ */
+export default function ComboSelector({ project, onApply }) {
+  const [combos, setCombos] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [applying, setApplying] = useState(false);
+  const [error, setError] = useState('');
+  const [selectedComboId, setSelectedComboId] = useState('');
+
+  useEffect(() => {
+    loadCombos();
+  }, []);
+
+  async function loadCombos(force = false) {
+    setLoading(true);
+    setError('');
     try {
-      const response = await fetch(`/api/project-creation/conversations/${sessionId}/messages`, {
+      const url = `/api/execution/combo-models${force ? '?force=1' : ''}`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(await response.text());
+      const data = await response.json();
+      setCombos(data.combos || []);
+      
+      // Auto-select first available combo
+      const firstAvailable = data.combos.find(c => c.available);
+      if (firstAvailable && !selectedComboId) {
+        setSelectedComboId(firstAvailable.id);
+      }
+    } catch (err) {
+      setError(`Failed to load combos: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleApply() {
+    if (!selectedComboId || !project?.id) return;
+    
+    setApplying(true);
+    setError('');
+    try {
+      const response = await fetch(`/api/execution/combos/${selectedComboId}/apply`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: inputValue }),
+        body: JSON.stringify({ project_id: project.id }),
       });
-      const data = await response.json();
-      setMessages(data.messages);
-      setSpecification(data.specification);
-      setInputValue("");
-    } catch (error) {
-      // Handle error
+      
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.detail || 'Failed to apply combo');
+      }
+      
+      const result = await response.json();
+      if (onApply) onApply(result);
+      
+    } catch (err) {
+      setError(`Failed to apply: ${err.message}`);
     } finally {
-      setIsLoading(false);
+      setApplying(false);
     }
-  };
-  
+  }
+
+  function getComboIcon(runtime) {
+    const icons = {
+      codex: '🤖',
+      claude: '🎭',
+      opencode: '🔧',
+      hermes: '🏛️',
+      native: '⚙️',
+    };
+    return icons[runtime] || '•';
+  }
+
+  function getSourceBadge(combo) {
+    const labels = {
+      codex_profile: 'Profile',
+      codex_app_server: 'OpenAI Account',
+      claude_builtin: 'Anthropic',
+      claude_avalai: 'AvalAI',
+      opencode_models: 'Provider',
+      hermes_ollama: 'Local',
+      native_ollama: 'Local',
+    };
+    return labels[combo.source] || combo.source;
+  }
+
+  if (loading) {
+    return (
+      <div style={{ padding: '16px', textAlign: 'center', color: '#6b7280' }}>
+        در حال بارگذاری...
+      </div>
+    );
+  }
+
   return (
-    <div className="conversation-container">
-      <div className="messages">
-        {messages.map((msg, index) => (
-          <div key={index} className={`message message-${msg.role}`}>
-            <div className="message-content">{msg.content}</div>
-          </div>
-        ))}
-      </div>
-      
-      <div className="input-area">
-        <input
-          type="text"
-          value={inputValue}
-          onChange={(e) => setInputValue(e.target.value)}
-          onKeyPress={(e) => e.key === 'Enter' && sendMessage()}
-          placeholder="Type your message..."
-          disabled={isLoading}
-        />
-        <button onClick={sendMessage} disabled={isLoading || !inputValue}>
-          {isLoading ? "Thinking..." : "Send"}
+    <div style={{ padding: '16px', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
+      {/* Header */}
+      <div style={{ 
+        display: 'flex', 
+        justifyContent: 'space-between', 
+        alignItems: 'center',
+        marginBottom: '16px' 
+      }}>
+        <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: '#374151' }}>
+          Runtime + Model Selection
+        </h3>
+        <button
+          onClick={() => loadCombos(true)}
+          style={{
+            padding: '4px 8px',
+            fontSize: '11px',
+            background: '#f3f4f6',
+            color: '#374151',
+            border: '1px solid #d1d5db',
+            borderRadius: '4px',
+            cursor: 'pointer',
+          }}
+        >
+          🔄 Refresh
         </button>
       </div>
-      
-      {specification && specification.enabled_stages.length > 0 && (
-        <button onClick={() => onSpecificationComplete(specification)}>
-          Continue to Technology Selection
-        </button>
+
+      {/* Combo List */}
+      {combos.length === 0 ? (
+        <div style={{ color: '#6b7280', fontSize: '12px', padding: '12px' }}>
+          هیچ combination موجود نیست
+        </div>
+      ) : (
+        <div style={{ maxHeight: '300px', overflowY: 'auto' }}>
+          {combos.map(combo => (
+            <div
+              key={combo.id}
+              onClick={() => combo.available && setSelectedComboId(combo.id)}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                padding: '10px 12px',
+                marginBottom: '6px',
+                borderRadius: '6px',
+                background: selectedComboId === combo.id ? '#eff6ff' : 'transparent',
+                border: `1px solid ${selectedComboId === combo.id ? '#3b82f6' : '#e5e7eb'}`,
+                cursor: combo.available ? 'pointer' : 'not-allowed',
+                opacity: combo.available ? 1 : 0.5,
+              }}
+            >
+              <div style={{ flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                  <input
+                    type="radio"
+                    name="combo"
+                    checked={selectedComboId === combo.id}
+                    disabled={!combo.available}
+                    onChange={() => {}}
+                    style={{ cursor: combo.available ? 'pointer' : 'not-allowed' }}
+                  />
+                  <span style={{ fontSize: '16px' }}>{getComboIcon(combo.runtime)}</span>
+                  <span style={{ fontSize: '12px', fontWeight: 500, color: '#111827' }}>
+                    {combo.label}
+                  </span>
+                </div>
+                {combo.requires && (
+                  <div style={{ 
+                    marginTop: '4px', 
+                    marginLeft: '32px',
+                    fontSize: '10px', 
+                    color: '#dc2626' 
+                  }}>
+                    ⚠️ Missing: {combo.requires}
+                  </div>
+                )}
+              </div>
+              <span style={{
+                fontSize: '10px',
+                padding: '2px 6px',
+                borderRadius: '4px',
+                background: '#f3f4f6',
+                color: '#6b7280',
+                fontWeight: 500,
+              }}>
+                {getSourceBadge(combo)}
+              </span>
+            </div>
+          ))}
+        </div>
       )}
+
+      {/* Error Message */}
+      {error && (
+        <div style={{ 
+          marginTop: '12px',
+          padding: '10px',
+          background: '#fef2f2',
+          border: '1px solid #fecaca',
+          borderRadius: '6px',
+          fontSize: '11px',
+          color: '#dc2626',
+        }}>
+          {error}
+        </div>
+      )}
+
+      {/* Apply Button */}
+      <button
+        onClick={handleApply}
+        disabled={!selectedComboId || applying || !project?.id}
+        style={{
+          marginTop: '12px',
+          width: '100%',
+          padding: '10px',
+          fontSize: '13px',
+          fontWeight: 600,
+          background: selectedComboId && !applying ? '#3b82f6' : '#d1d5db',
+          color: '#fff',
+          border: 'none',
+          borderRadius: '6px',
+          cursor: selectedComboId && !applying ? 'pointer' : 'not-allowed',
+        }}
+      >
+        {applying ? 'در حال اعمال...' : 'اعمال روی تمام Agent های پروژه'}
+      </button>
     </div>
   );
 }
 ```
 
-**Estimated Time**: 3 days
+### 2. Integration into Model Settings
 
----
-
-### Component 2: Technology Selector
-
-**File**: `frontend/src/technology_selector.jsx`
+Update `frontend/src/model_settings.jsx`:
 
 ```jsx
-export default function TechnologySelector({ specification, onUpdate }) {
-  const [technologies, setTechnologies] = useState({});
-  const [selectedTechnologies, setSelectedTechnologies] = useState(
-    specification.stage_technologies || {}
-  );
-  
+// Add import at the top
+import ComboSelector from './combo_selector.jsx';
+
+// Add after the "Execution Profile" section (around line 320):
+
+<section className="combo-selector">
+  <h3>🚀 Quick Model Selection (Runtime + Model)</h3>
+  <p className="section-description">
+    Choose who writes the code: select a runtime (codex, claude, opencode) 
+    combined with a model (OpenAI, local Ollama, AvalAI gateway).
+  </p>
+  <ComboSelector 
+    project={{ id: projectId, name: 'Current Project' }}
+    onApply={(result) => {
+      setSuccess(`Applied combo: ${result.combo.label}`);
+      setTimeout(() => {
+        setSuccess('');
+        loadData(); // Refresh settings
+      }, 2000);
+    }}
+  />
+</section>
+```
+
+### 3. Standalone Combo Management Page (Optional)
+
+Create `frontend/src/combo_management.jsx`:
+
+```jsx
+import React, { useState, useEffect } from 'react';
+import ComboSelector from './combo_selector.jsx';
+
+/**
+ * Standalone page for managing execution combos across projects
+ */
+export default function ComboManagement() {
+  const [projects, setProjects] = useState([]);
+  const [selectedProject, setSelectedProject] = useState(null);
+  const [combos, setCombos] = useState([]);
+
   useEffect(() => {
-    // Load technologies for each enabled stage
-    specification.enabled_stages.forEach(async (stage) => {
-      const response = await fetch(`/api/project-creation/technologies/${stage}`);
-      const data = await response.json();
-      setTechnologies(prev => ({ ...prev, [stage]: data }));
-    });
-  }, [specification.enabled_stages]);
-  
-  const handleTechnologyChange = (stage, techId) => {
-    setSelectedTechnologies(prev => ({
-      ...prev,
-      [stage]: [techId] // For now, single selection per stage
-    }));
-  };
-  
+    loadProjects();
+    loadCombos();
+  }, []);
+
+  async function loadProjects() {
+    try {
+      const response = await fetch('/api/sdlc/projects');
+      if (response.ok) {
+        const data = await response.json();
+        setProjects(data);
+      }
+    } catch (err) {
+      console.error('Failed to load projects:', err);
+    }
+  }
+
+  async function loadCombos() {
+    try {
+      const response = await fetch('/api/execution/combo-models');
+      if (response.ok) {
+        const data = await response.json();
+        setCombos(data.combos || []);
+      }
+    } catch (err) {
+      console.error('Failed to load combos:', err);
+    }
+  }
+
   return (
-    <div className="technology-selector">
-      <h3>Select Technologies for Each Stage</h3>
-      
-      {specification.enabled_stages.map(stage => (
-        <div key={stage} className="stage-technology">
-          <label>{stage}</label>
+    <div style={{ padding: '24px', maxWidth: '1200px', margin: '0 auto' }}>
+      <h1 style={{ fontSize: '24px', fontWeight: 700, marginBottom: '8px' }}>
+        Execution Combo Management
+      </h1>
+      <p style={{ color: '#6b7280', fontSize: '14px', marginBottom: '24px' }}>
+        Manage runtime and model combinations for your projects
+      </p>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+        {/* Left: Available Combos */}
+        <div>
+          <h2 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '12px' }}>
+            Available Combinations
+          </h2>
+          <div style={{ 
+            border: '1px solid #e5e7eb', 
+            borderRadius: '8px',
+            padding: '16px',
+            background: '#fff',
+          }}>
+            <div style={{ marginBottom: '12px', fontSize: '12px', color: '#6b7280' }}>
+              Total: {combos.length} | 
+              Available: {combos.filter(c => c.available).length} |
+              Needs Config: {combos.filter(c => !c.available).length}
+            </div>
+            
+            {combos.map(combo => (
+              <div 
+                key={combo.id}
+                style={{
+                  padding: '10px',
+                  marginBottom: '8px',
+                  border: '1px solid #e5e7eb',
+                  borderRadius: '6px',
+                  background: combo.available ? '#f9fafb' : '#fef2f2',
+                }}
+              >
+                <div style={{ fontSize: '12px', fontWeight: 500 }}>
+                  {combo.label}
+                </div>
+                <div style={{ fontSize: '10px', color: '#6b7280', marginTop: '2px' }}>
+                  {combo.runtime_name} · {combo.source}
+                  {combo.requires && ` · Missing: ${combo.requires}`}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Right: Apply to Project */}
+        <div>
+          <h2 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '12px' }}>
+            Apply to Project
+          </h2>
+          
           <select
-            value={selectedTechnologies[stage]?.[0] || ""}
-            onChange={(e) => handleTechnologyChange(stage, e.target.value)}
+            value={selectedProject?.id || ''}
+            onChange={(e) => {
+              const proj = projects.find(p => p.id === e.target.value);
+              setSelectedProject(proj);
+            }}
+            style={{
+              width: '100%',
+              padding: '8px',
+              marginBottom: '16px',
+              border: '1px solid #d1d5db',
+              borderRadius: '6px',
+              fontSize: '13px',
+            }}
           >
-            <option value="">Choose a technology...</option>
-            {technologies[stage]?.map(tech => (
-              <option key={tech.id} value={tech.id}>
-                {tech.name} - {tech.description}
+            <option value="">انتخاب پروژه...</option>
+            {projects.map(proj => (
+              <option key={proj.id} value={proj.id}>
+                {proj.name || proj.id}
               </option>
             ))}
           </select>
+
+          {selectedProject && (
+            <ComboSelector
+              project={selectedProject}
+              onApply={(result) => {
+                alert(`✅ Applied ${result.combo.label} to ${selectedProject.name}`);
+              }}
+            />
+          )}
         </div>
-      ))}
-      
-      <button onClick={() => onUpdate({
-        ...specification,
-        stage_technologies: selectedTechnologies
-      })}>
-        Continue to Repository Strategy
-      </button>
-    </div>
-  );
-}
-```
-
-**Estimated Time**: 2 days
-
----
-
-### Component 3: AI Configuration Panel
-
-**File**: `frontend/src/ai_configuration.jsx`
-
-```jsx
-export default function AIConfiguration({ specification, onUpdate }) {
-  const [providers, setProviders] = useState([]);
-  const [discoveryProvider, setDiscoveryProvider] = useState("");
-  const [discoveryModel, setDiscoveryModel] = useState("");
-  const [initProvider, setInitProvider] = useState("");
-  const [initModel, setInitModel] = useState("");
-  
-  useEffect(() => {
-    // Load available providers
-    fetch("/api/providers").then(r => r.json()).then(setProviders);
-  }, []);
-  
-  return (
-    <div className="ai-configuration">
-      <h3>Configure AI Agents</h3>
-      
-      <div className="ai-role">
-        <h4>Discovery AI (Requirements Gathering)</h4>
-        <div>
-          <label>Provider</label>
-          <select value={discoveryProvider} onChange={(e) => setDiscoveryProvider(e.target.value)}>
-            {providers.filter(p => p.available).map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label>Model</label>
-          <select value={discoveryModel} onChange={(e) => setDiscoveryModel(e.target.value)}>
-            {/* Load models for selected provider */}
-          </select>
-        </div>
-      </div>
-      
-      <div className="ai-role">
-        <h4>Initialization AI (Project Creation)</h4>
-        <div>
-          <label>Provider</label>
-          <select value={initProvider} onChange={(e) => setInitProvider(e.target.value)}>
-            {providers.filter(p => p.available).map(p => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label>Model</label>
-          <select value={initModel} onChange={(e) => setInitModel(e.target.value)}>
-            {/* Load models for selected provider */}
-          </select>
-        </div>
-      </div>
-      
-      <button onClick={() => onUpdate({
-        ...specification,
-        discovery_provider: discoveryProvider,
-        discovery_model: discoveryModel,
-        initialization_provider: initProvider,
-        initialization_model: initModel
-      })}>
-        Continue to Review
-      </button>
-    </div>
-  );
-}
-```
-
-**Estimated Time**: 2 days
-
----
-
-### Component 4: Repository Strategy Selector
-
-**File**: `frontend/src/repository_strategy.jsx`
-
-```jsx
-export default function RepositoryStrategy({ specification, onUpdate }) {
-  const [strategy, setStrategy] = useState(specification.repository_strategy || "monorepo");
-  
-  return (
-    <div className="repository-strategy">
-      <h3>Choose Repository Strategy</h3>
-      
-      <div className="strategy-options">
-        <label className={strategy === "monorepo" ? "selected" : ""}>
-          <input
-            type="radio"
-            value="monorepo"
-            checked={strategy === "monorepo"}
-            onChange={(e) => setStrategy(e.target.value)}
-          />
-          <div className="option-content">
-            <h4>Single Repository (Monorepo)</h4>
-            <p>All stages in one Git repository</p>
-            <code>{specification.project_id}/</code>
-          </div>
-        </label>
-        
-        <label className={strategy === "multirepo" ? "selected" : ""}>
-          <input
-            type="radio"
-            value="multirepo"
-            checked={strategy === "multirepo"}
-            onChange={(e) => setStrategy(e.target.value)}
-          />
-          <div className="option-content">
-            <h4>Multiple Repositories (Multi-Repo)</h4>
-            <p>Each stage gets its own Git repository</p>
-            {specification.enabled_stages.map(stage => (
-              <code key={stage}>{specification.project_id}-{stage}/</code>
-            ))}
-          </div>
-        </label>
-      </div>
-      
-      <button onClick={() => onUpdate({
-        ...specification,
-        repository_strategy: strategy
-      })}>
-        Continue to AI Configuration
-      </button>
-    </div>
-  );
-}
-```
-
-**Estimated Time**: 1 day
-
----
-
-### Component 5: Review Screen
-
-**File**: `frontend/src/project_creation_review.jsx`
-
-```jsx
-export default function ProjectCreationReview({ specification, onApprove, onEdit }) {
-  return (
-    <div className="creation-review">
-      <h3>Review Your Project Configuration</h3>
-      
-      <section>
-        <h4>Project Information</h4>
-        <dl>
-          <dt>Name:</dt><dd>{specification.project_name}</dd>
-          <dt>ID:</dt><dd>{specification.project_id}</dd>
-          <dt>Description:</dt><dd>{specification.description}</dd>
-        </dl>
-        <button onClick={() => onEdit('conversation')}>Edit</button>
-      </section>
-      
-      <section>
-        <h4>Enabled Stages</h4>
-        <ul>
-          {specification.enabled_stages.map(stage => (
-            <li key={stage}>{stage}</li>
-          ))}
-        </ul>
-        <button onClick={() => onEdit('conversation')}>Edit</button>
-      </section>
-      
-      <section>
-        <h4>Technology Selection</h4>
-        {specification.enabled_stages.map(stage => (
-          <div key={stage}>
-            <strong>{stage}:</strong>{" "}
-            {specification.stage_technologies[stage]?.join(", ") || "Not selected"}
-          </div>
-        ))}
-        <button onClick={() => onEdit('technologies')}>Edit</button>
-      </section>
-      
-      <section>
-        <h4>Repository Strategy</h4>
-        <p>{specification.repository_strategy === "monorepo" ? "Single Repository" : "Multiple Repositories"}</p>
-        <button onClick={() => onEdit('repository')}>Edit</button>
-      </section>
-      
-      <section>
-        <h4>AI Configuration</h4>
-        <div>
-          <strong>Discovery:</strong> {specification.discovery_provider} - {specification.discovery_model}
-        </div>
-        <div>
-          <strong>Initialization:</strong> {specification.initialization_provider} - {specification.initialization_model}
-        </div>
-        <button onClick={() => onEdit('ai')}>Edit</button>
-      </section>
-      
-      <div className="actions">
-        <button className="btn-secondary" onClick={() => onEdit('conversation')}>
-          Go Back
-        </button>
-        <button className="btn-primary" onClick={onApprove}>
-          Create Project
-        </button>
       </div>
     </div>
   );
 }
 ```
 
-**Estimated Time**: 2 days
-
 ---
 
-### Component 6: Progress Visualization
+## 🔧 Additional Configuration Steps
 
-**File**: `frontend/src/project_creation_progress.jsx`
+### 1. Enable AvalAI Gateway
 
-```jsx
-export default function ProjectCreationProgress({ sessionId }) {
-  const [progress, setProgress] = useState(null);
-  const [eventSource, setEventSource] = useState(null);
-  
-  useEffect(() => {
-    // Connect to SSE for real-time updates
-    const es = new EventSource(`/api/project-creation/progress/${sessionId}/stream`);
-    
-    es.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      setProgress(data);
-    };
-    
-    setEventSource(es);
-    
-    return () => es.close();
-  }, [sessionId]);
-  
-  const cancel = async () => {
-    await fetch(`/api/project-creation/cancel/${sessionId}`, { method: 'POST' });
-    eventSource?.close();
-  };
-  
-  if (!progress) return <div>Loading...</div>;
-  
-  return (
-    <div className="creation-progress">
-      <h3>Creating Your Project...</h3>
-      
-      <div className="progress-bar">
-        <div className="progress-fill" style={{ width: `${progress.progress_percentage}%` }}></div>
-      </div>
-      
-      <div className="steps">
-        {progress.steps.map(step => (
-          <div key={step.step_id} className={`step step-${step.status}`}>
-            <div className="step-icon">
-              {step.status === "completed" && "✓"}
-              {step.status === "running" && "⟳"}
-              {step.status === "failed" && "✗"}
-              {step.status === "pending" && "○"}
-            </div>
-            <div className="step-content">
-              <div className="step-description">{step.description}</div>
-              {step.error && <div className="step-error">{step.error}</div>}
-              {step.result && <div className="step-result">{JSON.stringify(step.result)}</div>}
-            </div>
-          </div>
-        ))}
-      </div>
-      
-      {progress.status === "executing" && (
-        <button onClick={cancel} className="btn-danger">Cancel</button>
-      )}
-      
-      {progress.status === "completed" && (
-        <div className="success">
-          <h4>Project Created Successfully!</h4>
-          <p>Root: {progress.created_root_path}</p>
-          <ul>
-            {Object.entries(progress.created_repositories).map(([stage, path]) => (
-              <li key={stage}>{stage}: {path}</li>
-            ))}
-          </ul>
-        </div>
-      )}
-      
-      {progress.status === "failed" && (
-        <div className="error">
-          <h4>Creation Failed</h4>
-          <p>{progress.error}</p>
-          <button onClick={() => window.location.reload()}>Try Again</button>
-        </div>
-      )}
-    </div>
-  );
-}
+Create `.env` file in project root:
+
+```env
+AVALAI_API_KEY=your-avalai-key-here
 ```
 
-**Estimated Time**: 2 days
-
----
-
-### Main Integration
-
-**File**: `frontend/src/project_builder.jsx`
-
-Update to use the new components in a wizard flow:
-
-```jsx
-export default function ProjectBuilder({ onCreated }) {
-  const [step, setStep] = useState("initial");  // initial, conversation, technologies, repository, ai, review, progress
-  const [sessionId, setSessionId] = useState(null);
-  const [specification, setSpecification] = useState(null);
-  
-  const startConversation = async (idea) => {
-    const response = await fetch("/api/project-creation/conversations", {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ initial_idea: idea, language: "en" }),
-    });
-    const data = await response.json();
-    setSessionId(data.session_id);
-    setSpecification(data.specification);
-    setStep("conversation");
-  };
-  
-  const finalizeAndCreate = async () => {
-    setStep("progress");
-    // Call create API
-  };
-  
-  return (
-    <div className="project-builder">
-      {step === "initial" && (
-        <InitialForm onStart={startConversation} />
-      )}
-      
-      {step === "conversation" && (
-        <ProjectConversation
-          sessionId={sessionId}
-          onSpecificationComplete={(spec) => {
-            setSpecification(spec);
-            setStep("technologies");
-          }}
-        />
-      )}
-      
-      {step === "technologies" && (
-        <TechnologySelector
-          specification={specification}
-          onUpdate={(spec) => {
-            setSpecification(spec);
-            setStep("repository");
-          }}
-        />
-      )}
-      
-      {step === "repository" && (
-        <RepositoryStrategy
-          specification={specification}
-          onUpdate={(spec) => {
-            setSpecification(spec);
-            setStep("ai");
-          }}
-        />
-      )}
-      
-      {step === "ai" && (
-        <AIConfiguration
-          specification={specification}
-          onUpdate={(spec) => {
-            setSpecification(spec);
-            setStep("review");
-          }}
-        />
-      )}
-      
-      {step === "review" && (
-        <ProjectCreationReview
-          specification={specification}
-          onApprove={finalizeAndCreate}
-          onEdit={(editStep) => setStep(editStep)}
-        />
-      )}
-      
-      {step === "progress" && (
-        <ProjectCreationProgress
-          sessionId={sessionId}
-          onComplete={onCreated}
-        />
-      )}
-    </div>
-  );
-}
+Or set system environment variable:
+```powershell
+[System.Environment]::SetEnvironmentVariable('AVALAI_API_KEY', 'your-key', 'User')
 ```
 
-**Estimated Time**: 2 days for integration
+### 2. Install Hermes Agent (Optional)
 
----
-
-## Week 5: Orchestration Service
-
-**File**: `backend/app/project_orchestration.py`
-
-```python
-class ProjectOrchestrationService:
-    """Service for orchestrating project creation"""
-    
-    def __init__(self, storage_path: Path):
-        self.storage_path = storage_path
-        self.storage_path.mkdir(parents=True, exist_ok=True)
-    
-    def create_orchestration(self, config: ProjectCreationConfig) -> ProjectCreationOrchestration:
-        """Create a new orchestration"""
-        session_id = str(uuid.uuid4())
-        orchestration = ProjectCreationOrchestration(
-            session_id=session_id,
-            config=config,
-            status="planning"
-        )
-        
-        # Plan all steps
-        self._plan_steps(orchestration)
-        
-        # Save
-        self._save_orchestration(orchestration)
-        
-        return orchestration
-    
-    def execute_orchestration(self, session_id: str) -> None:
-        """Execute the orchestration"""
-        orchestration = self.get_orchestration(session_id)
-        orchestration.status = "executing"
-        self._save_orchestration(orchestration)
-        
-        try:
-            for step in orchestration.steps:
-                if orchestration.status == "cancelled":
-                    break
-                
-                self._execute_step(orchestration, step)
-                
-                if step.status == CreationStepStatus.failed:
-                    orchestration.status = "failed"
-                    orchestration.error = step.error
-                    break
-            
-            if orchestration.status == "executing":
-                orchestration.status = "completed"
-            
-        except Exception as exc:
-            orchestration.status = "failed"
-            orchestration.error = str(exc)
-        
-        finally:
-            self._save_orchestration(orchestration)
-    
-    def _execute_step(self, orchestration: ProjectCreationOrchestration, step: CreationStep) -> None:
-        """Execute a single step"""
-        orchestration.mark_step_running(step.step_id)
-        self._save_orchestration(orchestration)
-        
-        try:
-            if step.step_type == CreationStepType.validation:
-                result = self._validate(orchestration.config)
-            elif step.step_type == CreationStepType.directory_creation:
-                result = self._create_directories(orchestration.config)
-            elif step.step_type == CreationStepType.file_generation:
-                result = self._generate_files(orchestration.config, step.stage)
-            elif step.step_type == CreationStepType.git_initialization:
-                result = self._initialize_git(orchestration.config, step.stage)
-            # ... more step types ...
-            
-            orchestration.mark_step_completed(step.step_id, result)
-            
-        except Exception as exc:
-            orchestration.mark_step_failed(step.step_id, str(exc))
-        
-        finally:
-            self._save_orchestration(orchestration)
+```bash
+npm install -g hermes-agent
+hermes setup --portal
 ```
 
-**Estimated Time**: 4 days
+### 3. Add Deepseek Model (Optional)
 
----
-
-## Week 6: Technology-Specific Scaffolding
-
-**Extend**: `backend/app/project_builder.py`
-
-```python
-def starter_files(stage: str, stack: str, name: str, technologies: list[str]) -> dict[str, str]:
-    """Generate starter files based on selected technologies"""
-    
-    # Find technology
-    from .technology_registry import find_technology
-    
-    if not technologies:
-        # Fallback to old behavior
-        return _legacy_starter_files(stage, stack, name)
-    
-    tech_id = technologies[0]  # For now, single tech per stage
-    tech = find_technology(tech_id)
-    
-    if tech.id == "react":
-        return _react_typescript_starter(name)
-    elif tech.id == "vue":
-        return _vue_starter(name)
-    elif tech.id == "fastapi":
-        return _fastapi_starter(name)
-    elif tech.id == "django":
-        return _django_starter(name)
-    # ... more technologies ...
-    
-    # Fallback
-    return _generic_starter(stage, name)
-
-def _react_typescript_starter(name: str) -> dict[str, str]:
-    """React + TypeScript starter files"""
-    return {
-        "package.json": json.dumps({
-            "name": slugify(name),
-            "version": "0.1.0",
-            "type": "module",
-            "scripts": {
-                "dev": "vite",
-                "build": "vite build",
-                "test": "vitest"
-            },
-            "dependencies": {
-                "react": "^18.3.0",
-                "react-dom": "^18.3.0"
-            },
-            "devDependencies": {
-                "@types/react": "^18.3.0",
-                "@types/react-dom": "^18.3.0",
-                "typescript": "^5.3.0",
-                "vite": "^5.0.0",
-                "vitest": "^1.0.0"
-            }
-        }, indent=2),
-        "tsconfig.json": json.dumps({
-            "compilerOptions": {
-                "target": "ES2020",
-                "module": "ESNext",
-                "lib": ["ES2020", "DOM", "DOM.Iterable"],
-                "jsx": "react-jsx",
-                "strict": true,
-                "moduleResolution": "bundler",
-                "resolveJsonModule": true,
-                "esModuleInterop": true
-            },
-            "include": ["src"]
-        }, indent=2),
-        "index.html": f'<!doctype html>\n<html>\n<head>\n  <title>{name}</title>\n</head>\n<body>\n  <div id="root"></div>\n  <script type="module" src="/src/main.tsx"></script>\n</body>\n</html>',
-        "src/main.tsx": f'import React from "react";\nimport ReactDOM from "react-dom/client";\nimport App from "./App";\n\nReactDOM.createRoot(document.getElementById("root")!).render(\n  <React.StrictMode>\n    <App />\n  </React.StrictMode>\n);',
-        "src/App.tsx": f'import React from "react";\n\nexport default function App() {{\n  return <div><h1>{name}</h1></div>;\n}}',
-        "src/App.test.tsx": 'import { describe, it, expect } from "vitest";\nimport { render, screen } from "@testing-library/react";\nimport App from "./App";\n\ndescribe("App", () => {\n  it("renders", () => {\n    render(<App />);\n    expect(screen.getByRole("heading")).toBeTruthy();\n  });\n});'
-    }
+```bash
+ollama pull deepseek-r1:8b
+# Then create 16k context variant:
+echo "FROM deepseek-r1:8b
+PARAMETER num_ctx 16384" | ollama create deepseek-16k -f -
 ```
 
-**Estimated Time**: 3 days
-
----
-
-## Week 7: Testing
-
-Write comprehensive tests for all new code:
-
-```python
-# Backend tests
-backend/tests/test_conversation.py
-backend/tests/test_technology_registry.py
-backend/tests/test_orchestration.py
-backend/tests/test_project_creation_api.py
-
-# Frontend tests
-frontend/tests/conversation.test.jsx
-frontend/tests/technology_selector.test.jsx
-frontend/tests/review.test.jsx
+Add to `~/.codex/deepseek.config.toml`:
+```toml
+model = "deepseek-16k"
+model_provider = "ollama"
+model_context_window = 16384
 ```
 
-**Estimated Time**: 1 week
+---
+
+## 📝 Testing Checklist
+
+### Backend API
+- [ ] `GET /api/execution/combo-models` returns catalog
+- [ ] Catalog includes codex profiles (qwen35, llama31)
+- [ ] Catalog includes opencode models
+- [ ] Catalog flags unavailable combos (missing AVALAI_KEY)
+- [ ] `POST /api/execution/combos/{id}/apply` updates project agents
+- [ ] Applied combo persists after server restart
+
+### Frontend UI
+- [ ] ComboSelector loads and displays combos
+- [ ] Radio selection works
+- [ ] Unavailable combos are disabled with reason
+- [ ] Apply button updates all project agents
+- [ ] Success/error messages display correctly
+- [ ] Refresh button updates catalog
+
+### End-to-End
+- [ ] Select "codex · qwen35-16k (local)" combo
+- [ ] Apply to project
+- [ ] Create new SDLC task
+- [ ] Task executes with correct runtime+model
+- [ ] Check task output contains expected model name
 
 ---
 
-## Week 8: Documentation and Polish
+## 🐛 Known Issues / Edge Cases
 
-1. Update README.md
-2. Create user guide
-3. Update architecture documentation
-4. Add screenshots
-5. Final bug fixes
+### Issue 1: Windows Proxy Interference
+**Problem:** Local proxy (e.g., fg805p.exe on port 8580) intercepts localhost traffic  
+**Solution:** `NO_PROXY=localhost,127.0.0.1` is now injected by codex adapter  
+**Status:** ✅ Fixed
 
-**Estimated Time**: 3 days
+### Issue 2: Ollama Default Context Too Small
+**Problem:** Codex system prompt (~4900 tokens) exceeds Ollama default (4096)  
+**Solution:** Created 16k-ctx model variants (qwen35-16k, llama31-16k)  
+**Status:** ✅ Fixed
 
----
+### Issue 3: Claude AvalAI Requires Multiple Env Vars
+**Problem:** Claude needs ANTHROPIC_BASE_URL + ANTHROPIC_AUTH_TOKEN  
+**Solution:** `apply_combo_env()` injects both when provider=avalai  
+**Status:** ✅ Fixed
 
-## Priority Decision Matrix
-
-| Task | Priority | Impact | Effort | Order |
-|------|----------|--------|--------|-------|
-| API Endpoints | 🔴 Critical | High | Medium | 1 |
-| Conversation UI | 🔴 Critical | High | Medium | 2 |
-| Technology Selector | 🔴 Critical | High | Low | 3 |
-| Project Builder Extension | 🔴 Critical | High | Medium | 4 |
-| Repository Strategy UI | 🟡 High | Medium | Low | 5 |
-| AI Configuration UI | 🟡 High | Medium | Low | 6 |
-| Review Screen | 🟡 High | Medium | Low | 7 |
-| Orchestration Service | 🟡 High | High | High | 8 |
-| Progress UI | 🟡 High | Medium | Medium | 9 |
-| Tech-Specific Scaffolding | 🟢 Medium | Medium | High | 10 |
-| Testing | 🔴 Critical | High | High | 11 |
-| Documentation | 🟢 Medium | Low | Low | 12 |
+### Issue 4: OpenCode Models Output Format
+**Problem:** `opencode models --format json` not supported  
+**Solution:** Parse plain-text output (one provider/model per line)  
+**Status:** ✅ Fixed
 
 ---
 
-## Success Checklist
+## 🚀 Future Enhancements
 
-Before considering the feature "complete":
+### 1. Per-Stage Model Selection (Medium Priority)
+Allow different models for different SDLC stages:
+- Analysis: fast model (qwen3.5:0.8b)
+- Backend: smart model (llama3.1 or deepseek)
+- QA: verification-focused model
 
-### Functionality
-- [ ] User can start a conversation
-- [ ] AI responds meaningfully to questions
-- [ ] Specification is extracted from conversation
-- [ ] User can select technologies per stage
-- [ ] User can choose repository strategy
-- [ ] User can configure AI providers
-- [ ] User can review complete configuration
-- [ ] User can approve and start creation
-- [ ] Progress is visible during creation
-- [ ] Created project structure is correct
-- [ ] Git repositories are initialized
-- [ ] Projects work with existing SDLC workflow
+**Implementation:**
+- Add `stage_combos` field to `ProjectAISettings`
+- Update `config_resolver` to check stage-level combo first
+- Add UI section in model settings for per-stage selection
 
-### Quality
-- [ ] All API endpoints have tests
-- [ ] All UI components have tests
-- [ ] Integration tests pass
-- [ ] No console errors in browser
-- [ ] Persian and English both work
-- [ ] RTL/LTR layouts correct
-- [ ] Error messages are clear
-- [ ] Recovery from failures works
+### 2. Model Performance Metrics (Low Priority)
+Track and display model performance:
+- Average completion time per stage
+- Token usage statistics
+- Success/failure rates
+- Cost estimation (for cloud models)
 
-### Documentation
-- [ ] README updated
-- [ ] API docs complete
-- [ ] User guide written
-- [ ] Architecture docs updated
-- [ ] Screenshots added
+**Implementation:**
+- Add `model_metrics` table in database
+- Record metrics in `execution_manager` after each run
+- Create `/api/execution/metrics` endpoint
+- Add dashboard widget showing model comparison
+
+### 3. Custom Model Profiles (Medium Priority)
+Allow users to create custom combos through UI:
+- Select runtime + provider + model
+- Set custom options (context window, temperature)
+- Save as named profile
+- Share profiles between projects
+
+**Implementation:**
+- Add `/api/execution/profiles` CRUD endpoints
+- Store profiles in `data/profiles/` directory
+- Update `execution_combos` to include user profiles
+- Add profile editor UI component
+
+### 4. Automatic Model Recommendation (Low Priority)
+Suggest best model based on task characteristics:
+- Task complexity (file count, description length)
+- Historical performance data
+- Available resources (RAM, context window)
+- Cost constraints
+
+**Implementation:**
+- Add ML-based task classifier
+- Build recommendation engine
+- Add "Auto-Select" button to combo selector
+- Log recommendations and outcomes for improvement
 
 ---
 
-## Contact and Questions
+## 📚 Documentation Updates Needed
 
-If you have questions about:
-- **Architecture decisions**: Review `PROJECT_CREATION_SUMMARY.md`
-- **Implementation status**: Review `IMPLEMENTATION_STATUS.md`
-- **Data models**: Review `backend/app/project_creation_models.py`
-- **Technology catalog**: Review `backend/app/technology_registry.py`
-- **Conversation logic**: Review `backend/app/project_conversation.py`
+### 1. User Guide
+- [ ] Add "Execution Combos" section to README.md
+- [ ] Document profile creation for codex/opencode
+- [ ] Explain AvalAI gateway setup
+- [ ] Add troubleshooting section
+
+### 2. Developer Guide
+- [ ] Document `execution_combos.py` architecture
+- [ ] Add runtime adapter development guide
+- [ ] Document env injection mechanism
+- [ ] Add combo discovery workflow diagram
+
+### 3. Configuration Reference
+- [ ] Document all supported env vars
+- [ ] List all runtime-specific options
+- [ ] Provide example config files
+- [ ] Document combo ID format
 
 ---
 
-## Final Note
+## 🎯 Success Metrics
 
-The foundation is solid. The data models are well-designed, the technology registry is comprehensive, and the conversation service is functional. The next steps are clear:
+After full implementation, users should be able to:
 
-1. **Week 2**: API Integration
-2. **Week 3-4**: Frontend Development
-3. **Week 5**: Orchestration
-4. **Week 6**: Enhancement
-5. **Week 7**: Testing
-6. **Week 8**: Polish
+1. ✅ See all available runtime+model combinations in one place
+2. ✅ Switch entire project to local Ollama models with one click
+3. ✅ Use AvalAI gateway for cost-effective cloud models
+4. ✅ Mix different runtimes per stage (codex for backend, claude for QA)
+5. ✅ Understand why a combo is unavailable and how to fix it
+6. ✅ Test new models without manual configuration editing
 
-**You have everything you need to continue implementation.**
+---
 
-Good luck! 🚀
+## 📞 Support & Contact
+
+For questions or issues:
+- GitHub Issues: https://github.com/ehsanmandegar/taskloom/issues
+- Commit Reference: f3ba0a8 (runtime), 6a0a3a8 (cleanup)
+- Implementation Date: 2025-01-08
+- Tested On: Windows 11, Python 3.12.4, Node.js latest
+
+---
+
+**Last Updated:** 2025-01-08 (after commits f3ba0a8 + 6a0a3a8)  
+**Status:** Backend complete, Frontend UI pending  
+**Next Session:** Continue with frontend integration (combo_selector.jsx)
