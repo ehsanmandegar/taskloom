@@ -439,6 +439,25 @@ class AgentConfig(BaseModel):
     provider_override: str | None = Field(default=None, max_length=50)  # "ollama", "codex", "claude"
     model_override: str | None = Field(default=None, max_length=200)    # specific model name
     
+    # Per-Stage MCP Configuration (NEW!)
+    mcp_servers: list[str] = Field(default_factory=list)  # List of MCP server names for this stage
+    mcp_failure_mode: McpFailureMode = McpFailureMode.warning  # How to handle MCP failures
+    mcp_config: dict[str, dict] = Field(default_factory=dict)  # Stage-specific MCP settings
+    # Example mcp_config:
+    # {
+    #   "n8n-api": {
+    #     "enabled": True,
+    #     "timeout": 30,
+    #     "retry_count": 3,
+    #     "custom_params": {"workflow_id": "abc123"}
+    #   },
+    #   "sms-notifier": {
+    #     "enabled": True,
+    #     "trigger": "on_completion",  # on_start, on_completion, on_failure
+    #     "recipients": ["+1234567890"]
+    #   }
+    # }
+    
     def get_effective_provider(self, ai_settings: "ProjectAISettings", stage: str) -> tuple[str, str, bool]:
         """Get the effective provider and model for this agent config
         

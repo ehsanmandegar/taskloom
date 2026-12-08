@@ -25,6 +25,7 @@ from .services import (
     agent_response, command, initial_agent_args, run_agent_command, test_plan,
     OllamaCodingAgent, ModelResolutionService, _ollama_runner,
 )
+from .stage_mcp_manager import StageMCPManager
 
 # Feature flag: Use ExecutionManager for unified execution
 # Set to True to use new execution path (Phase 3 refactor)

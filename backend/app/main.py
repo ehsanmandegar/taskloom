@@ -3072,3 +3072,146 @@ if dist.exists():
     @app.get("/{path:path}", include_in_schema=False)
     async def spa(path: str):
         return FileResponse(dist / "index.html")
+
+
+# ============================================================================
+# Stage-specific MCP Configuration API
+# ============================================================================
+
+from .stage_mcp_manager import mcp_registry, StageMCPManager
+
+@app.get("/api/mcp/servers")
+async def list_available_mcp_servers():
+    """List all available MCP servers"""
+    return {"servers": mcp_registry.list_servers()}
+
+@app.get("/api/mcp/servers/{server_name}")
+async def get_mcp_server_info(server_name: str):
+    """Get information about a specific MCP server"""
+    info = mcp_registry.get_server_info(server_name)
+    if not info:
+        raise HTTPException(404, f"MCP server {server_name} not found")
+    return {"server": server_name, **info}
+
+@app.get("/api/sdlc/projects/{project_id}/stages/{stage}/mcp")
+async def get_stage_mcp_config(project_id: str, stage: str):
+    """Get MCP configuration for a specific stage"""
+    project = sdlc_project_manager.get_project(project_id)
+    if not project:
+        raise HTTPException(404, f"Project {project_id} not found")
+        
+    agent_config = project.agents.get(stage)
+    if not agent_config:
+        raise HTTPException(404, f"Stage {stage} not found in project")
+        
+    return {
+        "stage": stage,
+        "mcp_servers": agent_config.mcp_servers,
+        "mcp_failure_mode": agent_config.mcp_failure_mode,
+        "mcp_config": agent_config.mcp_config
+    }
+
+@app.put("/api/sdlc/projects/{project_id}/stages/{stage}/mcp")
+async def update_stage_mcp_config(project_id: str, stage: str, config: dict):
+    """Update MCP configuration for a specific stage"""
+    project = sdlc_project_manager.get_project(project_id)
+    if not project:
+        raise HTTPException(404, f"Project {project_id} not found")
+        
+    agent_config = project.agents.get(stage)
+    if not agent_config:
+        raise HTTPException(404, f"Stage {stage} not found in project")
+        
+    # Update MCP configuration
+    if "mcp_servers" in config:
+        agent_config.mcp_servers = config["mcp_servers"]
+    if "mcp_failure_mode" in config:
+        agent_config.mcp_failure_mode = config["mcp_failure_mode"]
+    if "mcp_config" in config:
+        agent_config.mcp_config = config["mcp_config"]
+        
+    # Save updated project
+    sdlc_project_manager.save_project(project)
+    
+    return {
+        "success": True,
+        "stage": stage,
+        "mcp_servers": agent_config.mcp_servers,
+        "mcp_config": agent_config.mcp_config
+    }
+
+@app.post("/api/sdlc/projects/{project_id}/stages/{stage}/mcp/{server_name}")
+async def add_mcp_server_to_stage(
+    project_id: str, 
+    stage: str, 
+    server_name: str,
+    config: dict = None
+):
+    """Add an MCP server to a stage"""
+    project = sdlc_project_manager.get_project(project_id)
+    if not project:
+        raise HTTPException(404, f"Project {project_id} not found")
+        
+    agent_config = project.agents.get(stage)
+    if not agent_config:
+        raise HTTPException(404, f"Stage {stage} not found in project")
+        
+    # Check if server exists in registry
+    server_info = mcp_registry.get_server_info(server_name)
+    if not server_info:
+        raise HTTPException(404, f"MCP server {server_name} not found in registry")
+        
+    # Add server to stage
+    if server_name not in agent_config.mcp_servers:
+        agent_config.mcp_servers.append(server_name)
+        
+    # Set configuration
+    if config:
+        agent_config.mcp_config[server_name] = config
+    else:
+        # Use defaults
+        agent_config.mcp_config[server_name] = {
+            "enabled": True,
+            "trigger": server_info.get("default_trigger", "on_completion"),
+            "timeout": 30,
+            "retry_count": 3,
+            "custom_params": {}
+        }
+        
+    # Save updated project
+    sdlc_project_manager.save_project(project)
+    
+    return {
+        "success": True,
+        "stage": stage,
+        "server": server_name,
+        "config": agent_config.mcp_config[server_name]
+    }
+
+@app.delete("/api/sdlc/projects/{project_id}/stages/{stage}/mcp/{server_name}")
+async def remove_mcp_server_from_stage(project_id: str, stage: str, server_name: str):
+    """Remove an MCP server from a stage"""
+    project = sdlc_project_manager.get_project(project_id)
+    if not project:
+        raise HTTPException(404, f"Project {project_id} not found")
+        
+    agent_config = project.agents.get(stage)
+    if not agent_config:
+        raise HTTPException(404, f"Stage {stage} not found in project")
+        
+    # Remove server
+    if server_name in agent_config.mcp_servers:
+        agent_config.mcp_servers.remove(server_name)
+        
+    # Remove config
+    if server_name in agent_config.mcp_config:
+        del agent_config.mcp_config[server_name]
+        
+    # Save updated project
+    sdlc_project_manager.save_project(project)
+    
+    return {
+        "success": True,
+        "stage": stage,
+        "removed": server_name
+    }
