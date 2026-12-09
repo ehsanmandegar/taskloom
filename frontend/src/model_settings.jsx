@@ -3,6 +3,7 @@ import { RefreshCw, CheckCircle2, XCircle, Save, AlertCircle } from 'lucide-reac
 import { t } from './i18n';
 import RuntimeStatus from './runtime_status.jsx';
 import ProfileSelector from './profile_selector.jsx';
+import ComboSelector from './combo_selector.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -274,6 +275,24 @@ export default function ModelSettings({ projectId, onClose }) {
                             ))}
                         </tbody>
                     </table>
+                </section>
+
+                <section className="combo-selector-section">
+                    <h3>🚀 Quick Model Selection (Runtime + Model)</h3>
+                    <p className="section-description">
+                        Choose who writes the code: select a runtime (codex, claude, opencode) 
+                        combined with a model (OpenAI, local Ollama, AvalAI gateway).
+                    </p>
+                    <ComboSelector 
+                        project={{ id: projectId, name: 'Current Project' }}
+                        onApply={(result) => {
+                            setSuccess(`Applied combo: ${result.combo.label}`);
+                            setTimeout(() => {
+                                setSuccess('');
+                                loadData(); // Refresh settings
+                            }, 2000);
+                        }}
+                    />
                 </section>
 
                 <section className="execution-profile">
