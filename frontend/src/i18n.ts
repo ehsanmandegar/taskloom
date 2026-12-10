@@ -196,7 +196,6 @@ const en: Record<string, string> = {
   "execution_stages_in_project": "Execution stages in this project:",
   "cancel": "Cancel",
   "create_and_start_analysis": "Create & Start Analysis",
-  "all_tasks": "All Tasks",
   
   // Risk levels
   "risk_low": "Low",
@@ -210,7 +209,6 @@ const en: Record<string, string> = {
   "minutes": "minutes",
   "hour": "hour",
   "hours": "hours",
-  "and": "and",
   
   // Common actions and states
   "enable": "Enable",
@@ -267,7 +265,6 @@ const en: Record<string, string> = {
   "requestChanges": "Request Changes",
   "reject": "Reject",
   "submit": "Submit",
-  "cancel": "Cancel",
   "save": "Save",
   "delete": "Delete",
   "edit": "Edit",
@@ -290,14 +287,10 @@ const en: Record<string, string> = {
   "title": "Title",
   "description": "Description",
   "priority": "Priority",
-  "priority_high": "High",
-  "priority_medium": "Medium",
-  "priority_low": "Low",
   "task_id": "Task ID",
   "session_name": "Session Name",
   "base_branch": "Base Branch",
   "request": "Request",
-  "project_path": "Project Path",
   "guide_paths": "Guide Paths",
   "test_command": "Test Command",
   "test_working_directory": "Test Working Directory",
@@ -383,12 +376,8 @@ const en: Record<string, string> = {
   
   // Agent configuration
   "agent_configuration": "Agent Configuration",
-  "knowledge_path": "Knowledge Path",
   "agent_project_path": "Project Path",
-  "system_prompt": "System Prompt",
   "test_instructions": "Test Instructions",
-  "timeout_seconds": "Timeout Seconds",
-  "max_retries": "Max Retries",
   
   // AI Settings
   "ai_settings": "AI Settings",
@@ -914,7 +903,6 @@ const fa: Record<string, string> = {
   "execution_stages_in_project": "مراحل اجرا در این پروژه:",
   "cancel": "لغو",
   "create_and_start_analysis": "ایجاد و شروع تحلیل",
-  "all_tasks": "کل تسک‌ها",
   
   // Risk levels
   "risk_low": "کم",
@@ -928,7 +916,6 @@ const fa: Record<string, string> = {
   "minutes": "دقیقه",
   "hour": "ساعت",
   "hours": "ساعت",
-  "and": "و",
   
   // Common actions and states
   "enable": "فعال‌کردن",
@@ -985,7 +972,6 @@ const fa: Record<string, string> = {
   "requestChanges": "درخواست تغییرات",
   "reject": "رد",
   "submit": "ثبت",
-  "cancel": "لغو",
   "save": "ذخیره",
   "delete": "حذف",
   "edit": "ویرایش",
@@ -1008,14 +994,10 @@ const fa: Record<string, string> = {
   "title": "عنوان",
   "description": "توضیحات",
   "priority": "اولویت",
-  "priority_high": "بالا",
-  "priority_medium": "متوسط",
-  "priority_low": "پایین",
   "task_id": "شناسه تسک",
   "session_name": "نام سشن",
   "base_branch": "برنچ مبنا",
   "request": "درخواست",
-  "project_path": "مسیر پروژه",
   "guide_paths": "مسیرهای راهنما",
   "test_command": "دستور تست",
   "test_working_directory": "شاخه کاری تست",
@@ -1101,12 +1083,8 @@ const fa: Record<string, string> = {
   
   // Agent configuration
   "agent_configuration": "پیکربندی عامل",
-  "knowledge_path": "مسیر دانش",
   "agent_project_path": "مسیر پروژه",
-  "system_prompt": "پرامپت سیستم",
   "test_instructions": "دستورالعمل تست",
-  "timeout_seconds": "زمان تایم‌اوت ثانیه",
-  "max_retries": "حداکثر تلاش مجدد",
   
   // AI Settings
   "ai_settings": "تنظیمات هوش مصنوعی",
