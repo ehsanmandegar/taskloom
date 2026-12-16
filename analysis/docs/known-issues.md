@@ -15,7 +15,7 @@
 
 ## ✅ رفع‌شده در مرحلهٔ ۲ (2026-11-20)
 
-- #5 `TASKLOOM.bat` بازنویسی شد: build + `python main.py` روی :8003 (حالت `dev` با Vite)؛ بدون `taskkill`؛ هشدار نبود Ollama.
+- #5 `-TASKLOOM.bat` بازنویسی شد: build + `python main.py` روی :8003 (حالت `dev` با Vite)؛ بدون `taskkill`؛ هشدار نبود Ollama.
 - علت اصلی «صفحهٔ سفید» پیدا شد: رجیستری ویندوز `.js` را `text/plain` معرفی می‌کرد و مرورگر ماژول را اجرا نمی‌کرد؛ MIME در `main.py` ثابت شد.
 - `frontend/.env` (اشاره به mock روی :8000) حذف شد؛ proxy `/api` → :8003 در `vite.config.js` برگشت؛ hack `forceSDLC` از `main.jsx` حذف شد (حلقهٔ بی‌نهایتی دیده نشد: ۴ درخواست polling در ۱۵ ثانیه).
 - #18 فایل‌های mock/backup/یادداشت‌ها: فایل‌های untracked به `C:\Users\vira\taskloom-archive-2026-11-20` منتقل شدند؛ فایل‌های tracked (`ARCHITECTURE.md` خراب، راهنماهای Docker/Render بی‌پشتوانه، `START_HERE.*`، اسکریپت‌های `test_sdlc_*.py`، `backend.log`) با `git rm` حذف شدند. `SDLC_PLATFORM_GUIDE.md` به `docs/sdlc-platform-guide.md` منتقل شد.
@@ -102,7 +102,7 @@
 4. **`backend/app/config.py` خراب است.** محتوای آن رونوشت گفتگوی یک عامل دیگر است (`Tool: fs_write ...`)، نه کد Python.
    این فایل commit هم شده است (`c2e0849`).
 
-5. **`TASKLOOM.bat` بک‌اند واقعی را اجرا نمی‌کند**؛ `backend/simple_backend.py` را اجرا می‌کند که سراسر mock است.
+5. **`-TASKLOOM.bat` بک‌اند واقعی را اجرا نمی‌کند**؛ `backend/simple_backend.py` را اجرا می‌کند که سراسر mock است.
    همچنین `taskkill /F /IM python.exe` و `node.exe` **همهٔ** پردازه‌های Python/Node دستگاه را می‌کشد.
 
 ## 🟠 مهم — رفتار SDLC واقعی نیست

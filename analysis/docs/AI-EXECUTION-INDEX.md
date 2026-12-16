@@ -31,7 +31,7 @@ This index provides navigation to all documentation related to the AI Execution 
 ---
 
 ### 2. Phase 1 Completion Summary
-**File:** [`/PHASE-1-COMPLETE.md`](../../PHASE-1-COMPLETE.md)  
+**File:** [Current documentation](../../docs/README.md)  
 **Audience:** Project stakeholders, management  
 **Purpose:** Executive summary of Phase 1 deliverables and findings  
 **Contents:**
@@ -205,10 +205,10 @@ taskloom/
 
 ### For Quick Understanding
 1. [`QUICK-REFERENCE.md`](../../QUICK-REFERENCE.md) (5 minutes)
-2. [`PHASE-1-COMPLETE.md`](../../PHASE-1-COMPLETE.md) (15 minutes)
+2. [Current documentation](../../docs/README.md) (15 minutes)
 
 ### For Decision Making
-1. [`PHASE-1-COMPLETE.md`](../../PHASE-1-COMPLETE.md) (executive summary)
+1. [Current documentation](../../docs/README.md) (executive summary)
 2. [`AI-EXECUTION-SYSTEM-OVERVIEW.md`](../../AI-EXECUTION-SYSTEM-OVERVIEW.md) (architecture)
 3. [`implementation-roadmap.md`](implementation-roadmap.md) (plan and metrics)
 
@@ -267,7 +267,7 @@ taskloom/
 **For questions about:**
 - Architecture → Read [`ai-execution-audit.md`](ai-execution-audit.md)
 - Implementation plan → Read [`implementation-roadmap.md`](implementation-roadmap.md)
-- Current phase → Read [`PHASE-1-COMPLETE.md`](../../PHASE-1-COMPLETE.md)
+- Current phase → Read [Current documentation](../../docs/README.md)
 - Quick facts → Read [`QUICK-REFERENCE.md`](../../QUICK-REFERENCE.md)
 
 ---
@@ -290,7 +290,7 @@ taskloom/
 
 **Start Here:**
 - Quick overview → [`QUICK-REFERENCE.md`](../../QUICK-REFERENCE.md)
-- Executive summary → [`PHASE-1-COMPLETE.md`](../../PHASE-1-COMPLETE.md)
+- Executive summary → [Current documentation](../../docs/README.md)
 - Technical foundation → [`ai-execution-audit.md`](ai-execution-audit.md)
 
 ---

@@ -19,7 +19,7 @@ Transform TaskLoom into a **provider-agnostic AI execution platform** where **Ru
 | **Implementation Roadmap** | Visual architecture and phase-by-phase plan | [`analysis/docs/implementation-roadmap.md`](analysis/docs/implementation-roadmap.md) |
 | **Architecture Diagrams** | Visual guide to current and target architecture | [`analysis/docs/architecture-diagram.md`](analysis/docs/architecture-diagram.md) |
 | **Project Overview** | Executive summary and next steps | [`AI-EXECUTION-SYSTEM-OVERVIEW.md`](AI-EXECUTION-SYSTEM-OVERVIEW.md) |
-| **Phase 1 Summary** | Audit completion summary | [`PHASE-1-COMPLETE.md`](PHASE-1-COMPLETE.md) |
+| **Phase 1 Summary** | Audit completion summary | [Current documentation](docs/README.md) |
 | **Implementation Checklist** | Detailed task breakdown with checkboxes | [`IMPLEMENTATION-CHECKLIST.md`](IMPLEMENTATION-CHECKLIST.md) |
 | **This Quick Reference** | One-page summary | [`QUICK-REFERENCE.md`](QUICK-REFERENCE.md) |
 

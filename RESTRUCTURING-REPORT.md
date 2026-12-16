@@ -98,7 +98,7 @@ The repository now follows the architectural principle: **Every Stage represents
 - `docs/README.md` - Now serves as documentation index pointing to Stage docs
 
 **Preserved:**
-- `TASKLOOM.bat` - No changes needed (paths still valid)
+- `-TASKLOOM.bat` - No changes needed (paths still valid)
 - `main.py` - No changes needed
 - `data/` - Runtime data directory unchanged
 

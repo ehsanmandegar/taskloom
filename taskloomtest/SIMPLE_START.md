@@ -13,7 +13,7 @@ npm run test:real
 
 ## 🤔 چرا؟
 
-چون Playwright خودش `TASKLOOM.bat` رو اجرا می‌کنه!
+چون Playwright خودش `-TASKLOOM.bat` رو اجرا می‌کنه!
 
 ### قبلاً باید این کارها رو می‌کردی:
 ```bash
@@ -37,7 +37,7 @@ npm run test:real
 
 وقتی `npm run test:real` رو می‌زنی:
 
-### 1️⃣ Playwright خودکار `TASKLOOM.bat` رو اجرا می‌کنه
+### 1️⃣ Playwright خودکار `-TASKLOOM.bat` رو اجرا می‌کنه
 ```
 ✅ چک می‌کنه Python نصبه
 ✅ چک می‌کنه npm نصبه
@@ -102,7 +102,7 @@ npm run test:real             # ✅ همه چیز!
 
 تست ما هم همینطور:
 ```bash
-# Playwright خودش TASKLOOM.bat رو اجرا می‌کنه
+# Playwright خودش -TASKLOOM.bat رو اجرا می‌کنه
 npm run test:real
 ```
 
@@ -173,7 +173,7 @@ cd c:\taskloom\taskloomtest
 npm run test:real
 
 # حالا تماشا کن:
-# ✅ TASKLOOM.bat اجرا میشه (خودکار)
+# ✅ -TASKLOOM.bat اجرا میشه (خودکار)
 # ✅ Backend اجرا میشه (خودکار)  
 # ✅ مرورگر باز میشه (می‌بینیش!)
 # ✅ تست اجرا میشه (تماشا کن!)
@@ -200,7 +200,7 @@ npm run test:report   # گزارش HTML
 - خیلی سریع‌تر (30 ثانیه)
 
 ### 3. اگه backend از قبل در حال اجرا بود
-اگه قبلاً `TASKLOOM.bat` رو زده بودی:
+اگه قبلاً `-TASKLOOM.bat` رو زده بودی:
 - Playwright از همون استفاده می‌کنه
 - دوباره اجرا نمی‌کنه
 
@@ -223,12 +223,12 @@ webServer: {
 ```javascript
 // playwright.config.js
 webServer: {
-  command: 'TASKLOOM.bat',  // ✅ همه چیز!
+  command: '-TASKLOOM.bat',  // ✅ همه چیز!
   ...
 }
 ```
 
-**عالی:** دقیقاً مثل یک کاربر واقعی! `TASKLOOM.bat` رو اجرا می‌کنه!
+**عالی:** دقیقاً مثل یک کاربر واقعی! `-TASKLOOM.bat` رو اجرا می‌کنه!
 
 ---
 
