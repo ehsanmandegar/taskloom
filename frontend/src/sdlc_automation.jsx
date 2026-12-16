@@ -2,24 +2,45 @@ import React, {useCallback, useEffect, useState} from 'react';
 import {Badge, Callout, Card, Flex, Grid, Select, Switch, Text, TextField} from '@radix-ui/themes';
 import {Activity, AlertTriangle, Bot, CheckCircle2, Gauge, RefreshCw, ShieldCheck, Timer, User} from 'lucide-react';
 import {
-  EVENT_LABELS, RISK_LABELS, formatDuration, formatPercent, riskTone, stageLabel,
+  EVENT_LABELS, RISK_LABELS, approvalMode, approvalModePatch, formatDuration, formatPercent, riskTone, stageLabel,
 } from './sdlc_automation.js';
 import { useTranslation } from './translation_context';
 
 const API = import.meta.env.VITE_API_URL || '';
 
-/** Project form section: which decisions Taskloom may take by itself. Every switch defaults to "a human decides". */
-export function AutonomyFields({workflow, onChange}) {
+/** One policy per approval gate, mapped to the existing server workflow fields. */
+export function AutonomyFields({workflow, agents = {}, onChange}) {
   const { t } = useTranslation();
+  const stages = workflow.stages?.filter(stage => agents[stage]?.enabled !== false) || [];
+  const assignedReviews = workflow.stage_review_roles || {};
+  const finalAssigned = Object.hasOwn(assignedReviews, stages.at(-1));
+  const policyGates = ['analysis', 'final'].filter(gate => gate === 'final' ? !finalAssigned
+    : stages.includes('analysis') && !Object.hasOwn(assignedReviews, 'analysis'));
   const rows = [
-    ['auto_analysis_approval', t('auto_analysis_approval_label'), t('auto_analysis_approval_hint')],
-    ['auto_final_approval', t('auto_final_approval_label'), t('auto_final_approval_hint')],
     ['auto_release', t('auto_release_label'), t('auto_release_hint')],
   ];
   return (
     <Card className="sdlc-autonomy" variant="surface" mt="3">
       <Flex align="center" gap="2" mb="2"><Bot size={16} /><Text weight="bold" size="2">{t('autonomy_header')}</Text></Flex>
       <Text size="1" color="gray" as="p" mb="3">{t('autonomy_description')}</Text>
+      {policyGates.map(stage => {
+        const mode = approvalMode(workflow, stage);
+        const label = t(`approval_${stage}_label`);
+        return (
+          <div key={stage} style={{marginBottom: 16}}>
+            <Text as="div" size="2" weight="medium" mb="1">{label}</Text>
+            <Select.Root value={mode} onValueChange={value => onChange(approvalModePatch(stage, value))}>
+              <Select.Trigger style={{width: '100%'}} aria-label={label} />
+              <Select.Content>
+                {['human', 'conditional', 'automatic'].map(value => (
+                  <Select.Item key={value} value={value}>{t(`approval_mode_${value}`)}</Select.Item>
+                ))}
+              </Select.Content>
+            </Select.Root>
+            <Text size="1" color="gray" as="p" mt="1">{t(`approval_${stage}_${mode}_hint`)}</Text>
+          </div>
+        );
+      })}
       {rows.map(([key, label, hint]) => (
         <Flex key={key} align="start" gap="3" mb="3">
           <Switch checked={!!workflow[key]} onCheckedChange={checked => onChange({[key]: checked})} aria-label={label} />
@@ -28,7 +49,7 @@ export function AutonomyFields({workflow, onChange}) {
       ))}
       <Grid columns={{initial: '1', sm: '3'}} gap="3">
         <label><Text size="1" color="gray">{t('max_risk_for_auto_approval')}</Text>
-          <Select.Root value={workflow.auto_approval_max_risk || 'low'} onValueChange={value => onChange({auto_approval_max_risk: value})} disabled={!workflow.auto_final_approval}>
+          <Select.Root value={workflow.auto_approval_max_risk || 'low'} onValueChange={value => onChange({auto_approval_max_risk: value})} disabled={finalAssigned || approvalMode(workflow, 'final') !== 'conditional'}>
             <Select.Trigger style={{width: '100%'}} aria-label={t('max_risk_for_auto_approval')} />
             <Select.Content><Select.Item value="low">{t('risk_low')}</Select.Item><Select.Item value="medium">{t('risk_medium')}</Select.Item></Select.Content>
           </Select.Root>
@@ -92,7 +113,7 @@ export function Timeline({events}) {
 }
 
 /** Delivery and automation metrics. */
-export function MetricsPanel({project}) {
+export function MetricsPanel({project, stageCatalog = []}) {
   const { t } = useTranslation();
   const [metrics, setMetrics] = useState(null);
   const [error, setError] = useState('');
@@ -138,7 +159,7 @@ export function MetricsPanel({project}) {
             <Card variant="surface"><Text weight="bold" size="2" as="p" mb="2">{t('metrics_avg_stage_time')}</Text>
               {Object.keys(metrics.stage_avg_seconds).length === 0 && <Text size="2" color="gray">{t('metrics_no_data')}</Text>}
               {Object.entries(metrics.stage_avg_seconds).map(([stage, seconds]) => (
-                <Flex key={stage} justify="between" mb="1"><Text size="2">{stageLabel(stage, t)}</Text><Text size="2">{formatDuration(seconds, t)}</Text></Flex>
+                <Flex key={stage} justify="between" mb="1"><Text size="2">{stageLabel(stage, t, stageCatalog)}</Text><Text size="2">{formatDuration(seconds, t)}</Text></Flex>
               ))}
             </Card>
           </Grid>

@@ -9,13 +9,14 @@ import time
 from pathlib import Path
 
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from backend.app import file_lock, main as main_module, sdlc_runner, services
 from backend.app.file_lock import FileLock, LockTimeout, replace_with_retry
 from backend.app.models import (
     AgentConfig, AgentResult, ProjectWorkflowConfig, RunStatus, SDLCProjectConfig, SDLCStatus, SDLCTask,
-    TaskRepo, TaskState,
+    HumanInterventionResponse, SDLCTaskRequest, TaskRepo, TaskState,
 )
 from backend.app.services import SDLCTaskManager, TaskConflictError
 
@@ -132,12 +133,16 @@ def test_github_action_does_not_clobber_a_stage_result_saved_meanwhile(tmp_path,
 def test_stage_result_is_reapplied_after_a_save_conflict(tmp_path, monkeypatch):
     manager = SDLCTaskManager(data_dir=tmp_path / "tasks")
     project = SDLCProjectConfig(
-        id="p", name="Shop", workflow=ProjectWorkflowConfig(stages=["backend"], require_final_human_approval=True),
+        id="p", name="Shop", workflow=ProjectWorkflowConfig(
+            stages=["backend"], stage_review_roles={"backend": "backend"},
+            review_role_members={"backend": "member-1"},
+        ),
         agents={"backend": AgentConfig(project_path=str(tmp_path), runner="claude")},
     )
     run(manager.save_task(make_task()))
 
-    async def fake_stage(stage, task, project, config, runner, pid_file=None, repo_token=None, persist_project=None):
+    async def fake_stage(stage, task, project, config, runner, pid_file=None, repo_token=None, persist_project=None,
+                         model_name=None):
         return AgentResult(agent=stage, status="completed", summary="done")
 
     monkeypatch.setattr(sdlc_runner, "run_cli_stage", fake_stage)
@@ -156,7 +161,8 @@ def test_stage_result_is_reapplied_after_a_save_conflict(tmp_path, monkeypatch):
 
     saved = run(manager.load_task("t"))
     assert conflicts == [1]
-    assert saved.sdlc_status == SDLCStatus.pending_approval
+    assert saved.sdlc_status == SDLCStatus.human_review
+    assert saved.stage_review.member_id == "member-1"
     assert saved.agent_results["backend"].summary == "done"
 
 
@@ -214,6 +220,63 @@ def test_only_one_server_owns_a_data_directory(tmp_path):
 
     first.release_data_dir()
     assert second.claim_data_dir() is True
+
+
+def test_read_only_server_reclaims_lock_when_previous_owner_exits(tmp_path):
+    owner = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    waiting = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    assert owner.claim_data_dir()
+    assert not waiting.claim_data_dir()
+    owner.release_data_dir()
+    try:
+        assert run(waiting.submit_human_response("INT-NOPE", "approve")) is False
+        assert not waiting.read_only
+        assert waiting._instance_lock.held
+    finally:
+        waiting.release_data_dir()
+
+
+def test_read_only_server_rejects_task_before_allocating_an_id(tmp_path, monkeypatch):
+    owner = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    other = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    assert owner.claim_data_dir()
+    try:
+        assert not other.claim_data_dir()
+        request = SDLCTaskRequest(title="New task", description="Work", project_id="p")
+        with pytest.raises(ValueError, match="Another Taskloom server"):
+            run(other.create_task(request, SDLCProjectConfig(id="p", name="Project"), make_task().base_task))
+
+        monkeypatch.setattr(main_module, "sdlc_task_manager", other)
+        with pytest.raises(HTTPException) as error:
+            run(main_module.create_sdlc_task(request))
+        assert error.value.status_code == 503
+        assert not (tmp_path / "tasks" / ".task-counters.json").exists()
+        assert not list((tmp_path / "tasks").glob("*/task.json"))
+    finally:
+        owner.release_data_dir()
+
+
+def test_read_only_server_does_not_consume_a_human_answer(tmp_path, monkeypatch):
+    owner = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    other = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    assert owner.claim_data_dir()
+    pending = tmp_path / "human-inbox" / "pending" / "INT-TEST.json"
+    pending.parent.mkdir(parents=True)
+    pending.write_text("{}", encoding="utf-8")
+    try:
+        assert not other.claim_data_dir()
+        with pytest.raises(ValueError, match="Another Taskloom server"):
+            run(other.submit_human_response("INT-TEST", "approve"))
+        monkeypatch.setattr(main_module, "sdlc_task_manager", other)
+        with pytest.raises(HTTPException) as error:
+            run(main_module.respond_to_human_intervention(
+                "INT-TEST", HumanInterventionResponse(intervention_id="INT-TEST", response="approve")
+            ))
+        assert error.value.status_code == 503
+        assert pending.exists()
+        assert not list((tmp_path / "human-inbox").rglob("*.claimed"))
+    finally:
+        owner.release_data_dir()
 
 
 def test_replace_retries_transient_windows_permission_errors(tmp_path, monkeypatch):

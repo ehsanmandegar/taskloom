@@ -111,12 +111,12 @@ export const ProfileAPI = {
    * @param {Object} project - Project configuration to update
    * @returns {Promise<Object>} Updated project configuration
    */
-  async applyProfile(profileId, project) {
+  async applyProfile(profileId, project, options = {}) {
     const projectId = typeof project === 'string' ? project : (project && project.id);
     const response = await fetch(`${API_BASE}/profiles/${profileId}/apply`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ project_id: projectId, project })
+      body: JSON.stringify({ project_id: projectId, project, ...options })
     });
     return handleResponse(response);
   }
@@ -124,6 +124,16 @@ export const ProfileAPI = {
 
 // Combined export
 export const ExecutionAPI = {
+  async previewConfiguration(draft, signal) {
+    const response = await fetch(`${API_BASE}/preview`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(draft),
+      signal
+    });
+    return handleResponse(response);
+  },
+
   ...RuntimeAPI,
   ...ProfileAPI
 };

@@ -20,7 +20,8 @@ from pathlib import Path
 from typing import Callable
 from zipfile import BadZipFile, ZipFile
 
-from .models import AgentType, ChatMessage, GitProvider, McpFailureMode, McpStatus, RunStatus, TaskRequest, TaskState, SDLCTask, SDLCProjectConfig, AgentResult, ModelInfo, ProjectModelSettings, Change, AgentConfig
+from .models import AgentType, ChatMessage, GitProvider, McpFailureMode, McpStatus, RunStatus, TaskRequest, TaskState, SDLCTask, SDLCProjectConfig, AgentResult, ModelInfo, ProjectModelSettings, Change, AgentConfig, StageReview
+from . import db, paths
 
 
 _command_output_handler: ContextVar[Callable[[str], None] | None] = ContextVar("command_output_handler", default=None)
@@ -312,7 +313,7 @@ async def agent_account_status(agent_type: AgentType, timeout: int = 20) -> dict
 
 
 def repository(path: str) -> Path:
-    repo = Path(path).expanduser().resolve()
+    repo = Path(paths.resolve(path)).expanduser().resolve()
     if not repo.is_dir() or not (repo / ".git").exists():
         raise ValueError("Project path must be an existing Git repository")
     return repo
@@ -1924,6 +1925,32 @@ class OllamaAgentRunner:
 _ollama_runner = OllamaAgentRunner()
 
 
+def _resolve_project_paths(project: SDLCProjectConfig) -> None:
+    """Make paths read from shared storage absolute on this machine."""
+    for config in project.agents.values():
+        config.project_path = paths.resolve(config.project_path)
+        config.knowledge_path = paths.resolve(config.knowledge_path)
+        config.repository.local_path = paths.resolve(config.repository.local_path)
+    project.repository.local_path = paths.resolve(project.repository.local_path)
+    project.monorepo.workspace_root = paths.resolve(project.monorepo.workspace_root)
+    project.monorepo.worktrees_root = paths.resolve(project.monorepo.worktrees_root)
+    project.monorepo.repository.local_path = paths.resolve(project.monorepo.repository.local_path)
+
+
+def _portable_project_paths(project: SDLCProjectConfig) -> SDLCProjectConfig:
+    """Copy of a project whose paths are relative to the workspace root (for storage)."""
+    portable = project.model_copy(deep=True)
+    for config in portable.agents.values():
+        config.project_path = paths.portable(config.project_path)
+        config.knowledge_path = paths.portable(config.knowledge_path)
+        config.repository.local_path = paths.portable(config.repository.local_path)
+    portable.repository.local_path = paths.portable(portable.repository.local_path)
+    portable.monorepo.workspace_root = paths.portable(portable.monorepo.workspace_root)
+    portable.monorepo.worktrees_root = paths.portable(portable.monorepo.worktrees_root)
+    portable.monorepo.repository.local_path = paths.portable(portable.monorepo.repository.local_path)
+    return portable
+
+
 class SDLCProjectManager:
     """Manages SDLC project configurations.
 
@@ -1971,9 +1998,25 @@ class SDLCProjectManager:
         return moved
 
     def github_token(self, project_id: str, agent: str) -> str:
-        return self.secrets.get(self._token_name(project_id, agent)) or ""
+        project = self.get_project(project_id)
+        config = project.agents.get(agent) if project else None
+        if config and config.repository.provider.value == "gitlab":
+            from .gitlab_integration import token_for
+            return token_for(self.secrets, config.repository.gitlab_url)
+        token = self.secrets.get(self._token_name(project_id, agent)) or ""
+        if not token and config and config.repository.mode.value != "none":
+            from .github_integration import token_for
+            return token_for(self.secrets)
+        return token
 
     def _write_project(self, project: SDLCProjectConfig) -> None:
+        project = _portable_project_paths(project)
+        if db.is_enabled():
+            try:
+                db.upsert_project(project.model_dump(mode="json"))
+            except Exception as e:
+                raise RuntimeError(f"Could not save project {project.id}: {e}") from e
+            return
         project_file = self.data_dir / f"{project.id}.json"
         temp_file = project_file.with_name(f"{project.id}.{uuid.uuid4().hex}.tmp")
         try:
@@ -1983,15 +2026,51 @@ class SDLCProjectManager:
             temp_file.unlink(missing_ok=True)
             raise RuntimeError(f"Could not save project {project.id}: {e}") from e
 
+    def _apply_stage_catalog(self, project: SDLCProjectConfig) -> None:
+        from .stage_catalog import StageCatalog
+        definitions = {row["id"]: row for row in StageCatalog(self.data_dir.parent / "stages.json").list()}
+        for stage in project.workflow.stages:
+            definition = definitions.get(stage)
+            if not definition:
+                continue  # Keep older project-specific stage identifiers intact.
+            config = project.agents.setdefault(stage, AgentConfig())
+            if not config.stage_name and not definition["builtin"]:
+                config.stage_name = definition["name"]
+            if config.report_only is None:
+                config.report_only = definition["report_only"]
+            if not config.system_prompt and not definition["builtin"]:
+                config.system_prompt = definition["description"]
+
     def load_projects(self) -> None:
-        """Load all project configurations; migrate plaintext tokens out of old files."""
+        """Load projects from the shared database, or from local files when storage is local."""
         self.projects = {}
+        if db.is_enabled():
+            try:
+                rows = db.load_projects()
+            except Exception as exc:
+                print(f"[SDLC] Could not load projects from the database: {exc}", flush=True)
+                return
+            for payload in rows:
+                try:
+                    project = SDLCProjectConfig.model_validate(payload)
+                    self._apply_stage_catalog(project)
+                    _resolve_project_paths(project)
+                except ValueError as exc:
+                    print(f"Error loading project {payload.get('id')}: {exc}", flush=True)
+                    continue
+                if self._move_tokens_to_store(project):
+                    self._write_project(project)
+                    print(f"[SDLC] Moved GitHub token(s) of project {project.id} into the secret store", flush=True)
+                self.projects[project.id] = project
+            return
         if not self.data_dir.exists():
             return
 
         for project_file in self.data_dir.glob("*.json"):
             try:
                 project = SDLCProjectConfig(**json.loads(_read_text_with_retry(project_file)))
+                self._apply_stage_catalog(project)
+                _resolve_project_paths(project)
             except (OSError, json.JSONDecodeError, ValueError) as e:
                 print(f"Error loading project {project_file}: {e}")
                 continue
@@ -2002,26 +2081,35 @@ class SDLCProjectManager:
 
     def save_project(self, project: SDLCProjectConfig) -> None:
         """Save project configuration to disk (tokens go to the secret store, not the file)."""
+        self._apply_stage_catalog(project)
         self._move_tokens_to_store(project)
         self._write_project(project)
         self.projects[project.id] = project
 
     def get_project(self, project_id: str) -> Optional[SDLCProjectConfig]:
         """Get project configuration by ID"""
+        if db.is_enabled():
+            self.load_projects()
         return self.projects.get(project_id)
     
     def list_projects(self) -> List[SDLCProjectConfig]:
         """List all project configurations"""
+        if db.is_enabled():
+            self.load_projects()
         return list(self.projects.values())
     
     def delete_project(self, project_id: str) -> bool:
         """Delete project configuration"""
+        if db.is_enabled():
+            self.load_projects()
         if project_id not in self.projects:
             return False
-            
-        project_file = self.data_dir / f"{project_id}.json"
-        if project_file.exists():
-            project_file.unlink()
+        if db.is_enabled():
+            db.delete_project(project_id)
+        else:
+            project_file = self.data_dir / f"{project_id}.json"
+            if project_file.exists():
+                project_file.unlink()
         for agent in [*self.projects[project_id].agents, "repo"]:
             self.secrets.delete(self._token_name(project_id, agent))
         del self.projects[project_id]
@@ -2056,6 +2144,7 @@ class SDLCTaskManager:
         # Set by the API layer: approves + integrates a finished task without a human (see sdlc_policy.can_auto_approve).
         # Called as `await auto_approver(task_id, reason) -> bool`; False leaves the task waiting for a human.
         self.auto_approver = None
+        self.assigned_final_approver = None
         self.read_only = False  # True when another server process owns data_dir
         self._instance_lock: Optional[FileLock] = None
     
@@ -2070,6 +2159,8 @@ class SDLCTaskManager:
 
         Numbers never repeat: the counter lives next to the tasks and is also kept above every task folder
         that already exists. A cross-process lock makes concurrent creations get different numbers."""
+        if db.is_enabled():
+            return f"{prefix}-{db.next_sdlc_number(prefix, start)}"
         pattern = re.compile(rf"^{re.escape(prefix)}-(\d+)$", re.IGNORECASE)
         with FileLock(self.data_dir / ".task-counters.lock", timeout=10):
             counters_file = self.data_dir / ".task-counters.json"
@@ -2089,6 +2180,8 @@ class SDLCTaskManager:
                          project_config: SDLCProjectConfig,
                          base_task_state: TaskState) -> SDLCTask:
         """Create a new SDLC task"""
+        if self.read_only and not self.claim_data_dir():
+            raise ValueError(f"Another Taskloom server owns {self.data_dir}; create the task from that server")
         
         # Generate unique task ID
         task_id = self.generate_task_id()
@@ -2113,7 +2206,7 @@ class SDLCTaskManager:
         await self.save_task(sdlc_task)
         
         # Enqueue for analysis
-        await self.enqueue_task(sdlc_task)
+        await self.enqueue_task(sdlc_task, project_config)
         
         return sdlc_task
     
@@ -2127,6 +2220,15 @@ class SDLCTaskManager:
         the write happen under a per-task file lock, so this also holds across server processes.
         """
         task_id = task.base_task.task_id
+        if db.is_enabled():
+            try:
+                task.version = db.save_sdlc_task(task_id, task.model_dump(mode="json"), task.version)
+            except db.VersionConflict as exc:
+                raise TaskConflictError(str(exc)) from exc
+            except Exception as exc:
+                raise RuntimeError(f"Could not save task {task_id}: {exc}") from exc
+            self.active_tasks[task_id] = task
+            return
         task_file = self._task_file(task_id)
         task_file.parent.mkdir(parents=True, exist_ok=True)
         try:
@@ -2172,7 +2274,22 @@ class SDLCTaskManager:
         return None
 
     async def load_task(self, task_id: str) -> Optional[SDLCTask]:
-        """Load task from disk"""
+        """Load a task from the shared database, or from disk when storage is local."""
+        if db.is_enabled():
+            try:
+                payload = db.load_sdlc_task(task_id)
+            except Exception as exc:
+                print(f"Error loading task {task_id}: {exc}", flush=True)
+                return None
+            if payload is None:
+                return None
+            try:
+                task = SDLCTask.model_validate(payload)
+            except ValueError as exc:
+                print(f"Error loading task {task_id}: {exc}", flush=True)
+                return None
+            self.active_tasks[task_id] = task
+            return task
         task_dir = self.data_dir / task_id
         task_file = task_dir / "task.json"
         
@@ -2201,15 +2318,15 @@ class SDLCTaskManager:
             print(f"Error loading task {task_id}: {e}")
             return None
     
-    async def enqueue_task(self, task: SDLCTask) -> None:
-        """Enqueue task for execution in appropriate stage queue"""
-        # For now, transition to analyzing status
-        task.sdlc_status = SDLCStatus.analyzing
-        task.updated_at = datetime.now(timezone.utc)
-        await self.save_task(task)
-        
-        # Start analysis (in real implementation, this would be queued)
-        await self.execute_stage(task.base_task.task_id, "analysis")
+    async def enqueue_task(self, task: SDLCTask, project: Optional[SDLCProjectConfig] = None) -> None:
+        """Start at the first enabled stage in the project's chosen order."""
+        project = project or self.load_project(task.project_config_id)
+        stages = self.enabled_stages(project) if project else []
+        if not stages:
+            raise ValueError("پروژه هیچ مرحلهٔ اجرایی فعالی ندارد.")
+        task.current_stage = task.current_agent = stages[0]
+        task.sdlc_status = self.STAGE_STATUS.get(stages[0], SDLCStatus.stage_running)
+        await self.execute_stage(task.base_task.task_id, stages[0], project)
     
     STAGE_STATUS = {
         "analysis": SDLCStatus.analyzing,
@@ -2252,10 +2369,16 @@ class SDLCTaskManager:
         agent processes, and either resume the stage or ask a human what to do."""
         from .process_tools import stop_if_same_program
 
-        running = set(self.STAGE_STATUS.values()) | {SDLCStatus.created, SDLCStatus.revision}
+        running = set(self.STAGE_STATUS.values()) | {SDLCStatus.created, SDLCStatus.revision, SDLCStatus.stage_running}
         recovered = []
         for task in await self.list_tasks():
             task_id = task.base_task.task_id
+            if task.sdlc_status == SDLCStatus.human_review and task.stage_review:
+                project = self.load_project(task.project_config_id)
+                if project and task.stage_review.decision != "pending":
+                    await self._resume_stage_review(task, project)
+                    recovered.append(task_id)
+                continue
             if task.sdlc_status not in running or self.is_running(task_id):
                 continue
             stage = task.current_stage or "analysis"
@@ -2306,13 +2429,15 @@ class SDLCTaskManager:
     async def execute_stage(self, task_id: str, stage: str,
                             project: Optional[SDLCProjectConfig] = None) -> None:
         """Mark the task as running `stage` and start that stage's agent in the background."""
-        if self.read_only:
+        if self.read_only and not self.claim_data_dir():
             raise ValueError(f"Another Taskloom server owns {self.data_dir}; run SDLC stages from that server")
         if self.is_running(task_id):
             raise ValueError(f"Task {task_id} already has a stage running")
         task = await self.load_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
+        if task.stage_review and task.stage_review.decision == "pending":
+            raise ValueError("This stage is waiting for its assigned reviewer")
         project = project or self.load_project(task.project_config_id)
         if not project:
             task.sdlc_status = SDLCStatus.failed
@@ -2321,9 +2446,9 @@ class SDLCTaskManager:
             return
 
         task.current_stage = stage
+        task.stage_review = None
         task.current_agent = stage
-        if stage in self.STAGE_STATUS:
-            task.sdlc_status = self.STAGE_STATUS[stage]
+        task.sdlc_status = self.STAGE_STATUS.get(stage, SDLCStatus.stage_running)
         task.updated_at = datetime.now(timezone.utc)
         policy.record_event(task, "stage_started", f"Started {stage}", stage, actor=stage)
         await self.save_task(task)
@@ -2336,7 +2461,7 @@ class SDLCTaskManager:
     async def _run_agent_async(self, task_id: str, stage: str,
                                project: SDLCProjectConfig) -> None:
         """Background coroutine: run one stage with its configured runner and route the result."""
-        from .sdlc_runner import resolve_runner, run_cli_stage
+        from .sdlc_runner import resolve_project_runner, run_cli_stage
 
         task = await self.load_task(task_id)
         if not task:
@@ -2344,7 +2469,7 @@ class SDLCTaskManager:
 
         try:
             agent_cfg = project.agents.get(stage, AgentConfig())
-            runner = resolve_runner(agent_cfg, project.stage_path(stage))
+            runner, model_name = resolve_project_runner(agent_cfg, project, stage)
             print(f"[SDLC] Running {stage} for {task_id} with {runner.value}", flush=True)
             self.live_states[task_id] = task.base_task
 
@@ -2357,7 +2482,7 @@ class SDLCTaskManager:
                     result = await loop.run_in_executor(None, _ollama_runner.run_agent, stage, task, project, previous)
             else:
                 result = await run_cli_stage(stage, task, project, agent_cfg, runner, self.agent_pid_file(task_id),
-                                             self.agent_token(project.id, stage), self.persist_project)
+                                             self.agent_token(project.id, stage), self.persist_project, model_name)
 
             print(f"[SDLC] {stage} finished for {task_id}: {result.status} - {result.summary[:120]}", flush=True)
 
@@ -2367,8 +2492,6 @@ class SDLCTaskManager:
             for attempt in range(5):
                 # Reload: the task may have changed (e.g. a GitHub action) while the agent ran.
                 fresh_task = await self.load_task(task_id) or task
-                # While the analyst answers another stage's question, keep the original analysis result.
-                fresh_task.agent_results["analysis_consult" if stage == "analysis" and fresh_task.consult_question_id else stage] = result
                 fresh_task.base_task.codex_thread_id = task.base_task.codex_thread_id
                 for key, repo in task.repos.items():
                     fresh_task.repos.setdefault(key, repo)
@@ -2407,6 +2530,8 @@ class SDLCTaskManager:
     async def _route_result(self, task: SDLCTask, stage: str, result: AgentResult,
                             project: SDLCProjectConfig) -> None:
         """Save a finished stage's result and move the workflow on accordingly."""
+        result_key = "analysis_consult" if stage == "analysis" and task.consult_question_id else stage
+        task.agent_results[result_key] = result
         question = result.human_intervention.description if result.human_intervention else result.summary
         kind = result.human_intervention.context.get("kind", "agent_question") if result.human_intervention else "agent_question"
         if (stage == "analysis" and task.consult_question_id and kind != "agent_unavailable"
@@ -2415,7 +2540,8 @@ class SDLCTaskManager:
         elif result.status == "completed":
             policy.record_event(task, "stage_completed", result.summary.strip().splitlines()[0][:200] if result.summary.strip() else "",
                                 stage, actor=stage, duration_seconds=policy.stage_duration(task, stage))
-            await self.save_task(task)
+            if stage not in project.workflow.stage_review_roles:
+                await self.save_task(task)  # the next stage reloads the task from disk
             await self._advance_or_complete(task, project)
         elif result.status == "needs_human":
             if kind == "agent_unavailable":
@@ -2539,7 +2665,23 @@ class SDLCTaskManager:
     async def _advance_or_complete(self, task: SDLCTask,
                                    project: SDLCProjectConfig) -> None:
         """After task.current_stage completed: gate, start the next enabled stage, or finish."""
-        if (task.current_stage == "analysis" and project.workflow.require_analysis_approval
+        stage = task.current_stage
+        role = project.workflow.stage_review_roles.get(stage)
+        if task.stage_review and task.stage_review.decision != "approve":
+            return
+        if role and not task.stage_review:
+            task.stage_review = StageReview(
+                id=uuid.uuid4().hex, stage=stage, role=role, member_id=project.workflow.review_role_members[role],
+                final=stage == self.enabled_stages(project)[-1],
+            )
+            task.previous_status = task.sdlc_status
+            task.sdlc_status = SDLCStatus.human_review
+            task.transition_reason = f"{stage} is waiting for {role} review"
+            task.updated_at = datetime.now(timezone.utc)
+            policy.record_event(task, "stage_review_requested", task.transition_reason, stage)
+            await self.save_task(task)
+            return
+        if (not task.stage_review and stage == "analysis" and project.workflow.require_analysis_approval
                 and task.sdlc_status != SDLCStatus.analysis_approved):
             analysis = task.agent_results.get("analysis")
             clean, why = policy.analysis_is_clean(task) if project.workflow.auto_analysis_approval else (False, "")
@@ -2575,11 +2717,17 @@ class SDLCTaskManager:
             await self.execute_stage(task.base_task.task_id, next_stage, project)
             return
 
+        if task.stage_review and task.stage_review.final and self.assigned_final_approver is not None:
+            await self.assigned_final_approver(task.base_task.task_id, task.stage_review.id)
+            return
+
+        reviewed = task.stage_review is not None
         task.previous_status = task.sdlc_status
+        task.stage_review = None
         task.risk = policy.assess_risk(task)
         policy.record_event(task, "all_stages_completed", f"All stages finished; risk {task.risk.level} (score {task.risk.score})")
         auto_ok, auto_why = policy.can_auto_approve(task, project)
-        if self.auto_approver is not None and auto_ok:
+        if not reviewed and self.auto_approver is not None and auto_ok:
             # Taskloom decides: park the task where a human would approve it, then run exactly that approval.
             task.sdlc_status = SDLCStatus.pending_approval
             task.transition_reason = f"All stages finished; approving automatically ({auto_why})"
@@ -2594,7 +2742,7 @@ class SDLCTaskManager:
                 await self.update_task(task.base_task.task_id, lambda latest: policy.record_event(
                     latest, "escalated", "Automatic approval did not complete; waiting for a human" + (f": {detail}" if detail else "")))
             return
-        if project.workflow.require_final_human_approval:
+        if not reviewed and project.workflow.require_final_human_approval:
             task.sdlc_status = SDLCStatus.pending_approval
             task.transition_reason = "All stages finished; waiting for final approval"
             if project.workflow.auto_final_approval:
@@ -2614,12 +2762,83 @@ class SDLCTaskManager:
         project = self.load_project(task.project_config_id)
         if not project:
             return False
+        if task.stage_review or self.is_running(task_id):
+            raise ValueError("Wait for the current stage and its review to finish")
+        if project.workflow.stage_review_roles:
+            result = task.agent_results.get(task.current_stage)
+            if result is None or result.status != "completed" or task.sdlc_status == SDLCStatus.human_review:
+                raise ValueError("The current stage has not completed")
+            if task.sdlc_status in (SDLCStatus.done, SDLCStatus.pending_approval):
+                raise ValueError("The project stages have already completed")
         await self._advance_or_complete(task, project)
         return True
+
+    async def decide_stage_review(self, task_id: str, review_id: str, member_id: str, actor: str,
+                                  decision: str, feedback: str) -> SDLCTask | None:
+        if self.read_only and not self.claim_data_dir():
+            raise ValueError("Another Taskloom server owns this task")
+        task = await self.load_task(task_id)
+        if not task:
+            return None
+        project = self.load_project(task.project_config_id)
+        if not project or task.current_stage not in self.enabled_stages(project):
+            raise ValueError("The review stage must still be enabled in the project")
+
+        def decide(latest: SDLCTask) -> None:
+            review = latest.stage_review
+            if (latest.sdlc_status != SDLCStatus.human_review or not review
+                    or review.id != review_id or review.decision != "pending"):
+                raise ValueError("This review is no longer pending")
+            if review.member_id != member_id:
+                raise PermissionError("This review is assigned to another member")
+            if decision == "revise" and review.final and any(
+                repo.integration and repo.integration.merged_into_develop for repo in latest.repos.values()
+            ):
+                raise ValueError("Integration has already started. Complete it before requesting further changes in a new task.")
+            review.decision = decision
+            latest.updated_at = datetime.now(timezone.utc)
+            latest.transition_reason = f"{review.stage}: {decision} by {actor}"
+            event = "stage_review_approve" if decision == "approve" else "stage_review_revise"
+            policy.record_event(latest, event, feedback or latest.transition_reason, review.stage, actor=actor)
+            if decision == "revise":
+                latest.revisions.append(RevisionRequest(
+                    requesting_agent="human", target_agent=review.stage, reason=feedback, description=feedback,
+                ))
+                latest.revision_count += 1
+
+        task = await self.update_task(task_id, decide)
+        if task:
+            await self._resume_stage_review(task, project)
+        return await self.load_task(task_id)
+
+    async def _resume_stage_review(self, task: SDLCTask, project: SDLCProjectConfig) -> None:
+        review = task.stage_review
+        try:
+            if review.stage not in self.enabled_stages(project):
+                raise ValueError("The reviewed stage is no longer enabled")
+            if review.decision == "approve":
+                await self._advance_or_complete(task, project)
+            else:
+                await self.execute_stage(task.base_task.task_id, review.stage, project)
+        except Exception as exc:
+            def record_failure(latest: SDLCTask) -> None:
+                if not latest.stage_review or latest.stage_review.id != review.id:
+                    return
+                if review.final and review.decision == "approve":
+                    latest.stage_review.decision = "pending"
+                    latest.transition_reason = f"Final approval could not be completed: {exc}"
+                else:
+                    latest.stage_review = None
+                    latest.sdlc_status = SDLCStatus.failed
+                    latest.transition_reason = f"Review recorded, but the workflow could not resume: {exc}"
+                latest.updated_at = datetime.now(timezone.utc)
+            await self.update_task(task.base_task.task_id, record_failure)
 
     async def _ask_human(self, task: SDLCTask, agent: str, kind: str, reason: str, description: str,
                          response_options: List[str], context: Optional[dict] = None) -> str:
         """Put a question in the human inbox and park the task in human_review."""
+        if task.stage_review:
+            raise ValueError("This task already has an assigned stage review")
         intervention = HumanIntervention(
             id=f"INT-{uuid.uuid4().hex[:8].upper()}",
             task_id=task.base_task.task_id,
@@ -2662,7 +2881,7 @@ class SDLCTaskManager:
         The task then goes through the normal analysis approval again, and Taskloom never approves that analysis
         by itself (the human objected, so a human looks at the new result). Refused while a stage is running and
         once the work has been merged into develop (that needs a new task, not a re-analysis)."""
-        if self.read_only:
+        if self.read_only and not self.claim_data_dir():
             raise ValueError(f"Another Taskloom server owns {self.data_dir}; send the task back from that server")
         feedback = (feedback or "").strip()
         if not feedback:
@@ -2674,6 +2893,8 @@ class SDLCTaskManager:
         task = await self.load_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
+        if task.stage_review:
+            raise ValueError("Use the assigned stage review to request changes")
         if any(repo.integration and repo.integration.merged_into_develop for repo in task.repos.values()):
             raise ValueError("This task is already merged into develop; create a new task for the change")
         project = self.load_project(task.project_config_id)
@@ -2712,7 +2933,10 @@ class SDLCTaskManager:
         if self.is_running(task_id):
             raise ValueError(f"Task {task_id} has a stage running; wait for it to finish before deleting")
         task_dir = self.data_dir / task_id
-        if not (task_dir / "task.json").exists():
+        if db.is_enabled():
+            if db.load_sdlc_task(task_id) is None:
+                return False
+        elif not (task_dir / "task.json").exists():
             return False
         for folder in ("pending", "resolved"):
             for item in (self.inbox_dir / folder).glob("*.json"):
@@ -2721,16 +2945,19 @@ class SDLCTaskManager:
                         item.unlink(missing_ok=True)
                 except (OSError, json.JSONDecodeError):
                     continue
-        for attempt in range(20):  # Windows: a reader may briefly hold a file open
-            try:
-                shutil.rmtree(task_dir)
-                break
-            except FileNotFoundError:
-                break
-            except PermissionError:
-                if attempt == 19:
-                    raise
-                await asyncio.sleep(0.05)
+        if db.is_enabled():
+            db.delete_sdlc_task(task_id)
+        else:
+            for attempt in range(20):  # Windows: a reader may briefly hold a file open
+                try:
+                    shutil.rmtree(task_dir)
+                    break
+                except FileNotFoundError:
+                    break
+                except PermissionError:
+                    if attempt == 19:
+                        raise
+                    await asyncio.sleep(0.05)
         self.active_tasks.pop(task_id, None)
         self.live_states.pop(task_id, None)
         return True
@@ -2747,6 +2974,18 @@ class SDLCTaskManager:
         return [task_id for task_id in task_ids if await self.delete_task(task_id)]
 
     def list_pending_interventions(self) -> List[HumanIntervention]:
+        if db.is_enabled():
+            interventions: List[HumanIntervention] = []
+            try:
+                for row in db.load_sdlc_tasks():
+                    for item in row.get("human_interventions") or []:
+                        if item.get("status") == "pending":
+                            interventions.append(HumanIntervention.model_validate(item))
+            except Exception as exc:
+                print(f"[SDLC] Could not load pending interventions from the database: {exc}", flush=True)
+                return []
+            interventions.sort(key=lambda item: item.created_at)
+            return interventions
         interventions = []
         for path in (self.inbox_dir / "pending").glob("*.json"):
             try:
@@ -2758,6 +2997,8 @@ class SDLCTaskManager:
 
     async def submit_human_response(self, intervention_id: str, response: str) -> bool:
         """Record a human answer and resume the workflow accordingly."""
+        if self.read_only and not self.claim_data_dir():
+            raise ValueError(f"Another Taskloom server owns {self.data_dir}; answer from that server")
         pending_file = self.inbox_dir / "pending" / f"{intervention_id}.json"
         # Claim the item atomically so a double click (or a second server) cannot answer it twice.
         claimed = pending_file.with_name(f"{intervention_id}.{uuid.uuid4().hex}.claimed")
@@ -2772,6 +3013,11 @@ class SDLCTaskManager:
             os.rename(claimed, pending_file)
             return False
 
+        task = await self.load_task(intervention.task_id)
+        if task and task.stage_review:
+            os.rename(claimed, pending_file)
+            return False
+
         intervention.response = response.strip()
         intervention.responded_at = datetime.now(timezone.utc)
         intervention.status = "responded"
@@ -2782,7 +3028,6 @@ class SDLCTaskManager:
         )
         claimed.unlink()
 
-        task = await self.load_task(intervention.task_id)
         if not task:
             return True
         if any(item.id == intervention_id for item in task.human_interventions):
@@ -2818,26 +3063,48 @@ class SDLCTaskManager:
 
         # Feedback on the analysis, an answer to an agent's question, or guidance after the
         # revision limit: re-run that stage; the answer is part of its next prompt.
+        task.sdlc_status = self.STAGE_STATUS.get(stage, SDLCStatus.stage_running)
         task.transition_reason = f"Human answered {stage}; re-running it"
         await self.save_task(task)
-        await self.execute_stage(task.base_task.task_id, stage, project)
+        try:
+            await self.execute_stage(task.base_task.task_id, stage, project)
+        except Exception as exc:
+            # The answer is already durable. Report a failed restart on the task instead of
+            # telling the user that their answer was not recorded.
+            current = await self.load_task(task.base_task.task_id) or task
+            current.sdlc_status = SDLCStatus.failed
+            current.transition_reason = f"Human response recorded, but restarting {stage} failed: {exc}"
+            await self.save_task(current)
         return True
 
     async def list_tasks(self, status_filter: Optional[str] = None,
                         project_filter: Optional[str] = None) -> List[SDLCTask]:
         """List tasks with optional filters"""
+        if db.is_enabled():
+            try:
+                loaded_tasks = [SDLCTask.model_validate(row) for row in db.load_sdlc_tasks()]
+            except Exception as exc:
+                print(f"[SDLC] Could not list tasks from the database: {exc}", flush=True)
+                loaded_tasks = []
+        else:
+            loaded_tasks = []
+            for task_dir in self.data_dir.iterdir():
+                if task_dir.is_dir():
+                    task = await self.load_task(task_dir.name)
+                    if task:
+                        loaded_tasks.append(task)
+
         tasks = []
-        
-        for task_dir in self.data_dir.iterdir():
-            if task_dir.is_dir():
-                task = await self.load_task(task_dir.name)
-                if task:
-                    # Apply filters
-                    if status_filter and task.sdlc_status.value != status_filter:
+        for task in loaded_tasks:
+            if status_filter:
+                if status_filter.startswith("stage:"):
+                    if task.sdlc_status != SDLCStatus.stage_running or task.current_stage != status_filter[6:]:
                         continue
-                    if project_filter and task.project_config_id != project_filter:
-                        continue
-                    tasks.append(task)
+                elif task.sdlc_status.value != status_filter:
+                    continue
+            if project_filter and task.project_config_id != project_filter:
+                continue
+            tasks.append(task)
         
         # Sort by creation date (newest first)
         tasks.sort(key=lambda t: t.created_at, reverse=True)

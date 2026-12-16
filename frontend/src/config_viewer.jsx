@@ -1,263 +1,112 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Layers } from 'lucide-react';
 import { ExecutionAPI } from './api_client.js';
+import { t } from './i18n';
+import { stageLabel } from './sdlc_automation.js';
+import './config_viewer.css';
 
-/**
- * Configuration Viewer Component
- * Displays resolved configuration hierarchy
- * 
- * @param {Object} props
- * @param {Object} props.project - Project configuration
- * @param {string} props.taskId - Optional task ID
- * @param {string} props.agentName - Optional agent name
- * @param {string} props.stageName - Optional stage name
- */
-export default function ConfigViewer({ project, taskId = null, agentName = null, stageName = null }) {
-  const [config, setConfig] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-  const [expanded, setExpanded] = useState(true);
+export default function ConfigViewer({ project, aiSettings = project?.ai_settings, stageCatalog = [] }) {
+  const stages = project?.workflow?.stages;
+  const agents = project?.agents;
+  const draft = useMemo(() => ({
+    stages: stages ?? Object.keys(agents ?? {}),
+    agents: Object.fromEntries(Object.entries(agents ?? {}).map(([stage, agent]) => [stage, {
+      enabled: agent.enabled,
+      runner: agent.runner,
+      provider_override: agent.provider_override,
+      model_override: agent.model_override
+    }])),
+    ai_settings: aiSettings && {
+      default_provider: aiSettings.default_provider,
+      default_model: aiSettings.default_model,
+      stage_providers: aiSettings.stage_providers
+    }
+  }), [stages, agents, aiSettings]);
+  const [result, setResult] = useState(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    if (project) {
-      loadConfiguration();
-    }
-  }, [project, taskId, agentName, stageName]);
+    if (!draft.stages.length) return;
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      try {
+        const data = await ExecutionAPI.previewConfiguration(draft, controller.signal);
+        if (!controller.signal.aborted) setResult({ draft, attempt, rows: data.stages });
+      } catch {
+        if (!controller.signal.aborted) setResult({ draft, attempt, failed: true });
+      }
+    }, 150);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [draft, attempt]);
 
-  async function loadConfiguration() {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await ExecutionAPI.resolveConfiguration(project, taskId, agentName, stageName);
-      setConfig(data);
-    } catch (err) {
-      setError(err.message);
-      console.error('Failed to resolve configuration:', err);
-    } finally {
-      setLoading(false);
-    }
-  }
+  if (!project) return null;
 
-  function copyToClipboard() {
-    if (config) {
-      navigator.clipboard.writeText(JSON.stringify(config, null, 2));
-      alert('پیکربندی کپی شد');
-    }
-  }
-
-  if (!project) {
-    return (
-      <div style={{ padding: '12px', color: '#6b7280', fontSize: '12px', textAlign: 'center' }}>
-        هیچ پروژه‌ای انتخاب نشده است
-      </div>
-    );
-  }
-
-  if (loading) {
-    return (
-      <div style={{ padding: '12px', textAlign: 'center', color: '#6b7280' }}>
-        در حال بارگذاری پیکربندی...
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
-      <div style={{ padding: '12px' }}>
-        <div style={{ color: '#dc2626', fontSize: '12px', marginBottom: '8px' }}>
-          خطا در بارگذاری پیکربندی: {error}
-        </div>
-        <button
-          onClick={loadConfiguration}
-          style={{
-            padding: '4px 8px',
-            fontSize: '11px',
-            background: '#3b82f6',
-            color: '#fff',
-            border: 'none',
-            borderRadius: '4px',
-            cursor: 'pointer'
-          }}
-        >
-          تلاش مجدد
-        </button>
-      </div>
-    );
-  }
-
-  if (!config) {
-    return (
-      <div style={{ padding: '12px', color: '#6b7280', fontSize: '12px', textAlign: 'center' }}>
-        پیکربندی یافت نشد
-      </div>
-    );
-  }
-
-  const hierarchy = config.hierarchy || [];
-  const finalConfig = config.final_config || {};
+  const preview = result?.draft === draft && result.attempt === attempt ? result : null;
 
   return (
-    <div style={{
-      padding: '12px',
-      border: '1px solid #e5e7eb',
-      borderRadius: '8px',
-      background: '#fff'
-    }}>
-      {/* Header */}
-      <div style={{
-        display: 'flex',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: '12px'
-      }}>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-          پیکربندی تفکیک‌شده
-        </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
-          <button
-            onClick={loadConfiguration}
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              background: '#3b82f6',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer'
-            }}
-          >
-            بروزرسانی
-          </button>
-          <button
-            onClick={copyToClipboard}
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              background: '#10b981',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer'
-            }}
-          >
-            کپی JSON
-          </button>
-          <button
-            onClick={() => setExpanded(!expanded)}
-            style={{
-              padding: '4px 8px',
-              fontSize: '11px',
-              background: '#6b7280',
-              color: '#fff',
-              border: 'none',
-              borderRadius: '4px',
-              cursor: 'pointer'
-            }}
-          >
-            {expanded ? '−' : '+'}
-          </button>
+    <section className="execution-preview">
+      <div className="execution-preview-header">
+        <Layers size={19} aria-hidden="true" />
+        <div>
+          <h3>{t('execution_preview_title')}</h3>
+          <p>{t('execution_preview_description')}</p>
         </div>
       </div>
 
-      {/* Hierarchy */}
-      {expanded && hierarchy.length > 0 && (
-        <div style={{ marginBottom: '12px' }}>
-          {hierarchy.map((level, index) => {
-            const isApplied = level.applied;
-            return (
-              <div
-                key={index}
-                style={{
-                  padding: '10px',
-                  marginBottom: '8px',
-                  borderRadius: '6px',
-                  background: isApplied ? '#d1fae5' : '#f3f4f6',
-                  border: `1px solid ${isApplied ? '#6ee7b7' : '#e5e7eb'}`,
-                  opacity: isApplied ? 1 : 0.7
-                }}
-              >
-                <div style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginBottom: '6px'
-                }}>
-                  <div style={{ fontSize: '12px', fontWeight: 600, color: '#111827' }}>
-                    {index + 1}. {level.level}
-                  </div>
-                  <div style={{ fontSize: '10px', fontWeight: 600, color: isApplied ? '#065f46' : '#dc2626' }}>
-                    {isApplied ? '✓ اعمال شد' : '✗ نادیده گرفته شد'}
-                  </div>
-                </div>
-
-                {level.provider && (
-                  <div style={{ fontSize: '11px', color: '#374151', marginBottom: '2px' }}>
-                    <strong>ارائه‌دهنده:</strong> {level.provider}
-                  </div>
-                )}
-
-                {level.runtime && (
-                  <div style={{ fontSize: '11px', color: '#374151', marginBottom: '2px' }}>
-                    <strong>Runtime:</strong> {level.runtime}
-                  </div>
-                )}
-
-                {level.model && (
-                  <div style={{ fontSize: '11px', color: '#374151' }}>
-                    <strong>مدل:</strong> {level.model}
-                  </div>
-                )}
-
-                {!isApplied && level.overridden_by && (
-                  <div style={{ fontSize: '10px', color: '#dc2626', marginTop: '4px' }}>
-                    نادیده گرفته شده توسط: {level.overridden_by}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+      {!draft.stages.length && <p className="execution-preview-message">{t('execution_preview_empty')}</p>}
+      {draft.stages.length > 0 && !preview && (
+        <p className="execution-preview-message" role="status">{t('execution_preview_loading')}</p>
+      )}
+      {preview?.failed && (
+        <div className="execution-preview-message" role="alert">
+          {t('execution_preview_error')}{' '}
+          <button type="button" onClick={() => setAttempt(current => current + 1)}>{t('execution_preview_retry')}</button>
         </div>
       )}
-
-      {/* Final Configuration */}
-      <div style={{
-        padding: '12px',
-        background: '#eff6ff',
-        borderRadius: '6px',
-        border: '1px solid #3b82f6'
-      }}>
-        <div style={{ fontSize: '12px', fontWeight: 600, color: '#1e40af', marginBottom: '8px' }}>
-          پیکربندی نهایی:
-        </div>
-
-        {finalConfig.provider && (
-          <div style={{ fontSize: '11px', color: '#1e3a8a', marginBottom: '4px' }}>
-            <strong>ارائه‌دهنده:</strong> {finalConfig.provider}
-            {finalConfig.source && (
-              <span style={{ fontSize: '10px', color: '#6b7280', marginRight: '6px' }}>
-                ({finalConfig.source})
-              </span>
-            )}
+      {preview?.rows && (
+        <>
+          <div className="execution-preview-table">
+            <table aria-label={t('execution_preview_title')}>
+              <thead>
+                <tr>
+                  <th scope="col">{t('dashboard_stage_label')}</th>
+                  <th scope="col">{t('execution_preview_runner')}</th>
+                  <th scope="col">{t('ai_config_stage_model')}</th>
+                  <th scope="col">{t('execution_preview_source')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.map(row => (
+                  <tr key={row.stage}>
+                    <th scope="row">{stageLabel(row.stage, t, stageCatalog)}</th>
+                    <td>{row.runner ? <bdi>{row.runner}</bdi> : '—'}</td>
+                    <td>
+                      {row.model ? <bdi>{row.model}</bdi> : row.runner ? t('execution_preview_runner_default') : '—'}
+                      {row.runner === 'ollama' && (
+                        <small>
+                          {t('execution_preview_server_model')}
+                          {row.configured_model && row.configured_model !== row.model && (
+                            <> · {t('execution_preview_configured_model')} <bdi>{row.configured_model}</bdi></>
+                          )}
+                        </small>
+                      )}
+                    </td>
+                    <td><span className="execution-preview-source" data-source={row.source}>{t(`execution_preview_source_${row.source}`)}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        )}
-
-        {finalConfig.runtime && (
-          <div style={{ fontSize: '11px', color: '#1e3a8a', marginBottom: '4px' }}>
-            <strong>Runtime:</strong> {finalConfig.runtime}
-          </div>
-        )}
-
-        {finalConfig.model && (
-          <div style={{ fontSize: '11px', color: '#1e3a8a' }}>
-            <strong>مدل:</strong> {finalConfig.model}
-          </div>
-        )}
-
-        {!finalConfig.provider && !finalConfig.runtime && !finalConfig.model && (
-          <div style={{ fontSize: '11px', color: '#6b7280' }}>
-            پیکربندی پیش‌فرض
-          </div>
-        )}
-      </div>
-    </div>
+          <details className="execution-preview-guide">
+            <summary>{t('execution_preview_guide')}</summary>
+            <p>{t('execution_preview_inheritance')}</p>
+            <p>{t('execution_preview_priority')}</p>
+          </details>
+        </>
+      )}
+    </section>
   );
 }

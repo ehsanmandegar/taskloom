@@ -17,7 +17,8 @@ import urllib.request
 from pathlib import Path
 
 from .git_flow import (  # noqa: F401  (auth_args / redact_auth are re-exported for existing callers)
-    DEVELOP, SANDBOX, GitRepo, assert_not_protected, auth_args, create_task_branch, redact_auth, task_branch_name,
+    DEVELOP, SANDBOX, GitHubConnectionToken, GitRepo, assert_not_protected, auth_args, create_task_branch, redact_auth,
+    task_branch_name,
 )
 from .models import SDLCTask, TaskRepo
 from .services import command, task_branch_preflight
@@ -199,24 +200,33 @@ async def ensure_workspace(project, stage: str, token: str | None, persist=None,
     # For multi-repository, initialize stage-specific repository (existing behavior)
     repository = project.stage_repository(stage)
     path = Path(project.stage_path(stage)).expanduser()
-    token = resolve_token(token)
+    is_gitlab = repository.provider.value == "gitlab"
+    token = (token or "").strip() if is_gitlab else resolve_token(token)
     is_repo = (path / ".git").exists()
     note = log or (lambda message: None)
 
     if repository.mode.value == "existing":
         if not repository.url:
             raise RuntimeError(f"Stage {stage} uses an existing repository but its URL is empty")
-        clean = clean_github_url(repository.url)
+        if is_gitlab:
+            from .gitlab_integration import repository_url
+            clean = repository_url(repository.url, repository.gitlab_url)
+        else:
+            clean = clean_github_url(repository.url)
         if not is_repo:
             if path.exists() and any(path.iterdir()):
                 raise RuntimeError(f"{path} is not empty and is not a Git repository; choose an empty folder for the clone")
             path.parent.mkdir(parents=True, exist_ok=True)
-            code, output = await command(["git", *auth_args(token), "clone", clean, str(path)], path.parent, 1800)
+            code, output = await command(["git", *auth_args(token, clean), "clone", "--branch", repository.default_branch,
+                                          "--", clean, str(path)], path.parent, 1800,
+                                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
             if code:
                 raise RuntimeError("git clone failed: " + redact_auth(output.strip(), token))
         else:
             code, origin = await command(["git", "remote", "get-url", "origin"], path)
-            if code or parse_github_url(origin.strip()) != parse_github_url(repository.url):
+            same = (origin.strip().rstrip("/").removesuffix(".git") == clean.removesuffix(".git")) if is_gitlab else (
+                not code and parse_github_url(origin.strip()) == parse_github_url(repository.url))
+            if code or not same:
                 raise RuntimeError(f"{path} is a Git repository whose origin is not {repository.url}")
         return path
 
@@ -322,6 +332,8 @@ def parse_github_url(repo_url: str) -> tuple[str, str]:
 
 
 def resolve_token(token: str | None) -> str:
+    if isinstance(token, GitHubConnectionToken):
+        return token
     return (token or "").strip() or os.environ.get("GITHUB_TOKEN", "").strip()
 
 
@@ -343,7 +355,7 @@ def _github_request(method: str, path: str, token: str, body: dict | None = None
         method=method,
         headers={
             "Accept": "application/vnd.github+json",
-            "Authorization": f"Bearer {token}",
+            **({"Authorization": f"Bearer {token}"} if token else {}),
             "X-GitHub-Api-Version": "2022-11-28",
             "User-Agent": "taskloom",
         },
@@ -407,6 +419,8 @@ async def commit_and_push(task: SDLCTask, repo: TaskRepo, repo_url: str, token: 
     """Commit everything on the task branch and push it to `repo_url`."""
     root = Path(repo.path)
     token = resolve_token(token)
+    if isinstance(token, GitHubConnectionToken):
+        repo_url = clean_github_url(repo_url)
     assert_not_protected(repo.branch)
     code, current = await command(["git", "branch", "--show-current"], root)
     if code or current.strip() != repo.branch:
@@ -425,10 +439,11 @@ async def commit_and_push(task: SDLCTask, repo: TaskRepo, repo_url: str, token: 
     code, sha = await command(["git", "rev-parse", "HEAD"], root)
     repo.commit_sha = sha.strip()
 
-    target = push_url(repo_url, token)
-    code, output = await command(["git", "push", target, f"HEAD:refs/heads/{repo.branch}"], root, 300)
+    target = repo_url if isinstance(token, GitHubConnectionToken) else push_url(repo_url, token)
+    code, output = await command(["git", *auth_args(token, repo_url), "push", target,
+                                  f"HEAD:refs/heads/{repo.branch}"], root, 300)
     if code:
-        raise GitHubError("git push failed: " + redact(output.strip(), token))
+        raise GitHubError("git push failed: " + redact_auth(output.strip(), token))
     repo.pushed = True
     return {
         "message": "Committed and pushed" if committed else "Nothing new to commit; pushed the branch",

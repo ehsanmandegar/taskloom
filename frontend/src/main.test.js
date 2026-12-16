@@ -131,7 +131,7 @@ test('keeps multiple browser-style workspaces mounted with independent persisted
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
-  assert.match(source, /function TaskWorkspace\(\{workspaceId,onIdentityChange\}\)/);
+  assert.match(source, /function TaskWorkspace\(\{workspaceId,onIdentityChange,active\}\)/);
   assert.match(source, /taskloom-workspaces-v1/);
   assert.match(source, /taskloom-workspace-\$\{workspaceId\}-state/);
   assert.match(source, /workspaces\.map\(item=><div className="workspace-pane"/);
@@ -204,7 +204,8 @@ test('keeps all sessions synchronized after a terminal task starts the next queu
 
   assert.match(source, /async function refreshTasks\(\)/);
   assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`\)/);
-  assert.match(source, /setInterval\(refreshTasks,1400\)/);
+  assert.match(source, /setInterval\(refreshTasks,10000\)/);
+  assert.match(source, /if\(!active\)return;let cancelled=false,inFlight=false;async function refreshTasks/);
   assert.match(source, /setTask\(current=>\{if\(!current\)return current;return items\.find\(item=>item\.id===current\.id\)\|\|current\}\)/);
 });
 
@@ -459,4 +460,13 @@ test('resolves Markdown image paths inside the selected repository', () => {
   assert.equal(resolveMarkdownAsset('README.md', '/assets/logo.svg?raw=1'), 'assets/logo.svg');
   assert.equal(resolveMarkdownAsset('README.md', '../../secret.png'), null);
   assert.equal(resolveMarkdownAsset('README.md', 'https://example.com/image.png'), null);
+});
+
+test('creates a task from the admin menu with a priority and stage preview', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+
+  assert.match(source, /view==='create-task'\?<CreateTaskPage/);
+  assert.match(source, /id="new-task-priority"/);
+  assert.match(source, /priority:form\.priority/);
+  assert.match(source, /create-task-pipeline-stages/);
 });

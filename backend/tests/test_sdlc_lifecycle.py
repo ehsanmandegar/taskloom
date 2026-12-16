@@ -34,7 +34,8 @@ def setup(tmp_path, monkeypatch):
     async def fake_execute(task_id, stage, project=None):
         task = await manager.load_task(task_id)
         task.current_stage = stage
-        task.sdlc_status = manager.STAGE_STATUS[stage]
+        task.stage_review = None
+        task.sdlc_status = manager.STAGE_STATUS.get(stage, SDLCStatus.stage_running)
         await manager.save_task(task)
         launched.append(stage)
 
@@ -73,6 +74,107 @@ def test_analysis_gate_asks_a_human_and_approval_starts_development(setup):
     assert task.human_interventions[0].response == "approve"
 
 
+def test_project_role_queues_and_stage_review_decisions(setup, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.app import main
+    from backend.app.stage_catalog import StageCatalog, StageDefinition
+
+    manager, project, launched = setup
+    projects = services.SDLCProjectManager(manager.data_dir.parent / "projects")
+    StageCatalog(manager.data_dir.parent / "stages.json").create(StageDefinition(id="pm", name="PM"))
+    monkeypatch.setattr(main, "sdlc_project_manager", projects)
+    monkeypatch.setattr(main, "sdlc_task_manager", manager)
+    manager.assigned_final_approver = main.approve_assigned_final_review
+    monkeypatch.setenv("TASKLOOM_ADMIN_TOKEN", "test-admin")
+    client = TestClient(main.app)
+
+    def create_member(name):
+        response = client.post("/api/sdlc/review-members", json={"name": name},
+                               headers={"X-Taskloom-Admin-Token": "test-admin"})
+        assert response.status_code == 201
+        member = response.json()
+        return member["id"], {"X-Taskloom-Reviewer-Token": member["token"]}
+
+    ehsan, ehsan_headers = create_member("Ehsan")
+    pm, pm_headers = create_member("PM reviewer")
+    assert "token" not in client.get("/api/sdlc/review-members").json()[0]
+
+    dws = project.model_copy(deep=True)
+    dws.agents["n8n"].enabled = True
+    dws.workflow.stages = ["n8n", "pm"]
+    dws.workflow.stage_review_roles = {"n8n": "backend", "pm": "pm"}
+    dws.workflow.review_role_members = {"backend": ehsan, "pm": pm}
+    dws.workflow.require_final_human_approval = True
+    response = client.put("/api/sdlc/projects/p", json=dws.model_dump(mode="json"),
+                          headers={"X-Taskloom-Admin-Token": "test-admin"})
+    assert response.status_code == 200, response.text
+
+    crm = SDLCProjectConfig(id="crm", name="CRM", workflow=ProjectWorkflowConfig(
+        stages=["analysis", "qa"], stage_review_roles={"analysis": "analysis", "qa": "qa"},
+        review_role_members={"analysis": ehsan, "qa": ehsan},
+    ))
+    projects.save_project(crm)
+
+    def finish(stage, config, task_id="t1"):
+        task = run(manager.load_task(task_id)) or make_task(stage)
+        task.base_task.id = task_id
+        task.base_task.task_id = task_id
+        task.project_config_id = config.id
+        result = AgentResult(agent=stage, status="completed", summary=f"{stage} report")
+        run(manager._route_result(task, stage, result, config))
+        return run(manager.load_task(task_id)).stage_review
+
+    n8n_review = finish("n8n", dws)
+    finish("analysis", crm, "t2")
+    finish("qa", crm, "t3")
+    assert launched == []
+    assert client.get("/api/sdlc/reviews").status_code == 401
+    queue = client.get("/api/sdlc/reviews", headers=ehsan_headers).json()["tasks"]
+    assert {(item["project_id"], item["review"]["stage"], item["review"]["role"]) for item in queue} == {
+        ("p", "n8n", "backend"), ("crm", "analysis", "analysis"), ("crm", "qa", "qa"),
+    }
+
+    url = f"/api/sdlc/tasks/t1/reviews/{n8n_review.id}"
+    assert client.post(url, headers=pm_headers, json={"decision": "approve"}).status_code == 403
+    transition = {"task_id": "t1", "stage": "pm", "force": True}
+    assert client.post("/api/sdlc/tasks/t1/transition", json=transition).status_code == 409
+    response = client.post(url, headers=ehsan_headers, json={"decision": "revise", "feedback": "Fix the event mapping"})
+    assert response.status_code == 200, response.text
+    assert launched == ["n8n"]
+    assert "Fix the event mapping" in "\n".join(stage_feedback(run(manager.load_task("t1")), "n8n"))
+    assert client.post(url, headers=ehsan_headers, json={"decision": "approve"}).status_code == 409
+
+    updated = finish("n8n", dws)
+    assert updated.id != n8n_review.id
+    response = client.post(f"/api/sdlc/tasks/t1/reviews/{updated.id}", headers=ehsan_headers, json={"decision": "approve"})
+    assert response.status_code == 200, response.text
+    assert launched == ["n8n", "pm"]
+    final = finish("pm", dws)
+    assert final.final
+    assert client.post("/api/sdlc/tasks/t1/approve",
+                       headers={"X-Taskloom-Admin-Token": "test-admin"}).status_code == 409
+    integration_attempts = []
+
+    async def integrate(task, config):
+        assert task.stage_review.id == final.id
+        assert config.id == dws.id
+        integration_attempts.append(task.base_task.task_id)
+        return ["resolve conflict"] if len(integration_attempts) == 1 else []
+
+    monkeypatch.setattr(main, "integrate_sdlc_task", integrate)
+    final_url = f"/api/sdlc/tasks/t1/reviews/{final.id}"
+    response = client.post(final_url, headers=pm_headers, json={"decision": "approve"})
+    assert response.status_code == 200, response.text
+    assert response.json()["stage_review"]["decision"] == "pending"
+    assert "resolve conflict" in response.json()["transition_reason"]
+    response = client.post(final_url, headers=pm_headers, json={"decision": "approve"})
+    assert response.status_code == 200, response.text
+    assert response.json()["sdlc_status"] == "done"
+    assert response.json()["stage_review"] is None
+    assert integration_attempts == ["t1", "t1"]
+
+
 def test_analysis_feedback_reruns_analysis_with_the_feedback_in_its_prompt(setup):
     manager, project, launched = setup
     finish_analysis(manager, project)
@@ -85,6 +187,24 @@ def test_analysis_feedback_reruns_analysis_with_the_feedback_in_its_prompt(setup
     feedback = "\n".join(stage_feedback(task, "analysis"))
     assert "Also cover discount codes" in feedback
     assert "Also cover discount codes" in build_stage_prompt("analysis", task, project, AgentConfig(), "/work")
+
+
+def test_human_answer_remains_recorded_when_stage_restart_fails(setup, monkeypatch):
+    manager, project, _ = setup
+    finish_analysis(manager, project)
+    [question] = manager.list_pending_interventions()
+
+    async def fail_restart(*_args, **_kwargs):
+        raise RuntimeError("worker unavailable")
+
+    monkeypatch.setattr(manager, "execute_stage", fail_restart)
+    assert run(manager.submit_human_response(question.id, "Please revise the analysis"))
+
+    task = run(manager.load_task("t1"))
+    assert task.sdlc_status == SDLCStatus.failed
+    assert "Human response recorded" in task.transition_reason
+    assert task.human_interventions[0].response == "Please revise the analysis"
+    assert manager.list_pending_interventions() == []
 
 
 def test_stop_answer_fails_the_task(setup):

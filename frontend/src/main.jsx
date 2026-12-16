@@ -14,16 +14,20 @@ import {LanguageSelector} from './language_selector';
 import {initializeLanguage} from './i18n';
 import './styles.css';
 import './design.css';
+import './scrollbars.css';
 import {confirmDialog, promptDialog, DialogHost, ModalShell} from './ui.jsx';
 import {formatTime} from './timer.js';
 import {getInitialTheme, nextTheme} from './theme.js';
 import MarkdownPreview from './markdown.jsx';
-import DashboardPages from './dashboard.jsx';
+import DashboardOverview from './dashboard.jsx';
+import SdlcRoles from './sdlc_roles.jsx';
 import GitTaskList from './git_tasks.jsx';
 import ReleaseManagement, {GitPanel} from './release_management.jsx';
 import {GitMerge, Package} from 'lucide-react';
 import {storedAdminHeaders} from './releases.js';
 import SDLCDashboard from './sdlc_dashboard.jsx';
+import {stageLabel} from './sdlc_automation.js';
+import {DEFAULT_STAGE_CATALOG} from './workflow_stages.js';
 
 // Initialize language on app load
 initializeLanguage();
@@ -100,12 +104,12 @@ function TreeNode({node,onOpen,selectedPath,depth=0}){
   const [open,setOpen]=useState(depth===0),isDirectory=node.type==='directory';
   return <div className="tree-node"><button type="button" className={`tree-row ${selectedPath===node.path?'selected':''}`} style={{paddingLeft:`${8+depth*13}px`}} onClick={()=>isDirectory?setOpen(value=>!value):onOpen(node.path)} title={node.path}>{isDirectory?<ChevronLeft className={open?'open':''} size={13}/>:<span className="tree-spacer"/>}{isDirectory?(open?<FolderOpen size={15}/>:<Folder size={15}/>):<File size={14}/>}<span>{node.name}</span></button>{isDirectory&&open&&<div>{node.children?.length?node.children.map(child=><TreeNode key={child.path} node={child} onOpen={onOpen} selectedPath={selectedPath} depth={depth+1}/>):<small className="empty-folder">پوشه خالی است</small>}</div>}</div>;
 }
-function WorkspaceSidebar({projectPath,refreshKey}){
+function WorkspaceSidebar({projectPath,refreshKey,active}){
   const [section,setSection]=useState('files'),[tree,setTree]=useState([]),[rootName,setRootName]=useState(''),[changes,setChanges]=useState([]),[selection,setSelection]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(false);
   const [previewWidth,setPreviewWidth]=useState(null),resizeState=useRef(null);
   async function loadWorkspace(){const project=projectPath.trim();if(!project){setTree([]);setChanges([]);setRootName('');return}setLoading(true);setError('');try{const query=encodeURIComponent(project),[treeResponse,changesResponse]=await Promise.all([fetch(`${API}/api/workspace/tree?project_path=${query}`),fetch(`${API}/api/workspace/changes?project_path=${query}`)]),treeData=await treeResponse.json(),changesData=await changesResponse.json();if(!treeResponse.ok)throw Error(apiError(treeData.detail,'خواندن فایل‌های پروژه ناموفق بود'));if(!changesResponse.ok)throw Error(apiError(changesData.detail,'خواندن تغییرات Git ناموفق بود'));setTree(treeData.tree||[]);setRootName(treeData.root||'PROJECT');setChanges(changesData.changes||[])}catch(err){setError(err.message)}finally{setLoading(false)}}
   useEffect(()=>{setSelection(null)},[projectPath]);
-  useEffect(()=>{const timer=setTimeout(loadWorkspace,350);return()=>clearTimeout(timer)},[projectPath,refreshKey]);
+  useEffect(()=>{if(!active)return;const timer=setTimeout(loadWorkspace,350);return()=>clearTimeout(timer)},[active,projectPath,refreshKey]);
   async function openFile(path){setLoading(true);setError('');try{const response=await fetch(`${API}/api/workspace/file?project_path=${encodeURIComponent(projectPath)}&path=${encodeURIComponent(path)}`),data=await response.json();if(!response.ok)throw Error(apiError(data.detail,'خواندن فایل ناموفق بود'));setSelection({mode:'file',...data,view:extensionFor(data.path)==='md'?'preview':'code'})}catch(err){setError(err.message)}finally{setLoading(false)}}
   async function openChange(change){if(previewKindForPath(change.path))return openFile(change.path);setLoading(true);setError('');try{const previous=change.previous_path?`&previous_path=${encodeURIComponent(change.previous_path)}`:'',response=await fetch(`${API}/api/workspace/diff?project_path=${encodeURIComponent(projectPath)}&path=${encodeURIComponent(change.path)}${previous}`),data=await response.json();if(!response.ok)throw Error(apiError(data.detail,'خواندن تفاوت فایل ناموفق بود'));setSelection({mode:'diff',path:data.path,before:data.before,after:data.after,beforeChanges:data.before_changes||[],afterChanges:data.after_changes||[],status:change.status})}catch(err){setError(err.message)}finally{setLoading(false)}}
   const rawUrlFor=path=>`${API}/api/workspace/raw?project_path=${encodeURIComponent(projectPath)}&path=${encodeURIComponent(path)}`;
@@ -123,7 +127,7 @@ function WorkspaceSidebar({projectPath,refreshKey}){
   </aside>;
 }
 
-function TaskWorkspace({workspaceId,onIdentityChange}){
+function TaskWorkspace({workspaceId,onIdentityChange,active}){
   const restored=useRef(loadWorkspaceState(workspaceId)).current;
   const activeSessionStorageKey=`taskloom-workspace-${workspaceId}-active-session`;
   const taskBranchesId=`task-branches-${workspaceId}`;
@@ -139,12 +143,12 @@ function TaskWorkspace({workspaceId,onIdentityChange}){
   function rememberTask(next){setTask(next);setSessions(current=>[next,...current.filter(item=>item.id!==next.id)]);localStorage.setItem(activeSessionStorageKey,next.id);if(workspaceId==='primary')localStorage.setItem('taskloom-active-session',next.id)}
   useEffect(()=>{localStorage.setItem(`taskloom-workspace-${workspaceId}-state`,JSON.stringify({form,tab,chatMessage,todoDraft,todoTarget,todoScheduledFor,selectedProfile,branchData}))},[workspaceId,form,tab,chatMessage,todoDraft,todoTarget,todoScheduledFor,selectedProfile,branchData]);
   useEffect(()=>{onIdentityChange(task?.session_name||task?.task_id||form.session_name.trim()||form.task_id.trim()||'تسک جدید',task?.status||'')},[task?.id,task?.session_name,task?.task_id,task?.status,form.session_name,form.task_id,onIdentityChange]);
-  useEffect(()=>{fetch(`${API}/api/defaults`).then(async r=>{if(!r.ok)throw Error('خواندن پیش‌فرض‌ها ناموفق بود');const defaults=await r.json();const loaded={...initial,project_path:defaults.project_path||'',guide_paths:(defaults.guide_paths||[]).join('\n'),base_branch:defaults.base_branch||'main',test_command:defaults.test_command||'',test_working_directory:defaults.test_working_directory||'',test_setup_enabled:!!defaults.test_setup_enabled,auto_commit:!!defaults.auto_commit,auto_generate_commit_message:!!defaults.auto_generate_commit_message,auto_push:!!defaults.auto_push,auto_merge_request:!!defaults.auto_merge_request,mcp_server_name:defaults.mcp_server_name||'',mcp_failure_mode:defaults.mcp_failure_mode||'warning',git_provider:defaults.git_provider||'gitlab',agent_type:defaults.agent_type||'codex'};setStartupDefaults(loaded);setForm(current=>current.project_path?current:{...current,...loaded});if(defaults.project_path)loadBranches(defaults.project_path,true)}).catch(e=>setNotice(e.message))},[]);
-  useEffect(()=>{fetch(`${API}/api/profiles`).then(async r=>{if(!r.ok)throw Error('خواندن پروفایل‌ها ناموفق بود');setProfiles(await r.json())}).catch(e=>setNotice(e.message))},[]);
-  useEffect(()=>{refreshAgentStatus()},[form.agent_type]);
-  useEffect(()=>{fetch(`${API}/api/tasks`).then(async r=>{if(!r.ok)throw Error('خواندن سشن‌ها ناموفق بود');const items=await r.json();setSessions(items);const savedId=localStorage.getItem(activeSessionStorageKey)||(workspaceId==='primary'?localStorage.getItem('taskloom-active-session'):null);const active=items.find(item=>item.id===savedId);if(active)setTask(active)}).catch(e=>setNotice(e.message))},[]);
-  useEffect(()=>{if(!task||['passed','failed','blocked','stopped'].includes(task.status)||task.status==='done'||typeof EventSource==='undefined')return;const events=new EventSource(`${API}/api/tasks/${task.id}/events`);events.onmessage=e=>{const next=JSON.parse(e.data);rememberTask(next);if(['passed','failed','blocked','stopped'].includes(next.status))events.close()};events.onerror=()=>events.close();return()=>events.close()},[task?.id,task?.status]);
-  useEffect(()=>{let cancelled=false;async function refreshTasks(){try{const r=await fetch(`${API}/api/tasks`);if(!r.ok)return;const items=await r.json();if(cancelled)return;setSessions(items);setTask(current=>{if(!current)return current;return items.find(item=>item.id===current.id)||current})}catch{}}const timer=setInterval(refreshTasks,1400);return()=>{cancelled=true;clearInterval(timer)}},[]);
+  useEffect(()=>{if(!active)return;fetch(`${API}/api/defaults`).then(async r=>{if(!r.ok)throw Error('خواندن پیش‌فرض‌ها ناموفق بود');const defaults=await r.json();const loaded={...initial,project_path:defaults.project_path||'',guide_paths:(defaults.guide_paths||[]).join('\n'),base_branch:defaults.base_branch||'main',test_command:defaults.test_command||'',test_working_directory:defaults.test_working_directory||'',test_setup_enabled:!!defaults.test_setup_enabled,auto_commit:!!defaults.auto_commit,auto_generate_commit_message:!!defaults.auto_generate_commit_message,auto_push:!!defaults.auto_push,auto_merge_request:!!defaults.auto_merge_request,mcp_server_name:defaults.mcp_server_name||'',mcp_failure_mode:defaults.mcp_failure_mode||'warning',git_provider:defaults.git_provider||'gitlab',agent_type:defaults.agent_type||'codex'};setStartupDefaults(loaded);setForm(current=>current.project_path?current:{...current,...loaded});if(defaults.project_path)loadBranches(defaults.project_path,true)}).catch(e=>setNotice(e.message))},[active]);
+  useEffect(()=>{if(!active)return;fetch(`${API}/api/profiles`).then(async r=>{if(!r.ok)throw Error('خواندن پروفایل‌ها ناموفق بود');setProfiles(await r.json())}).catch(e=>setNotice(e.message))},[active]);
+  useEffect(()=>{if(active)refreshAgentStatus()},[active,form.agent_type]);
+  useEffect(()=>{if(!active)return;fetch(`${API}/api/tasks`).then(async r=>{if(!r.ok)throw Error('خواندن سشن‌ها ناموفق بود');const items=await r.json();setSessions(items);const savedId=localStorage.getItem(activeSessionStorageKey)||(workspaceId==='primary'?localStorage.getItem('taskloom-active-session'):null);const active=items.find(item=>item.id===savedId);if(active)setTask(active)}).catch(e=>setNotice(e.message))},[active]);
+  useEffect(()=>{if(!active||!task||['passed','failed','blocked','stopped'].includes(task.status)||task.status==='done'||typeof EventSource==='undefined')return;const events=new EventSource(`${API}/api/tasks/${task.id}/events`);events.onmessage=e=>{const next=JSON.parse(e.data);rememberTask(next);if(['passed','failed','blocked','stopped'].includes(next.status))events.close()};events.onerror=()=>events.close();return()=>events.close()},[active,task?.id,task?.status]);
+  useEffect(()=>{if(!active)return;let cancelled=false,inFlight=false;async function refreshTasks(){if(document.hidden||inFlight)return;inFlight=true;try{const r=await fetch(`${API}/api/tasks`);if(!r.ok)return;const items=await r.json();if(cancelled)return;setSessions(items);setTask(current=>{if(!current)return current;return items.find(item=>item.id===current.id)||current})}catch{}finally{inFlight=false}}const timer=setInterval(refreshTasks,10000);return()=>{cancelled=true;clearInterval(timer)}},[active]);
   useEffect(()=>{const panel=outputRef.current;if(panel&&task&&['queued','running'].includes(task.status))panel.scrollTop=panel.scrollHeight},[task?.live_output,task?.live_response]);
   useEffect(()=>{document.querySelectorAll('.chat-history').forEach(history=>history.scrollTo({top:history.scrollHeight,behavior:'smooth'}))},[task?.id,task?.messages?.length,task?.live_response,task?.status]);
   useEffect(()=>{if(task)setTodoTarget({session_id:task.id,project_path:task.project_path,branch:task.branch})},[task?.id]);
@@ -185,7 +189,7 @@ function TaskWorkspace({workspaceId,onIdentityChange}){
   const agentTypeControl=<label className="agent-type">Agent<select name="agent_type" value={form.agent_type} onChange={update} disabled={!!running} aria-describedby={`agent-type-help-${workspaceId}`}><option value="codex">Codex</option><option value="claude">Claude Code</option></select><small id={`agent-type-help-${workspaceId}`}>برای هر سشن پس از شروع ثابت می‌ماند</small></label>;
   return <div className="app" dir="rtl">
     <header><div className="brand"><span className="logo"><Sparkles size={20}/></span><div><b>Taskloom</b><small>Agent delivery console</small></div></div><div className="header-status"><button className="todo-open" type="button" onClick={()=>setShowTodoModal(true)}>کارهای بعدی {pendingTodoCount?`(${pendingTodoCount})`:''}</button><div className="online" title="نمونهٔ فعال Taskloom"><i/> {window.location.host||`${selectedAgentLabel} محلی`}</div></div></header>
-    <WorkspaceSidebar projectPath={task?.project_path||form.project_path} refreshKey={`${task?.status||''}:${task?.diff?.length||0}:${task?.changed_files?.join('|')||''}`}/>
+    <WorkspaceSidebar active={active} projectPath={task?.project_path||form.project_path} refreshKey={`${task?.status||''}:${task?.diff?.length||0}:${task?.changed_files?.join('|')||''}`}/>
     <main>
       <GitTaskList api={API} projectPath={form.project_path} refreshKey={`${branchData.current}:${branchData.branches.length}`} onSelect={taskId=>setForm(current=>({...current,task_id:taskId}))}/>
       {/*<section className="intro"><div><span className="eyebrow"><Bot size={15}/></span><p></p></div><div className="orb"><Bot size={46}/></div></section>*/}
@@ -247,18 +251,79 @@ function TaskWorkspace({workspaceId,onIdentityChange}){
   </div>
 }
 
+function CreateTaskPage({onCreated}){
+  const {t}=useTranslation();
+  const [form,setForm]=useState({title:'',description:'',project_id:'',priority:'medium'});
+  const [projects,setProjects]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [saving,setSaving]=useState(false);
+  const [error,setError]=useState('');
+  const [reloadKey,setReloadKey]=useState(0);
+  useEffect(()=>{
+    let cancelled=false;
+    setLoading(true);
+    setError('');
+    fetch(`${API}/api/sdlc/projects`).then(async response=>{
+      const data=await response.json();
+      if(!response.ok)throw Error(apiError(data.detail,'دریافت پروژه‌ها ناموفق بود'));
+      if(!Array.isArray(data))throw Error('پاسخ دریافت پروژه‌ها نامعتبر بود');
+      if(!cancelled)setProjects(data.filter(project=>project.enabled&&project.sdlc_enabled));
+    }).catch(err=>{if(!cancelled)setError(err.message)}).finally(()=>{if(!cancelled)setLoading(false)});
+    return()=>{cancelled=true};
+  },[reloadKey]);
+  async function submit(event){
+    event.preventDefault();
+    if(saving||!form.title.trim()||!form.description.trim()||!form.project_id)return;
+    setSaving(true);setError('');
+    try{
+      const response=await fetch(`${API}/api/sdlc/tasks`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:form.title.trim(),description:form.description.trim(),project_id:form.project_id,priority:form.priority})});
+      const data=await response.json();
+      if(!response.ok)throw Error(apiError(data.detail,'ایجاد تسک ناموفق بود'));
+      setForm({title:'',description:'',project_id:'',priority:'medium'});
+      onCreated();
+    }catch(err){setError(err.message)}finally{setSaving(false)}
+  }
+  const selectedProject=projects.find(project=>project.id===form.project_id);
+  const stages=selectedProject?.workflow?.stages||[];
+  return <main className="create-task-page">
+    <div className="create-task-heading"><span className="create-task-icon"><Plus size={22}/></span><div><h1>{t('create_task')}</h1><p>{t('new_task_info')}</p></div></div>
+    <form className="create-task-card" onSubmit={submit} aria-busy={saving}>
+      <label htmlFor="new-task-title">{t('task_title_field')}</label>
+      <input id="new-task-title" type="text" maxLength={200} required value={form.title} onChange={event=>setForm(current=>({...current,title:event.target.value}))} placeholder={t('task_title_placeholder')}/>
+      <label htmlFor="new-task-description">{t('task_description_field')}</label>
+      <textarea id="new-task-description" required maxLength={10000} value={form.description} onChange={event=>setForm(current=>({...current,description:event.target.value}))} placeholder={t('task_text_placeholder')} rows={7}/>
+      <div className="create-task-row">
+        <div>
+          <label htmlFor="new-task-project">{t('project')}</label>
+          <select id="new-task-project" required value={form.project_id} onChange={event=>setForm(current=>({...current,project_id:event.target.value}))} disabled={loading||saving}><option value="">{t('select_project')}</option>{projects.map(project=><option key={project.id} value={project.id}>{project.name}</option>)}</select>
+        </div>
+        <div>
+          <label htmlFor="new-task-priority">{t('priority_field')}</label>
+          <select id="new-task-priority" value={form.priority} onChange={event=>setForm(current=>({...current,priority:event.target.value}))} disabled={saving}>
+            <option value="low">{t('priority_low')}</option>
+            <option value="medium">{t('priority_medium')}</option>
+            <option value="high">{t('priority_high')}</option>
+            <option value="critical">{t('priority_critical')}</option>
+          </select>
+        </div>
+      </div>
+      {stages.length>0&&<div className="create-task-pipeline"><small>{t('execution_stages_in_project')}</small><div className="create-task-pipeline-stages">{stages.map((stage,index)=><span key={stage}>{index>0&&<i>→</i>}{stageLabel(stage,t,DEFAULT_STAGE_CATALOG)}</span>)}</div></div>}
+      {error&&<p role="alert" className="create-task-error">{error}</p>}
+      {!loading&&projects.length===0&&!error&&<p role="status">پروژهٔ فعال با SDLC پیدا نشد. ابتدا در بخش پلتفرم SDLC پروژه بسازید.</p>}
+      {!loading&&error&&projects.length===0&&<button type="button" className="create-task-retry" onClick={()=>setReloadKey(key=>key+1)}>تلاش دوباره</button>}
+      <button type="submit" className="create-task-submit" disabled={saving||loading||!form.title.trim()||!form.description.trim()||!form.project_id}>{saving?'در حال ایجاد…':t('create_and_start_analysis')}</button>
+    </form>
+  </main>;
+}
+
 function App(){
   const [workspaces,setWorkspaces]=useState(loadWorkspaces);
   const [activeWorkspace,setActiveWorkspace]=useState(()=>localStorage.getItem('taskloom-active-workspace')||loadWorkspaces()[0].id);
   const [view,setView]=useState('sdlc');
-  const [newTask,setNewTask]=useState({title:'',description:'',project:''});
   const [dashboardTasks,setDashboardTasks]=useState([]);
   const [dashboardLoading,setDashboardLoading]=useState(false);
   const [dashboardError,setDashboardError]=useState('');
   const [boardAssignments,setBoardAssignments]=useState(loadBoardAssignments);
-  const [roleKnowledge,setRoleKnowledge]=useState({analyst:'',developer:'',tester:'',product_owner:''});
-  const [roleKnowledgeSaving,setRoleKnowledgeSaving]=useState(false);
-  const [roleKnowledgeNotice,setRoleKnowledgeNotice]=useState('');
   const [theme,setTheme]=useState(()=>getInitialTheme(localStorage,window.matchMedia('(prefers-color-scheme: dark)').matches));
   const [menuCollapsed,setMenuCollapsed]=useState(()=>{const saved=localStorage.getItem('taskloom-admin-menu-collapsed');return saved===null?window.innerWidth<=760:saved==='true'});
   const {t, language, direction} = useTranslation();
@@ -267,10 +332,8 @@ function App(){
   useEffect(()=>{localStorage.setItem('taskloom-active-workspace',activeWorkspace)},[activeWorkspace]);
   useEffect(()=>{localStorage.setItem('taskloom-admin-menu-collapsed',String(menuCollapsed))},[menuCollapsed]);
   useEffect(()=>{localStorage.setItem(boardStorageKey,JSON.stringify(boardAssignments))},[boardAssignments]);
-  useEffect(()=>{if(view!=='roles')return;let cancelled=false;fetch(`${API}/api/role-knowledge`).then(async response=>{const data=await response.json();if(!response.ok)throw Error(apiError(data.detail,'خواندن مسیرهای دانش ناموفق بود'));if(!cancelled)setRoleKnowledge(data)}).catch(error=>{if(!cancelled)setRoleKnowledgeNotice(error.message)});return()=>{cancelled=true}},[view]);
-  useEffect(()=>{if(view==='tasks'||view==='sdlc'||view==='releases')return;let cancelled=false;async function refresh(){try{const response=await fetch(`${API}/api/tasks`);if(!response.ok)throw Error('دریافت تسک‌ها ناموفق بود');const items=await response.json();if(!cancelled){setDashboardTasks(items);setBoardAssignments(current=>({...Object.fromEntries(items.map(item=>[item.id,item.role||'analyst'])),...current}));setDashboardError('')}}catch(error){if(!cancelled)setDashboardError(error.message)}finally{if(!cancelled)setDashboardLoading(false)}}setDashboardLoading(true);refresh();const timer=setInterval(refresh,5000);return()=>{cancelled=true;clearInterval(timer)}},[view]);
+  useEffect(()=>{if(view!=='overview')return;let cancelled=false;async function refresh(){if(document.hidden)return;try{const response=await fetch(`${API}/api/tasks`);if(!response.ok)throw Error('دریافت تسک‌ها ناموفق بود');const items=await response.json();if(!cancelled){setDashboardTasks(items);setBoardAssignments(current=>({...Object.fromEntries(items.map(item=>[item.id,item.role||'analyst'])),...current}));setDashboardError('')}}catch(error){if(!cancelled)setDashboardError(error.message)}finally{if(!cancelled)setDashboardLoading(false)}}setDashboardLoading(true);refresh();const timer=setInterval(refresh,15000);return()=>{cancelled=true;clearInterval(timer)}},[view]);
   async function refreshDashboard(){setDashboardLoading(true);try{const response=await fetch(`${API}/api/tasks`);if(!response.ok)throw Error('دریافت تسک‌ها ناموفق بود');setDashboardTasks(await response.json());setDashboardError('')}catch(error){setDashboardError(error.message)}finally{setDashboardLoading(false)}}
-  async function saveRoleKnowledge(){setRoleKnowledgeSaving(true);setRoleKnowledgeNotice('');try{const response=await fetch(`${API}/api/role-knowledge`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(roleKnowledge)});const data=await response.json();if(!response.ok)throw Error(apiError(data.detail,'ذخیره مسیرهای دانش ناموفق بود'));setRoleKnowledge(data);setRoleKnowledgeNotice('مسیرهای دانش ذخیره شدند.')}catch(error){setRoleKnowledgeNotice(error.message)}finally{setRoleKnowledgeSaving(false)}}
   async function moveBoardTask(taskId,stage){const previous=boardAssignments[taskId]||dashboardTasks.find(task=>task.id===taskId)?.role||'analyst';setBoardAssignments(current=>({...current,[taskId]:stage}));try{const response=await fetch(`${API}/api/tasks/${taskId}/role`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({role:stage})});const data=await response.json();if(!response.ok)throw Error(apiError(data.detail,'تغییر نقش تسک ناموفق بود'));setDashboardTasks(current=>current.map(task=>task.id===taskId?data:task))}catch(error){setBoardAssignments(current=>({...current,[taskId]:previous}));setDashboardError(error.message)}}
   function addWorkspace(){const next=newWorkspace(workspaces.length+1);setWorkspaces(current=>[...current,next]);setActiveWorkspace(next.id)}
   function closeWorkspace(id,e){e.stopPropagation();if(workspaces.length===1)return;const index=workspaces.findIndex(item=>item.id===id),remaining=workspaces.filter(item=>item.id!==id);setWorkspaces(remaining);localStorage.removeItem(`taskloom-workspace-${id}-state`);localStorage.removeItem(`taskloom-workspace-${id}-active-session`);if(activeWorkspace===id)setActiveWorkspace(remaining[Math.max(0,index-1)].id)}
@@ -281,12 +344,12 @@ function App(){
     <header className="app-topbar"><div className="app-topbar-title"><span className="app-topbar-icon"><Sparkles size={17}/></span><strong>{view==='overview'?t('overview'):view==='tasks'?t('tasks'):view==='create-task'?t('create_task'):view==='roles'?t('roles'):view==='releases'?t('release_management'):t('sdlc_platform')}</strong></div><div className="app-topbar-actions"><Clock/><LanguageSelector className="language-selector"/><div className="theme-color-picker"><button type="button" className={`theme-color-btn ${accentColor==='green'?'active':''}`} style={{background:'var(--green-9)'}} onClick={()=>setAccentColor('green')} title={t('theme_green')} aria-label={t('theme_green')}/><button type="button" className={`theme-color-btn ${accentColor==='blue'?'active':''}`} style={{background:'var(--blue-9)'}} onClick={()=>setAccentColor('blue')} title={t('theme_blue')} aria-label={t('theme_blue')}/><button type="button" className={`theme-color-btn ${accentColor==='orange'?'active':''}`} style={{background:'var(--orange-9)'}} onClick={()=>setAccentColor('orange')} title={t('theme_orange')} aria-label={t('theme_orange')}/><button type="button" className={`theme-color-btn ${accentColor==='red'?'active':''}`} style={{background:'var(--red-9)'}} onClick={()=>setAccentColor('red')} title={t('theme_red')} aria-label={t('theme_red')}/><button type="button" className={`theme-color-btn ${accentColor==='purple'?'active':''}`} style={{background:'var(--purple-9)'}} onClick={()=>setAccentColor('purple')} title={t('theme_purple')} aria-label={t('theme_purple')}/></div><button className="theme-toggle" type="button" onClick={()=>setTheme(nextTheme(theme))} aria-label={theme==='dark'?t('enable_light_theme'):t('enable_dark_theme')} aria-pressed={theme==='dark'}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}<span>{theme==='dark'?t('light'):t('dark')}</span></button></div></header>
     <aside className="admin-menu" aria-label={t('main_menu')}>
       <div className="admin-menu-header"><span className="admin-menu-mark"><Bot size={19}/></span><div className="admin-menu-name"><strong>Taskloom</strong><small>{t('management_dashboard')}</small></div><button type="button" className="admin-menu-toggle" onClick={()=>setMenuCollapsed(value=>!value)} aria-label={menuCollapsed?t('open_menu'):t('close_menu')} aria-expanded={!menuCollapsed} title={menuCollapsed?t('open_menu'):t('close_menu')}><Menu size={20}/></button></div>
-      <nav className="admin-menu-nav" aria-label={t('dashboard_sections')}><span className="admin-menu-section">{t('main_menu')}</span><button type="button" className={`admin-menu-item ${view==='overview'?'active':''}`} aria-current={view==='overview'?'page':undefined} title={t('overview')} onClick={()=>setView('overview')}><LayoutDashboard size={19}/><span>{t('overview')}</span></button><button type="button" className={`admin-menu-item ${view==='tasks'?'active':''}`} aria-current={view==='tasks'?'page':undefined} title={t('tasks')} onClick={()=>setView('tasks')}><ClipboardList size={19}/><span>{t('tasks')}</span></button><button type="button" className={`admin-menu-item ${view==='create-task'?'active':''}`} aria-current={view==='create-task'?'page':undefined} title={t('create_task')} onClick={()=>setView('create-task')}><Plus size={19}/><span>{t('create_task')}</span></button><button type="button" className={`admin-menu-item ${view==='roles'?'active':''}`} aria-current={view==='roles'?'page':undefined} title={t('roles')} onClick={()=>setView('roles')}><Users size={19}/><span>{t('roles')}</span></button><button type="button" className={`admin-menu-item ${view==='sdlc'?'active':''}`} aria-current={view==='sdlc'?'page':undefined} title={t('sdlc_platform')} onClick={()=>setView('sdlc')}><BarChart3 size={19}/><span>{t('sdlc_platform')}</span></button><button type="button" className={`admin-menu-item ${view==='releases'?'active':''}`} aria-current={view==='releases'?'page':undefined} title={t('release_management')} onClick={()=>setView('releases')}><Package size={19}/><span>{t('release_management')}</span></button></nav>
+      <nav className="admin-menu-nav" aria-label={t('dashboard_sections')}><span className="admin-menu-section">{t('main_menu')}</span><button type="button" className={`admin-menu-item ${view==='overview'?'active':''}`} aria-current={view==='overview'?'page':undefined} title={t('overview')} onClick={()=>setView('overview')}><LayoutDashboard size={19}/><span>{t('overview')}</span></button><button type="button" className={`admin-menu-item ${view==='tasks'?'active':''}`} aria-current={view==='tasks'?'page':undefined} title={t('nav_task_stack')} onClick={()=>setView('tasks')}><ClipboardList size={19}/><span>{t('nav_task_stack')}</span></button><button type="button" className={`admin-menu-item ${view==='create-task'?'active':''}`} aria-current={view==='create-task'?'page':undefined} title={t('create_task')} onClick={()=>setView('create-task')}><Plus size={19}/><span>{t('create_task')}</span></button><button type="button" className={`admin-menu-item ${view==='roles'?'active':''}`} aria-current={view==='roles'?'page':undefined} title={t('roles')} onClick={()=>setView('roles')}><Users size={19}/><span>{t('roles')}</span></button><button type="button" className={`admin-menu-item ${view==='sdlc'?'active':''}`} aria-current={view==='sdlc'?'page':undefined} title={t('sdlc_platform')} onClick={()=>setView('sdlc')}><BarChart3 size={19}/><span>{t('sdlc_platform')}</span></button><button type="button" className={`admin-menu-item ${view==='releases'?'active':''}`} aria-current={view==='releases'?'page':undefined} title={t('release_management')} onClick={()=>setView('releases')}><Package size={19}/><span>{t('release_management')}</span></button></nav>
     </aside>
-    {view!=='tasks'&&<div className="dashboard-pane">{view==='create-task'?<main className="create-task-page"><div className="create-task-heading"><span className="create-task-icon"><Plus size={22}/></span><div><h1>{t('create_task')}</h1><p>{t('new_task_info')}</p></div></div><div className="create-task-card"><label htmlFor="new-task-title">{t('title')}</label><input id="new-task-title" type="text" value={newTask.title} onChange={event=>setNewTask(current=>({...current,title:event.target.value}))} placeholder={t('task_title_placeholder')}/><label htmlFor="new-task-description">{t('text')}</label><textarea id="new-task-description" value={newTask.description} onChange={event=>setNewTask(current=>({...current,description:event.target.value}))} placeholder={t('task_text_placeholder')} rows={7}/><label htmlFor="new-task-project">{t('project')}</label><select id="new-task-project" value={newTask.project} onChange={event=>setNewTask(current=>({...current,project:event.target.value}))}><option value="">{t('select_project')}</option><option value="backend">Backend</option><option value="front">Front</option><option value="analysi">Analysi</option></select></div></main>:view==='sdlc'?<SDLCDashboard/>:view==='releases'?<ReleaseManagement/>:<DashboardPages view={view} tasks={dashboardTasks} assignments={boardAssignments} onMove={moveBoardTask} loading={dashboardLoading} error={dashboardError} onRefresh={refreshDashboard} roleKnowledge={roleKnowledge} onRoleKnowledgeChange={(role,path)=>setRoleKnowledge(current=>({...current,[role]:path}))} onSaveRoleKnowledge={saveRoleKnowledge} roleKnowledgeSaving={roleKnowledgeSaving} roleKnowledgeNotice={roleKnowledgeNotice}/>}</div>}
+    {view!=='tasks'&&<div className="dashboard-pane">{view==='create-task'?<CreateTaskPage onCreated={()=>setView('sdlc')}/>:view==='sdlc'?<SDLCDashboard/>:view==='releases'?<ReleaseManagement/>:view==='roles'?<SdlcRoles t={t}/>:<DashboardOverview tasks={dashboardTasks} assignments={boardAssignments} onMove={moveBoardTask} loading={dashboardLoading} error={dashboardError} onRefresh={refreshDashboard}/>}</div>}
     <div className="tasks-shell" hidden={view!=='tasks'}>
       <nav className="workspace-tabbar" aria-label="تب‌های کاری">{workspaces.map(item=><button type="button" key={item.id} className={`workspace-tab ${activeWorkspace===item.id?'active':''}`} onClick={()=>setActiveWorkspace(item.id)} aria-selected={activeWorkspace===item.id}><i className={item.status||'draft'}/><span>{item.title}</span>{workspaces.length>1&&<X className="workspace-tab-close" size={14} onClick={e=>closeWorkspace(item.id,e)} aria-label={`بستن ${item.title}`}/>}</button>)}<button type="button" className="workspace-tab-add" onClick={addWorkspace} title="تب کاری جدید" aria-label="تب کاری جدید"><Plus size={17}/></button></nav>
-      {workspaces.map(item=><div className="workspace-pane" key={item.id} hidden={activeWorkspace!==item.id}><TaskWorkspace workspaceId={item.id} onIdentityChange={(title,status)=>updateIdentity(item.id,title,status)}/></div>)}
+      {workspaces.map(item=><div className="workspace-pane" key={item.id} hidden={activeWorkspace!==item.id}><TaskWorkspace workspaceId={item.id} active={view==='tasks'&&activeWorkspace===item.id} onIdentityChange={(title,status)=>updateIdentity(item.id,title,status)}/></div>)}
     </div>
   </div></DirectionProvider></Theme>;
 }

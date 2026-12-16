@@ -1,6 +1,7 @@
 from enum import Enum
 from pathlib import Path
 from datetime import datetime, timezone
+from typing import Literal
 import re
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -165,6 +166,7 @@ class ProjectProfile(BaseModel):
 
 class ProjectDefaults(BaseModel):
     project_path: str
+    workspace_root: str = ""
     guide_paths: list[str] = Field(default_factory=list)
     base_branch: str = "main"
     test_command: str | None = None
@@ -349,6 +351,7 @@ class SDLCStatus(str, Enum):
     backend_running = "backend_running"
     n8n_running = "n8n_running"
     frontend_running = "frontend_running"
+    stage_running = "stage_running"  # current_stage identifies a user-defined stage
     testing = "testing"  # Reusing existing
     human_qa = "human_qa"
     pending_approval = "pending_approval"
@@ -409,6 +412,31 @@ class RepositoryConfig(BaseModel):
     github_token: str = ""        # write-only: moved into the encrypted secret store on save
     token_saved: bool = False
     clear_token: bool = False
+    provider: GitProvider = GitProvider.github
+    gitlab_url: str = "https://gitlab.com"
+    gitlab_project_id: int | None = Field(default=None, gt=0)
+    prepare_on_save: bool = False
+    install_on_prepare: bool = False
+    start_after_prepare: bool = False
+
+    @field_validator("default_branch")
+    @classmethod
+    def clean_repository_branch(cls, value: str) -> str:
+        return valid_branch_name(value.strip() or "main")
+
+    @model_validator(mode="after")
+    def validate_gitlab(self):
+        if self.provider == GitProvider.gitlab:
+            from .gitlab_integration import instance_url, repository_url, GitLabError
+            try:
+                self.gitlab_url = instance_url(self.gitlab_url)
+                if self.url:
+                    self.url = repository_url(self.url, self.gitlab_url)
+                if self.mode == RepositoryMode.create:
+                    raise ValueError("GitLab supports selecting an existing repository here")
+            except GitLabError as exc:
+                raise ValueError(str(exc)) from exc
+        return self
 
 
 ProjectRepository = RepositoryConfig  # name used by the first (project-level) version
@@ -417,6 +445,8 @@ ProjectRepository = RepositoryConfig  # name used by the first (project-level) v
 class AgentConfig(BaseModel):
     """Configuration for a specific agent type within a project"""
     enabled: bool = True
+    stage_name: str = ""
+    report_only: bool | None = None  # None preserves the built-in stage's existing behaviour
     runner: StageRunner = StageRunner.auto
     knowledge_path: str = ""
     project_path: str = ""
@@ -503,6 +533,8 @@ class ProjectWorkflowConfig(BaseModel):
     max_revision_attempts: int = 3
     require_analysis_approval: bool = False
     require_final_human_approval: bool = False
+    stage_review_roles: dict[str, str] = Field(default_factory=dict)
+    review_role_members: dict[str, str] = Field(default_factory=dict)
     auto_resume_interrupted: bool = False  # re-run a stage cut off by a server restart without asking
     # --- autonomy policy: everything defaults to the old behaviour (a human decides); each switch hands one decision to Taskloom
     auto_analysis_approval: bool = False   # skip the analysis gate when the analysis is clean (no issues, no open questions)
@@ -953,6 +985,15 @@ class StageQuestion(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
 
 
+class StageReview(BaseModel):
+    id: str
+    stage: str
+    role: str
+    member_id: str
+    final: bool = False
+    decision: Literal["pending", "approve", "revise"] = "pending"
+
+
 class SDLCTask(BaseModel):
     """SDLC-specific task model extending TaskState"""
     # Inherit all TaskState fields
@@ -979,6 +1020,7 @@ class SDLCTask(BaseModel):
     project_config_id: str = ""
     agent_results: dict[str, AgentResult] = Field(default_factory=dict)
     human_interventions: list[HumanIntervention] = Field(default_factory=list)
+    stage_review: StageReview | None = None
     revisions: list[RevisionRequest] = Field(default_factory=list)
     stage_questions: list[StageQuestion] = Field(default_factory=list)
     timeline: list[TimelineEvent] = Field(default_factory=list)
@@ -1065,9 +1107,8 @@ class StageTransitionRequest(BaseModel):
     @field_validator("stage")
     @classmethod
     def valid_stage(cls, value: str) -> str:
-        valid_stages = {"analysis", "backend", "n8n", "frontend", "qa"}
-        if value not in valid_stages:
-            raise ValueError(f"Stage must be one of: {valid_stages}")
+        if not re.fullmatch(r"[a-z][a-z0-9_-]{0,49}", value):
+            raise ValueError("Invalid stage identifier")
         return value
 
 

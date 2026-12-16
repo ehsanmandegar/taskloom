@@ -32,5 +32,5 @@ test('the builder is wired into the projects page and posts to the builder endpo
   assert.match(dashboard, /<ProjectBuilder onCreated=/);
   const form = readFileSync(new URL('./project_builder.jsx', import.meta.url), 'utf8');
   assert.match(form, /\/api\/sdlc\/project-builder/);
-  assert.match(form, /ساخت خودکار پروژه/);
+  assert.match(form, /t\('project_builder_title'\)/);
 });

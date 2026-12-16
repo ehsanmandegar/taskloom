@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, XCircle, Save, AlertCircle } from 'lucide-react';
 import { t } from './i18n';
 import RuntimeStatus from './runtime_status.jsx';
-import ProfileSelector from './profile_selector.jsx';
 import ComboSelector from './combo_selector.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -293,20 +292,6 @@ export default function ModelSettings({ projectId, onClose }) {
                             }, 2000);
                         }}
                     />
-                </section>
-
-                <section className="execution-profile">
-                    <h3>Execution Profile</h3>
-                    <p className="section-description">Configure runtime and model execution preferences for this project</p>
-                    <div style={{ marginTop: '12px', padding: '12px', background: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
-                        <ProfileSelector
-                            project={{ id: projectId, name: 'Current Project' }}
-                            onApply={(updatedProject) => {
-                                setSuccess('Profile configuration applied successfully');
-                                setTimeout(() => setSuccess(''), 3000);
-                            }}
-                        />
-                    </div>
                 </section>
 
                 {error && (

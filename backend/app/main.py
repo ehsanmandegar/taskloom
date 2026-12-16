@@ -6,9 +6,10 @@ import json
 import mimetypes
 import os
 import sys
+import time
 import uuid
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 
 from dotenv import load_dotenv
 
@@ -17,20 +18,24 @@ env_path = Path(__file__).resolve().parents[2] / ".env"
 if env_path.exists():
     load_dotenv(env_path)
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
+from .models import ProjectAISettings, StageRunner
+from .review_members import ReviewMemberName, ReviewMembers
 from .models import AgentType, BranchSwitchRequest, ChatMessage, ChatRequest, CommitRequest, GitProvider, McpFailureMode, ProjectDefaults, ProjectProfile, RenameTaskRequest, RoleKnowledgeSettings, RunStatus, TaskRequest, TaskRoleRequest, TaskState, TestSetupRequest, TodoItem, TodoRequest, valid_branch_name
-from .models import SDLCStatus, SDLCProjectConfig, AgentConfig, ProjectWorkflowConfig, SDLCTask, SDLCTaskRequest, AgentResult, HumanIntervention, RevisionRequest, SDLCTaskContext, StageTransitionRequest, HumanInterventionResponse, StageProviderConfig
+from .models import SDLCStatus, SDLCProjectConfig, AgentConfig, ProjectWorkflowConfig, SDLCTask, SDLCTaskRequest, AgentResult, HumanIntervention, RevisionRequest, SDLCTaskContext, StageTransitionRequest, HumanInterventionResponse, StageProviderConfig, RepositoryMode
 from .services import agent_account_status, codex_account_status, continue_task, create_merge_request, execute_task, generate_commit_message, git_branches, git_commit, git_push, repository, run_test_setup, switch_git_branch, task_branch_preflight, workspace_changes, workspace_diff, workspace_file, workspace_preview_path, workspace_tree
 from .services import SDLCProjectManager, SDLCTaskManager, TaskConflictError, command, OllamaDiscoveryService, ModelResolutionService, ProviderResolutionService, _ollama_coding_agent
-from . import project_builder, run_guides, run_processes
+from . import agent_settings_suggestions, db, github_integration, paths, project_builder, run_guides, run_processes, gitlab_integration, workspace_launcher
+from .stage_catalog import StageCatalog, StageDefinition, StageConflictError
 from .services import agent_executable
 from .sdlc_git import (
     GitHubError, commit_and_push, create_github_repository, create_pull_request, describe_new_repository,
-    commit_message, ensure_workspace, git_root, validate_repository,
+    commit_message, ensure_workspace, git_root, resolve_token, validate_repository,
 )
 from .git_flow import SANDBOX, GitBusyError, GitRepo, create_task_branch, GitFlowError, MergeConflictError, commit_task_work, integrate_task, record_failure, record_merge, task_branch_name
 from . import sdlc_policy as policy
@@ -98,19 +103,56 @@ def sessions_path() -> Path:
     return Path(configured).expanduser() if configured else Path.home() / ".taskloom" / "sessions.json"
 
 
+_last_task_update: str | None = None
+
+
+def _resolve_task_paths(state: TaskState) -> None:
+    state.project_path = paths.resolve(state.project_path)
+    state.role_knowledge_path = paths.resolve(state.role_knowledge_path)
+    for todo in state.todos:
+        todo.project_path = paths.resolve(todo.project_path)
+
+
+def _portable_task(state: TaskState) -> TaskState:
+    copy = state.model_copy(deep=True)
+    copy.project_path = paths.portable(copy.project_path)
+    copy.role_knowledge_path = paths.portable(copy.role_knowledge_path)
+    for todo in copy.todos:
+        todo.project_path = paths.portable(todo.project_path)
+    return copy
+
+
 def load_tasks() -> dict[str, TaskState]:
-    path = sessions_path()
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-        loaded = {run_id: TaskState.model_validate(state) for run_id, state in data.items()}
-    except (OSError, json.JSONDecodeError, ValueError):
-        # A damaged history must not prevent the local dashboard from starting.
-        return {}
+    global _last_task_update
+    if db.is_enabled():
+        try:
+            rows = db.load_tasks()
+        except Exception as exc:
+            print(f"[Taskloom] Could not load tasks from the database: {exc}", flush=True)
+            return {}
+        loaded = {}
+        for run_id, payload in rows.items():
+            marker = payload.pop("_db_updated_at", None)
+            if marker and (_last_task_update is None or marker > _last_task_update):
+                _last_task_update = marker
+            try:
+                loaded[run_id] = TaskState.model_validate(payload)
+            except ValueError:
+                continue
+    else:
+        path = sessions_path()
+        if not path.exists():
+            return {}
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            loaded = {run_id: TaskState.model_validate(state) for run_id, state in data.items()}
+        except (OSError, json.JSONDecodeError, ValueError):
+            # A damaged history must not prevent the local dashboard from starting.
+            return {}
 
     restarted = migrated = False
     for state in loaded.values():
+        _resolve_task_paths(state)
         command, working_directory = migrate_legacy_test_settings(
             Path(state.project_path), state.test_command, state.test_working_directory
         )
@@ -134,12 +176,18 @@ def load_tasks() -> dict[str, TaskState]:
 
 
 def save_tasks(states: dict[str, TaskState]) -> None:
+    if db.is_enabled():
+        try:
+            db.save_tasks({run_id: _portable_task(state).model_dump(mode="json") for run_id, state in states.items()})
+        except Exception as exc:
+            raise HTTPException(500, f"Could not save task sessions: {exc}") from exc
+        return
     path = sessions_path()
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(path.suffix + ".tmp")
         temporary.write_text(
-            json.dumps({run_id: state.model_dump(mode="json") for run_id, state in states.items()}, ensure_ascii=False, indent=2),
+            json.dumps({run_id: _portable_task(state).model_dump(mode="json") for run_id, state in states.items()}, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         temporary.replace(path)
@@ -149,6 +197,34 @@ def save_tasks(states: dict[str, TaskState]) -> None:
 
 tasks: dict[str, TaskState] = load_tasks()
 task_workers: dict[str, asyncio.Task] = {}
+TASK_SYNC_SECONDS = 5.0
+_last_task_sync = 0.0
+
+
+def refresh_tasks() -> None:
+    """Merge tasks written by other app instances that share the database."""
+    global _last_task_sync, _last_task_update
+    if not db.is_enabled():
+        return
+    now = time.monotonic()
+    if now - _last_task_sync < TASK_SYNC_SECONDS:
+        return
+    _last_task_sync = now
+    try:
+        rows = db.load_tasks(_last_task_update)
+    except Exception as exc:
+        print(f"[Taskloom] Could not refresh tasks from the database: {exc}", flush=True)
+        return
+    for run_id, payload in rows.items():
+        marker = payload.pop("_db_updated_at", None)
+        if marker and (_last_task_update is None or marker > _last_task_update):
+            _last_task_update = marker
+        try:
+            state = TaskState.model_validate(payload)
+            _resolve_task_paths(state)
+            tasks[run_id] = state
+        except ValueError:
+            continue
 
 
 def track_worker(run_id: str, worker: asyncio.Task | None) -> None:
@@ -170,12 +246,15 @@ DEFAULT_GUIDE_NAME = "04-taskloom-project-contract.md"
 def _default_project_path() -> Path:
     configured = os.getenv("DWS_PROJECT_PATH")
     if configured:
-        candidate = Path(configured).expanduser().resolve()
+        candidate = Path(paths.resolve(configured)).expanduser().resolve()
         if candidate.is_dir() and (candidate / ".git").exists():
             return candidate
     configured = os.getenv("TASKLOOM_DEFAULT_PROJECT_PATH")
     if configured:
-        return Path(configured).expanduser().resolve()
+        return Path(paths.resolve(configured)).expanduser().resolve()
+    workspace = paths.workspace_root()
+    if (workspace / DEFAULT_GUIDE_NAME).is_file() and (workspace / ".git").exists():
+        return workspace
     dws = Path(r"E:\dws")
     if dws.is_dir() and (dws / ".git").exists():
         return dws.resolve()
@@ -192,7 +271,7 @@ def project_defaults() -> ProjectDefaults:
     project_path = _default_project_path()
     configured_dws = os.getenv("DWS_PROJECT_PATH")
     is_dws = project_path.name.casefold() == "dws" or bool(
-        configured_dws and Path(configured_dws).expanduser().resolve() == project_path
+        configured_dws and Path(paths.resolve(configured_dws)).expanduser().resolve() == project_path
     )
     configured_guides = os.getenv("TASKLOOM_DEFAULT_GUIDE_PATHS")
     if configured_guides is not None:
@@ -245,6 +324,7 @@ def project_defaults() -> ProjectDefaults:
 
     return ProjectDefaults(
         project_path=str(project_path),
+        workspace_root=str(paths.workspace_root()),
         guide_paths=guide_paths,
         base_branch=base_branch,
         test_command=test_command,
@@ -267,7 +347,26 @@ def role_knowledge_path() -> Path:
     return Path(configured).expanduser() if configured else Path.home() / ".taskloom" / "role-knowledge.json"
 
 
+def _portable_role_knowledge(settings: RoleKnowledgeSettings) -> RoleKnowledgeSettings:
+    portable = settings.model_copy(deep=True)
+    for role in portable.model_dump():
+        setattr(portable, role, paths.portable(getattr(portable, role)))
+    return portable
+
+
 def load_role_knowledge() -> RoleKnowledgeSettings:
+    settings = _read_role_knowledge()
+    for role in settings.model_dump():
+        setattr(settings, role, paths.resolve(getattr(settings, role)))
+    return settings
+
+
+def _read_role_knowledge() -> RoleKnowledgeSettings:
+    if db.is_enabled():
+        try:
+            return RoleKnowledgeSettings.model_validate(db.load_role_knowledge())
+        except Exception as exc:
+            raise HTTPException(500, f"Could not read role knowledge settings: {exc}") from exc
     path = role_knowledge_path()
     if not path.exists():
         return RoleKnowledgeSettings()
@@ -285,16 +384,25 @@ async def get_role_knowledge():
 @app.put("/api/role-knowledge", response_model=RoleKnowledgeSettings)
 async def put_role_knowledge(settings: RoleKnowledgeSettings):
     for role, raw in settings.model_dump().items():
-        if raw and not Path(raw).expanduser().is_dir():
-            raise HTTPException(422, f"Knowledge root for {role} must be an existing directory: {raw}")
-    path = role_knowledge_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(settings.model_dump_json(indent=2), encoding="utf-8")
-        temporary.replace(path)
-    except OSError as exc:
-        raise HTTPException(500, f"Could not save role knowledge settings: {exc}") from exc
+        resolved = paths.resolve(raw)
+        setattr(settings, role, resolved)
+        if resolved and not Path(resolved).expanduser().is_dir():
+            raise HTTPException(422, f"Knowledge root for {role} must be an existing directory: {resolved}")
+    portable = _portable_role_knowledge(settings)
+    if db.is_enabled():
+        try:
+            db.save_role_knowledge(portable.model_dump())
+        except Exception as exc:
+            raise HTTPException(500, f"Could not save role knowledge settings: {exc}") from exc
+    else:
+        path = role_knowledge_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            temporary = path.with_suffix(path.suffix + ".tmp")
+            temporary.write_text(portable.model_dump_json(indent=2), encoding="utf-8")
+            temporary.replace(path)
+        except OSError as exc:
+            raise HTTPException(500, f"Could not save role knowledge settings: {exc}") from exc
     for state in tasks.values():
         state.role_knowledge_path = getattr(settings, state.role.value)
     save_tasks(tasks)
@@ -310,6 +418,8 @@ def load_profiles() -> dict[str, ProjectProfile]:
         profiles = {name: ProjectProfile.model_validate(profile) for name, profile in data.items()}
     except (OSError, json.JSONDecodeError, ValueError) as exc:
         raise HTTPException(500, f"Could not read project profiles: {exc}") from exc
+    for profile in profiles.values():
+        profile.project_path = paths.resolve(profile.project_path)
     migrated = False
     for profile in profiles.values():
         command, working_directory = migrate_legacy_test_settings(
@@ -325,10 +435,15 @@ def load_profiles() -> dict[str, ProjectProfile]:
 
 def save_profiles(profiles: dict[str, ProjectProfile]) -> None:
     path = profiles_path()
+    portable = {}
+    for name, value in profiles.items():
+        copy = value.model_copy(deep=True)
+        copy.project_path = paths.portable(copy.project_path)
+        portable[name] = copy
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_suffix(path.suffix + ".tmp")
-        temporary.write_text(json.dumps({name: value.model_dump() for name, value in profiles.items()}, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary.write_text(json.dumps({name: value.model_dump() for name, value in portable.items()}, ensure_ascii=False, indent=2), encoding="utf-8")
         temporary.replace(path)
     except OSError as exc:
         raise HTTPException(500, f"Could not save project profiles: {exc}") from exc
@@ -360,8 +475,27 @@ async def defaults():
     return project_defaults()
 
 
+class WorkspaceRootSettings(BaseModel):
+    workspace_root: str = Field(min_length=1, max_length=2000)
+
+
+@app.get("/api/workspace-root")
+async def get_workspace_root():
+    return paths.workspace_root_info()
+
+
+@app.put("/api/workspace-root")
+async def put_workspace_root(settings: WorkspaceRootSettings):
+    try:
+        paths.save_workspace_root(settings.workspace_root)
+    except (OSError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return paths.workspace_root_info()
+
+
 @app.get("/api/tasks", response_model=list[TaskState])
 async def list_tasks():
+    refresh_tasks()
     return list(reversed(list(tasks.values())))
 
 
@@ -805,6 +939,8 @@ async def delete_task(run_id: str):
 
     remaining = {task_id: task for task_id, task in tasks.items() if task_id != run_id}
     save_tasks(remaining)
+    if db.is_enabled():
+        db.delete_task(run_id)
     tasks.pop(run_id, None)
     task_workers.pop(run_id, None)
 
@@ -955,6 +1091,21 @@ sdlc_project_manager = SDLCProjectManager()
 sdlc_task_manager = SDLCTaskManager()
 
 
+@app.get("/api/sdlc/stages")
+async def list_shared_stages():
+    return StageCatalog(sdlc_project_manager.data_dir.parent / "stages.json").list()
+
+
+@app.post("/api/sdlc/stages", status_code=201)
+async def create_shared_stage(stage: StageDefinition):
+    try:
+        return StageCatalog(sdlc_project_manager.data_dir.parent / "stages.json").create(stage)
+    except StageConflictError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(500, "ذخیرهٔ مرحلهٔ مشترک ناموفق بود.") from exc
+
+
 @app.get("/api/sdlc/projects", response_model=list[SDLCProjectConfig])
 async def list_sdlc_projects():
     """List all SDLC project configurations"""
@@ -976,6 +1127,41 @@ async def build_sdlc_project(request: project_builder.BuildRequest):
         raise HTTPException(500, f"Could not build the project: {exc}") from exc
 
 
+@app.post("/api/sdlc/agent-settings/{stage}/suggestions")
+async def suggest_agent_settings(stage: str, project: SDLCProjectConfig):
+    """Inspect an unsaved stage configuration without preparing or changing its repository."""
+    agent = project.agents.get(stage)
+    if not agent:
+        raise HTTPException(404, "عامل این مرحله پیدا نشد.")
+    folder_path = project.stage_path(stage).strip()
+    if not folder_path:
+        raise HTTPException(400, "مسیر پروژه یا ریپوی این مرحله را مشخص کنید.")
+    repo = project.stage_repository(stage)
+    try:
+        folder = Path(folder_path).expanduser().resolve()
+        if repo.mode != RepositoryMode.none and repo.url:
+            if repo.provider == GitProvider.gitlab:
+                token = gitlab_integration.token_for(sdlc_project_manager.secrets, repo.gitlab_url)
+            else:
+                token = repo.github_token
+                saved = sdlc_project_manager.get_project(project.id)
+                if not token and not repo.clear_token and saved:
+                    saved_repo = saved.stage_repository(stage)
+                    if saved_repo.provider == GitProvider.github and saved_repo.url == repo.url:
+                        token = sdlc_project_manager.github_token(project.id, stage)
+                token = resolve_token(token or github_integration.token_for(sdlc_project_manager.secrets))
+            source = await agent_settings_suggestions.remote_source(repo, token, stage)
+        else:
+            if not folder.is_dir():
+                raise HTTPException(400, "پوشهٔ پروژه پیدا نشد. مسیر محلی یا ریپوی این مرحله را بررسی کنید.")
+            source = await agent_settings_suggestions.local_source(folder, stage)
+    except (GitHubError, gitlab_integration.GitLabError, agent_settings_suggestions.SuggestionError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except (OSError, ValueError, RuntimeError) as exc:
+        raise HTTPException(400, "خواندن فایل‌های پروژه ممکن نبود.") from exc
+    return agent_settings_suggestions.suggest(folder, source, stage, agent.stage_name or stage, project.name)
+
+
 @app.get("/api/sdlc/projects/{project_id}", response_model=SDLCProjectConfig)
 async def get_sdlc_project(project_id: str):
     """Get SDLC project configuration by ID"""
@@ -986,12 +1172,13 @@ async def get_sdlc_project(project_id: str):
 
 
 @app.post("/api/sdlc/projects", response_model=SDLCProjectConfig)
-async def create_sdlc_project(project: SDLCProjectConfig):
+async def create_sdlc_project(project: SDLCProjectConfig, request: Request):
     """Create new SDLC project configuration"""
     # Check if project already exists
     existing = sdlc_project_manager.get_project(project.id)
     if existing:
         raise HTTPException(409, f"Project {project.id} already exists. Use PUT to update.")
+    validate_review_settings(project, request)
     
     try:
         sdlc_project_manager.save_project(project)
@@ -1001,7 +1188,7 @@ async def create_sdlc_project(project: SDLCProjectConfig):
 
 
 @app.put("/api/sdlc/projects/{project_id}", response_model=SDLCProjectConfig)
-async def update_sdlc_project(project_id: str, project: SDLCProjectConfig):
+async def update_sdlc_project(project_id: str, project: SDLCProjectConfig, request: Request):
     """Update existing SDLC project configuration"""
     # Verify project exists
     existing = sdlc_project_manager.get_project(project_id)
@@ -1011,6 +1198,11 @@ async def update_sdlc_project(project_id: str, project: SDLCProjectConfig):
     # Ensure ID consistency
     if project.id != project_id:
         raise HTTPException(400, "Project ID cannot be changed")
+    validate_review_settings(project, request, existing.workflow)
+    if sdlc_task_manager.enabled_stages(project) != sdlc_task_manager.enabled_stages(existing):
+        waiting = await sdlc_task_manager.list_tasks("human_review", project_id)
+        if any(task.stage_review for task in waiting):
+            raise HTTPException(409, "Finish the pending stage reviews before changing the enabled stages or their order")
     
     try:
         sdlc_project_manager.save_project(project)
@@ -1059,6 +1251,32 @@ def _run_target(project_id: str, stage: str) -> tuple[str, str]:
     if not cmd:
         raise HTTPException(400, f"The {stage} stage has no run command; set one in the project settings")
     return cmd, str(folder)
+
+
+@app.get("/api/sdlc/projects/{project_id}/agents/{stage}/workspace")
+async def stage_workspace(project_id: str, stage: str):
+    _, folder = _stage_folder(project_id, stage)
+    return {"path": str(folder)}
+
+
+class WorkspaceOpenRequest(BaseModel):
+    target: workspace_launcher.WorkspaceTarget
+
+
+@app.post("/api/sdlc/projects/{project_id}/agents/{stage}/workspace/open")
+async def open_stage_workspace(project_id: str, stage: str, body: WorkspaceOpenRequest, request: Request):
+    if not request.client or request.client.host not in {"127.0.0.1", "::1"}:
+        raise HTTPException(403, "باز کردن پوشه یا ویرایشگر از اتصال محلی Taskloom در دسترس است.")
+    _, folder = _stage_folder(project_id, stage)
+    try:
+        await asyncio.to_thread(workspace_launcher.open_workspace, folder, body.target)
+    except FileNotFoundError as exc:
+        if editor := workspace_launcher.EDITOR_NAMES.get(body.target):
+            raise HTTPException(404, f"{editor} روی این سیستم پیدا نشد.") from exc
+        raise HTTPException(404, "پوشه یا برنامهٔ مدیریت فایل پیدا نشد.") from exc
+    except OSError as exc:
+        raise HTTPException(500, "باز کردن پوشه یا ویرایشگر ممکن نبود.") from exc
+    return {"path": str(folder)}
 
 
 class RunStartRequest(BaseModel):
@@ -1169,12 +1387,19 @@ async def get_sdlc_task(task_id: str):
 @app.post("/api/sdlc/tasks", response_model=SDLCTask, status_code=202)
 async def create_sdlc_task(request: SDLCTaskRequest):
     """Create a new SDLC task and enqueue it for analysis"""
+    if sdlc_task_manager.read_only and not sdlc_task_manager.claim_data_dir():
+        raise HTTPException(
+            503,
+            "Another Taskloom server owns data/tasks. Create SDLC tasks from the server that owns this data directory."
+        )
     project = sdlc_project_manager.get_project(request.project_id)
     if not project:
         raise HTTPException(404, f"Project {request.project_id} not found")
 
     if not project.sdlc_enabled:
         raise HTTPException(400, f"Project {request.project_id} does not have SDLC enabled")
+    if not sdlc_task_manager.enabled_stages(project):
+        raise HTTPException(400, "پروژه هیچ مرحلهٔ اجرایی فعالی ندارد.")
 
     task_uuid = uuid.uuid4().hex
     sdlc_task_id = sdlc_task_manager.next_task_id("SDLC")  # SDLC-1001, ...: also the task's Git branch
@@ -1241,6 +1466,13 @@ async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest)
     try:
         if transition.force:
             # Force transition to specified stage
+            if task.stage_review:
+                raise HTTPException(409, "Use the assigned stage review to continue this task")
+            project = sdlc_task_manager.load_project(task.project_config_id)
+            if project and project.workflow.stage_review_roles and transition.stage != task.current_stage:
+                raise HTTPException(409, "Use the configured workflow to move between stages")
+            if project and transition.stage not in sdlc_task_manager.enabled_stages(project):
+                raise HTTPException(422, "The requested stage is not enabled for this project")
             await sdlc_task_manager.execute_stage(task_id, transition.stage)
         else:
             # Transition to next stage in workflow
@@ -1283,6 +1515,143 @@ def require_admin(request: Request) -> str:
     return (request.headers.get("X-Taskloom-User") or "admin").strip()[:80] or "admin"
 
 
+def review_members() -> ReviewMembers:
+    return ReviewMembers(sdlc_project_manager.data_dir.parent / "review-members.json")
+
+
+def validate_review_settings(project: SDLCProjectConfig, request: Request,
+                             previous: ProjectWorkflowConfig | None = None) -> None:
+    previous = previous or ProjectWorkflowConfig()
+    workflow = project.workflow
+    for stage, role in workflow.stage_review_roles.items():
+        if stage not in sdlc_task_manager.enabled_stages(project) or role not in workflow.review_role_members:
+            raise HTTPException(422, f"Stage {stage} must be enabled and have a reviewer assigned to role {role}")
+    if (workflow.stage_review_roles == previous.stage_review_roles
+            and workflow.review_role_members == previous.review_role_members):
+        return
+    require_admin(request)
+    roles = {row["id"] for row in StageCatalog(sdlc_project_manager.data_dir.parent / "stages.json").list()}
+    members = {row["id"] for row in review_members().list()}
+    for role, member in workflow.review_role_members.items():
+        if role not in roles or member not in members:
+            raise HTTPException(422, "Each reviewer role must refer to an existing role and member")
+
+
+@app.get("/api/sdlc/review-members")
+async def list_review_members():
+    return review_members().list()
+
+
+@app.post("/api/sdlc/review-members", status_code=201)
+async def create_review_member(body: ReviewMemberName, _: str = Depends(require_admin)):
+    try:
+        return review_members().create(body.name)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def require_reviewer(request: Request) -> dict:
+    member = review_members().authenticate(request.headers.get("X-Taskloom-Reviewer-Token", ""))
+    if not member:
+        raise HTTPException(401, "A valid reviewer key is required")
+    return member
+
+
+@app.get("/api/sdlc/reviews")
+async def list_stage_reviews(member: dict = Depends(require_reviewer)):
+    tasks = await sdlc_task_manager.list_tasks("human_review")
+    return {"member": member, "tasks": [
+        {"id": task.base_task.task_id, "project_id": task.project_config_id, "title": task.title,
+         "review": task.stage_review}
+        for task in tasks if task.stage_review and task.stage_review.decision == "pending"
+        and task.stage_review.member_id == member["id"]
+    ]}
+
+
+class StageReviewDecision(BaseModel):
+    decision: Literal["approve", "revise"]
+    feedback: str = ""
+
+
+@app.post("/api/sdlc/tasks/{task_id}/reviews/{review_id}", response_model=SDLCTask)
+async def decide_stage_review(task_id: str, review_id: str, body: StageReviewDecision,
+                              member: dict = Depends(require_reviewer)):
+    feedback = body.feedback.strip()
+    if len(feedback) > sdlc_task_manager.MAX_FEEDBACK_CHARS or (body.decision == "revise" and not feedback):
+        raise HTTPException(422, "A request for changes requires feedback of 1–4000 characters")
+    try:
+        task = await sdlc_task_manager.decide_stage_review(task_id, review_id, member["id"], member["name"],
+                                                         body.decision, feedback)
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    if not task:
+        raise HTTPException(404, "Task not found")
+    return task
+
+
+@app.exception_handler(gitlab_integration.GitLabError)
+async def gitlab_error_handler(request: Request, exc: gitlab_integration.GitLabError):
+    return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+class GitLabConnectionRequest(BaseModel):
+    url: str = "https://gitlab.com"
+    token: str = ""
+
+
+@app.get("/api/integrations/gitlab")
+async def gitlab_connection_status():
+    return gitlab_integration.status(sdlc_project_manager.secrets)
+
+
+@app.put("/api/integrations/gitlab")
+async def save_gitlab_connection(body: GitLabConnectionRequest, _: str = Depends(require_admin)):
+    return await gitlab_integration.connect(sdlc_project_manager.secrets, body.url, body.token)
+
+
+@app.delete("/api/integrations/gitlab")
+async def delete_gitlab_connection(_: str = Depends(require_admin)):
+    sdlc_project_manager.secrets.delete(gitlab_integration.CONNECTION_KEY)
+    return gitlab_integration.status(sdlc_project_manager.secrets)
+
+
+class GitHubConnectionRequest(BaseModel):
+    token: str = ""
+
+
+@app.get("/api/integrations/github")
+async def github_connection_status():
+    return github_integration.status(sdlc_project_manager.secrets)
+
+
+@app.put("/api/integrations/github")
+async def save_github_connection(body: GitHubConnectionRequest, _: str = Depends(require_admin)):
+    try:
+        return await github_integration.connect(sdlc_project_manager.secrets, body.token)
+    except GitHubError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/integrations/github")
+async def delete_github_connection(_: str = Depends(require_admin)):
+    sdlc_project_manager.secrets.delete(github_integration.CONNECTION_KEY)
+    return github_integration.status(sdlc_project_manager.secrets)
+
+
+@app.get("/api/integrations/gitlab/projects")
+async def gitlab_projects(search: str = Query("", max_length=200), page: int = Query(1, ge=1)):
+    return await gitlab_integration.projects(sdlc_project_manager.secrets, search, page)
+
+
+@app.get("/api/integrations/gitlab/projects/{project_id}/branches")
+async def gitlab_branches(project_id: int, search: str = Query("", max_length=200), page: int = Query(1, ge=1)):
+    if project_id < 1:
+        raise HTTPException(400, "Invalid GitLab project ID")
+    return await gitlab_integration.branches(sdlc_project_manager.secrets, project_id, search, page)
+
+
 _integrating: set[str] = set()  # task ids whose final approval is running right now (no duplicate merges)
 
 
@@ -1321,15 +1690,27 @@ async def integrate_sdlc_task(task: SDLCTask, project: SDLCProjectConfig | None)
     return problems
 
 
-async def finalize_approval(task_id: str, actor: str = "human", reason: str = "") -> SDLCTask:
-    """The final approval, shared by the human button and the automatic policy: merge the task branch into `develop`
-    and only after Git confirmed every merge move the task from pending_approval to done. A conflict or any Git
-    failure leaves it pending_approval (HTTP 409 with the reason)."""
+async def finalize_approval(task_id: str, actor: str = "human", reason: str = "",
+                            *, review_id: str | None = None) -> SDLCTask:
+    """Integrate after administrator, automatic, or assigned reviewer approval.
+
+    Complete the task after Git confirms every merge. On failure, return the problem to the caller
+    so it can leave the task awaiting approval.
+    """
     task = await sdlc_task_manager.load_task(task_id)
     if not task:
         raise HTTPException(404, f"SDLC task {task_id} not found")
-    if task.sdlc_status != SDLCStatus.pending_approval:
-        raise HTTPException(409, f"Task status is {task.sdlc_status.value}, not pending_approval")
+    def check_approval(latest: SDLCTask) -> None:
+        if review_id is None:
+            if latest.stage_review or latest.sdlc_status != SDLCStatus.pending_approval:
+                raise HTTPException(409, "Task is not waiting for administrator approval")
+            return
+        review = latest.stage_review
+        if (latest.sdlc_status != SDLCStatus.human_review or not review
+                or review.id != review_id or not review.final or review.decision != "approve"):
+            raise HTTPException(409, "The assigned final review must be approved before integration")
+
+    check_approval(task)
     if task_id in _integrating:
         raise HTTPException(409, f"Task {task_id} is already being integrated into develop")
     _integrating.add(task_id)
@@ -1344,8 +1725,12 @@ async def finalize_approval(task_id: str, actor: str = "human", reason: str = ""
             raise HTTPException(409, message)
 
         def approve(latest: SDLCTask) -> None:
-            if latest.sdlc_status != SDLCStatus.pending_approval:
-                raise ValueError(f"Task status is {latest.sdlc_status.value}, not pending_approval")
+            check_approval(latest)
+            if review_id is not None:
+                latest.risk = policy.assess_risk(latest)
+                policy.record_event(latest, "all_stages_completed",
+                                    f"All stages finished; risk {latest.risk.level} (score {latest.risk.score})")
+                latest.stage_review = None
             latest.previous_status = latest.sdlc_status
             latest.sdlc_status = SDLCStatus.done
             latest.transition_reason = "Approved by human; merged into develop" if latest.repos else "Approved by human"
@@ -1391,6 +1776,13 @@ async def auto_approve_task(task_id: str, reason: str) -> bool:
 
 
 sdlc_task_manager.auto_approver = auto_approve_task
+
+
+async def approve_assigned_final_review(task_id: str, review_id: str) -> SDLCTask:
+    return await finalize_approval(task_id, reason="Approved by the assigned final reviewer", review_id=review_id)
+
+
+sdlc_task_manager.assigned_final_approver = approve_assigned_final_review
 
 
 async def maybe_auto_release(project: SDLCProjectConfig) -> str | None:
@@ -1523,6 +1915,8 @@ async def _github_context(task_id: str, request: GitHubActionRequest, need_repo:
         managed = config.repository.mode.value != "none"
         saved_url = config.repository.url if managed else str(config.github_config.get("repository_url") or "")
         repo_url = request.repo_url.strip() or saved_url
+        if config.repository.provider == GitProvider.gitlab:
+            repo_url = gitlab_integration.repository_url(repo_url, config.repository.gitlab_url)
         token = request.github_token.strip() or sdlc_project_manager.github_token(project.id, request.agent)
         folder = project.stage_path(request.agent)
     elif not need_repo:  # validating a URL/token typed into the dashboard
@@ -1552,6 +1946,8 @@ async def validate_github(task_id: str, request: GitHubActionRequest):
             return await describe_new_repository(project, request.agent, token)
         if not repo_url:
             return {"status": "invalid", "message": "Repository URL is required"}
+        if request.agent and project.stage_repository(request.agent).provider == GitProvider.gitlab:
+            return await gitlab_integration.validate(project.stage_repository(request.agent).gitlab_url, token, repo_url)
         return await validate_repository(repo_url, token)
     except GitHubError as exc:
         return {"status": "invalid", "message": str(exc)}
@@ -1581,11 +1977,19 @@ async def github_commit_push(task_id: str, request: GitHubActionRequest):
 @app.post("/api/sdlc/tasks/{task_id}/github/create-pr")
 async def github_create_pr(task_id: str, request: GitHubActionRequest):
     """Open (or find) the pull request for the task branch in the stage's repository."""
-    task, _, repo, repo_url, token, _ = await _github_context(task_id, request)
+    task, project, repo, repo_url, token, _ = await _github_context(task_id, request)
     try:
         if not repo_url:
             raise GitHubError("Push the task first: the repository does not exist on GitHub yet")
-        result = await create_pull_request(task, repo, repo_url, token, request.title, None)
+        repository = project.stage_repository(request.agent)
+        if repository.provider == GitProvider.gitlab:
+            from .sdlc_git import pull_request_body
+            result = await gitlab_integration.merge_request(
+                repository.gitlab_url, token, repo_url, repo.branch, SANDBOX,
+                request.title or f"{task.base_task.task_id}: {task.title}", request.description or pull_request_body(task))
+            repo.pr_number, repo.pr_url = result["pr_number"], result["pr_url"]
+        else:
+            result = await create_pull_request(task, repo, repo_url, token, request.title, None)
     except GitHubError as exc:
         raise HTTPException(400, str(exc)) from exc
     # Git/GitHub took a while; merge only the repository record into the latest task.
@@ -1593,20 +1997,50 @@ async def github_create_pr(task_id: str, request: GitHubActionRequest):
     return result
 
 
+class RepositoryPrepareRequest(BaseModel):
+    install: bool = False
+    start: bool = False
+
+
+_preparing_repositories: set[tuple[str, str]] = set()
+
+
 @app.post("/api/sdlc/projects/{project_id}/agents/{agent}/repository/prepare")
-async def prepare_stage_repository(project_id: str, agent: str):
+async def prepare_stage_repository(project_id: str, agent: str, body: Optional[RepositoryPrepareRequest] = None):
     """Clone (existing repo) or initialise (new repo) a stage's local repository now."""
     project = sdlc_project_manager.get_project(project_id)
     if not project or agent not in project.agents:
         raise HTTPException(404, f"Project {project_id} or its agent {agent} not found")
     if project.stage_repository(agent).mode.value == "none":
         raise HTTPException(400, f"The {agent} stage has no repository configured")
+    options = body or RepositoryPrepareRequest()
+    config = project.agents[agent]
+    if options.install and not config.setup_command.strip():
+        raise HTTPException(400, "دستور نصب وابستگی‌ها را برای این مرحله وارد کنید.")
+    if options.start and not config.run_command.strip():
+        raise HTTPException(400, "دستور اجرا را برای این مرحله وارد کنید.")
+    key = (project_id, agent)
+    if key in _preparing_repositories or run_processes.status(project_id, agent).get("running"):
+        raise HTTPException(409, "آماده‌سازی یا اجرای این مرحله در حال انجام است؛ ابتدا آن را متوقف کنید.")
+    _preparing_repositories.add(key)
     try:
         path = await ensure_workspace(project, agent, sdlc_project_manager.github_token(project_id, agent))
+        process = None
+        if options.install or options.start:
+            setup = config.setup_command.strip() if options.install else ""
+            run = config.run_command.strip() if options.start else ""
+            cmd = f"({setup}) && ({run})" if setup and run else setup or run
+            process = run_processes.start_process(project_id, agent, lambda key: run_processes.RunProcess(
+                key, cmd, cmd, str(path), mode="bootstrap" if run else "setup"))
+        code, branch = await command(["git", "branch", "--show-current"], path)
+        return {"path": str(path), "url": project.stage_repository(agent).url,
+                "branch": branch.strip() if code == 0 else "", "process": process}
     except (GitHubError, RuntimeError) as exc:
         raise HTTPException(400, str(exc)) from exc
-    code, branch = await command(["git", "branch", "--show-current"], path)
-    return {"path": str(path), "url": project.stage_repository(agent).url, "branch": branch.strip() if code == 0 else ""}
+    except OSError:
+        raise HTTPException(400, "راه‌اندازی پردازش این مرحله ناموفق بود؛ مسیر و دستور را بررسی کنید.") from None
+    finally:
+        _preparing_repositories.discard(key)
 
 
 @app.post("/api/sdlc/human-intervention", response_model=dict)
@@ -1636,7 +2070,9 @@ async def respond_to_human_intervention(
     """Submit response to human intervention"""
     if intervention_id != response.intervention_id:
         raise HTTPException(422, "Intervention ID in URL and body must match")
-    
+    if sdlc_task_manager.read_only and not sdlc_task_manager.claim_data_dir():
+        raise HTTPException(503, "Another Taskloom server owns data/tasks; answer from the server that owns this data directory")
+
     success = await sdlc_task_manager.submit_human_response(intervention_id, response.response)
     if not success:
         raise HTTPException(404, f"Human intervention {intervention_id} not found or already resolved")
@@ -2312,6 +2748,57 @@ async def resolve_execution_config(request: dict):
         raise HTTPException(500, f"Failed to resolve configuration: {exc}")
 
 
+class ExecutionPreviewRequest(BaseModel):
+    stages: list[str]
+    agents: dict[str, AgentConfig] = Field(default_factory=dict)
+    ai_settings: ProjectAISettings = Field(default_factory=ProjectAISettings)
+
+
+@app.post("/api/execution/preview")
+async def preview_execution_config(request: ExecutionPreviewRequest):
+    """Resolve the current form's stages without loading or saving a project."""
+    from .sdlc_runner import resolve_project_runner
+    from .services import _ollama_runner
+
+    project = SDLCProjectConfig(id="preview", name="", ai_settings=request.ai_settings, agents=request.agents)
+    rows = []
+    for stage in request.stages:
+        agent = project.agents.get(stage, AgentConfig())
+        if not agent.enabled:
+            rows.append({"stage": stage, "source": "disabled"})
+            continue
+
+        try:
+            runner, model = resolve_project_runner(agent, project, stage)
+        except ValueError:
+            rows.append({"stage": stage, "source": "invalid"})
+            continue
+        if agent.provider_override:
+            source = "agent"
+        elif agent.runner != StageRunner.auto:
+            source = "runner"
+        elif not project.ai_settings.get_provider_for_stage(stage)[2]:
+            source = "stage"
+        else:
+            source = "project"
+
+        if runner == StageRunner.ollama:
+            runtime, runtime_model = runner.value, _ollama_runner.model
+        else:
+            # The SDLC CLI stage uses Claude for its runner and Codex for the other CLI runners.
+            runtime = "claude" if runner == StageRunner.claude else "codex"
+            runtime_model = model if model != runtime else None
+
+        rows.append({
+            "stage": stage,
+            "source": source,
+            "runner": runtime,
+            "configured_model": model,
+            "model": runtime_model,
+        })
+    return {"stages": rows}
+
+
 @app.get("/api/execution/profiles")
 async def get_execution_profiles():
     """
@@ -2333,6 +2820,8 @@ async def get_execution_profiles():
                     "description": profile.description,
                     "provider": profile.preferred_provider,
                     "model": profile.preferred_model,
+                    "timeout_seconds": profile.timeout_seconds,
+                    "stages": profile.stage_overrides,
                 }
                 for profile in profiles
             ]
@@ -2375,7 +2864,9 @@ async def apply_execution_profile(profile_id: str, request: dict):
     
     Args:
         profile_id: Profile to apply
-        request: { "project_id": "string" }
+        request: { "project_id": "string", "project": {...},
+                   "persist": true, "replace_overrides": false }
+        With persist=false, transform the supplied form without saving it.
     
     Returns:
         Updated project configuration
@@ -2388,9 +2879,9 @@ async def apply_execution_profile(profile_id: str, request: dict):
         if not project_id:
             project_id = project_body.get("id")
 
-        # Prefer the persisted project; fall back to the project body sent
-        # by the caller (e.g. the creation wizard before the project is saved).
-        project = sdlc_project_manager.get_project(project_id) if project_id else None
+        # Draft application uses the form body and never loads or saves a project.
+        persist = request.get("persist", True) is not False
+        project = sdlc_project_manager.get_project(project_id) if persist and project_id else None
         if project is not None:
             project_dict = project.model_dump()
         elif project_body:
@@ -2399,7 +2890,10 @@ async def apply_execution_profile(profile_id: str, request: dict):
             raise HTTPException(400, "project_id is required")
 
         # Apply profile
-        updated = profile_manager.apply_to_project(profile_id, project_dict)
+        updated = profile_manager.apply_to_project(
+            profile_id, project_dict,
+            replace_overrides=request.get("replace_overrides") is True,
+        )
 
         # Persist only when we loaded a saved project
         if project is not None:
@@ -2416,6 +2910,8 @@ async def apply_execution_profile(profile_id: str, request: dict):
         
     except HTTPException:
         raise
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
     except Exception as exc:
         raise HTTPException(500, f"Failed to apply profile: {exc}")
 

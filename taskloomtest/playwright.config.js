@@ -29,7 +29,7 @@ export default defineConfig({
 
   // Start TaskLoom using the bat file (like a real user!)
   webServer: {
-    command: process.platform === 'win32' ? 'TASKLOOM.bat' : 'python main.py --no-browser',
+    command: process.platform === 'win32' ? '-TASKLOOM.bat' : 'python main.py --no-browser',
     url: 'http://127.0.0.1:8003',
     reuseExistingServer: !process.env.CI,
     timeout: 180 * 1000, // بیشتر چون frontend رو هم build می‌کنه

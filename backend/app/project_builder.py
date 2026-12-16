@@ -22,6 +22,7 @@ from typing import Awaitable, Callable, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from . import paths
 from .models import AgentConfig, ProjectWorkflowConfig, RepositoryConfig, RepositoryMode, SDLCProjectConfig
 
 STAGE_ORDER = ["analysis", "backend", "n8n", "frontend", "qa"]
@@ -366,17 +367,22 @@ class Blueprint(BaseModel):
     ai_used: bool = False
 
 
+def _base_dir(request: BuildRequest) -> Path:
+    value = request.base_dir.strip()
+    return Path(paths.resolve(value)).expanduser() if value else paths.workspace_root()
+
+
 def plan(request: BuildRequest, enrichment: dict | None = None) -> Blueprint:
     """Everything that will be created, decided in memory (no disk, no network)."""
     enrichment = enrichment or {}
+    base_dir = _base_dir(request)
     project_id = project_id_for(request)
     name = (request.name.strip() or enrichment.get("name") or project_name_for(request, project_id))[:80]
     stack = request.stack if request.stack != "auto" else detect_stack(request.idea)
     stages = [stage for stage in STAGE_ORDER if stage in (request.stages or detect_stages(request.idea, stack))]
     if "analysis" not in stages:
         stages.insert(0, "analysis")
-    root = Path(request.base_dir).expanduser() if request.base_dir.strip() else DEFAULT_ROOT
-    root = root / project_id
+    root = base_dir / project_id
     notes_by_stage = enrichment.get("stage_notes", {})
 
     agents: dict[str, AgentConfig] = {}
@@ -416,7 +422,7 @@ def with_free_id(request: BuildRequest, existing_ids: set[str]) -> BuildRequest:
     base = project_id_for(request)
 
     def taken(candidate: str) -> bool:
-        root = (Path(request.base_dir).expanduser() if request.base_dir.strip() else DEFAULT_ROOT) / candidate
+        root = _base_dir(request) / candidate
         return candidate in existing_ids or (root.exists() and any(root.iterdir()))
 
     candidate, number = base, 1

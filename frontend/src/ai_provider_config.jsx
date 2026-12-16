@@ -1,9 +1,26 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { RefreshCw, CheckCircle, XCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { t } from './i18n';
 import ConfigViewer from './config_viewer.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
+const PROVIDERS_CACHE = 'taskloom-ai-providers-v1';
+const MODELS_CACHE = 'taskloom-ai-models-v1';
+const DEFAULT_PROVIDERS = [
+  {id: 'ollama', name: 'Ollama'},
+  {id: 'codex', name: 'Codex'},
+  {id: 'claude', name: 'Claude'}
+];
+
+function readCache(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key)) || fallback; }
+  catch { return fallback; }
+}
+
+function saveCache(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); }
+  catch { /* The current form still works when browser storage is unavailable. */ }
+}
 
 /**
  * AI Provider Configuration Component
@@ -11,9 +28,10 @@ const API = import.meta.env.VITE_API_URL || '';
  * This component provides UI for configuring AI providers and models
  * for a project at both project-level and stage-level.
  */
-export default function AIProviderConfig({ projectId, aiSettings, onSettingsChange }) {
-  const [providers, setProviders] = useState([]);
-  const [providerModels, setProviderModels] = useState({});
+export default function AIProviderConfig({ project, aiSettings, onSettingsChange, stages, stageCatalog = [] }) {
+  const [providers, setProviders] = useState(() => readCache(PROVIDERS_CACHE, DEFAULT_PROVIDERS));
+  const [providerModels, setProviderModels] = useState(() => readCache(MODELS_CACHE, {}));
+  const [listError, setListError] = useState('');
   const [loading, setLoading] = useState(false);
   const [activeProviderTab, setActiveProviderTab] = useState('project');
   const [expandedStages, setExpandedStages] = useState({});
@@ -21,42 +39,34 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
   // Agent-level overrides
   const [agentOverrides, setAgentOverrides] = useState({});
 
-  // Load available providers
-  useEffect(() => {
-    loadProviders();
-  }, []);
-
-  // Load models when provider changes
-  useEffect(() => {
-    if (aiSettings.default_provider) {
-      loadProviderModels(aiSettings.default_provider);
-    }
-  }, [aiSettings.default_provider]);
-
   async function loadProviders() {
     try {
       const response = await fetch(`${API}/api/ai/providers`);
       if (!response.ok) throw new Error(t('ai_config_error_loading'));
       const data = await response.json();
       setProviders(data);
+      saveCache(PROVIDERS_CACHE, data);
+      setListError('');
     } catch (err) {
       console.error('Error loading providers:', err);
+      setListError('به‌روزرسانی فهرست ارائه‌دهنده‌ها ناموفق بود.');
     }
   }
 
   async function loadProviderModels(providerId) {
     try {
       const response = await fetch(`${API}/api/ai/providers/${providerId}/models`);
-      if (!response.ok) {
-        // If endpoint not available, use empty list
-        setProviderModels(prev => ({ ...prev, [providerId]: [] }));
-        return;
-      }
+      if (!response.ok) throw new Error(t('ai_config_error_loading'));
       const data = await response.json();
-      setProviderModels(prev => ({ ...prev, [providerId]: data }));
+      setProviderModels(prev => {
+        const next = { ...prev, [providerId]: data };
+        saveCache(MODELS_CACHE, next);
+        return next;
+      });
+      setListError('');
     } catch (err) {
       console.error(`Error loading models for ${providerId}:`, err);
-      setProviderModels(prev => ({ ...prev, [providerId]: [] }));
+      setListError('به‌روزرسانی فهرست مدل‌ها ناموفق بود.');
     }
   }
 
@@ -71,23 +81,22 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
       await loadProviderModels(providerId);
     } catch (err) {
       console.error(`Error refreshing models for ${providerId}:`, err);
+      setListError('به‌روزرسانی فهرست مدل‌ها ناموفق بود.');
     }
   }
 
   function updateProjectDefaults(field, value) {
-    const updated = { ...aiSettings };
+    const updated = { ...aiSettings, stage_providers: { ...aiSettings.stage_providers } };
     updated[field] = value;
     
-    // If provider changed, reset model to first available
+    // Keep the saved model until the user chooses another one.
     if (field === 'default_provider' && value !== aiSettings.default_provider) {
-      const models = providerModels[value] || [];
-      updated.default_model = models.length > 0 ? models[0].name : '';
-      
       // Also update stage providers that inherit from project
       Object.keys(updated.stage_providers || {}).forEach(stage => {
         if (updated.stage_providers[stage].inherit_from_project) {
-          updated.stage_providers[stage].provider = value;
-          updated.stage_providers[stage].model = updated.default_model;
+          updated.stage_providers[stage] = {
+            ...updated.stage_providers[stage], provider: value, model: updated.default_model
+          };
         }
       });
     }
@@ -96,7 +105,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
   }
 
   function updateStageProvider(stage, field, value) {
-    const updated = { ...aiSettings };
+    const updated = { ...aiSettings, stage_providers: { ...aiSettings.stage_providers } };
     
     // Ensure stage_providers exists
     if (!updated.stage_providers) {
@@ -104,13 +113,13 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
     }
     
     // Ensure stage config exists
-    if (!updated.stage_providers[stage]) {
-      updated.stage_providers[stage] = {
+    updated.stage_providers[stage] = updated.stage_providers[stage]
+      ? { ...updated.stage_providers[stage] }
+      : {
         provider: aiSettings.default_provider,
         model: aiSettings.default_model,
         inherit_from_project: true
       };
-    }
     
     // Update the field
     updated.stage_providers[stage][field] = value;
@@ -125,11 +134,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
       }
     }
     
-    // If provider changed, reset model to first available
-    if (field === 'provider' && value !== updated.stage_providers[stage].provider) {
-      const models = providerModels[value] || [];
-      updated.stage_providers[stage].model = models.length > 0 ? models[0].name : '';
-    }
+    // A provider change does not discard the selected model.
     
     // If inherit_from_project is false and provider is set, set provider_override
     if (field === 'inherit_from_project' && value === false) {
@@ -147,7 +152,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
   }
 
   // SDLC stages
-  const sdlcStages = ['analysis', 'backend', 'n8n', 'frontend', 'qa'];
+  const sdlcStages = stages || ['analysis', 'backend', 'n8n', 'frontend', 'qa'];
 
   // Provider display names
   const providerDisplayNames = {
@@ -162,7 +167,8 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
     backend: t('ai_stage_backend'),
     n8n: t('ai_stage_n8n'),
     frontend: t('ai_stage_frontend'),
-    qa: t('ai_stage_qa')
+    qa: t('ai_stage_qa'),
+    ...Object.fromEntries(stageCatalog.filter(stage => !stage.builtin).map(stage => [stage.id, stage.name]))
   };
   
   // Get all available models (union of all providers)
@@ -172,6 +178,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
 
   return (
     <div className="ai-provider-config">
+      {listError && <p role="alert" className="ai-status-error">{listError}</p>}
       <div className="ai-provider-tabs">
         <button
           type="button"
@@ -193,27 +200,32 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
         <div className="ai-project-config">
           <div className="ai-form-group">
             <label htmlFor="default-provider">{t('ai_config_default_provider')}</label>
-            <select
-              id="default-provider"
-              value={aiSettings.default_provider || 'ollama'}
-              onChange={(e) => updateProjectDefaults('default_provider', e.target.value)}
-            >
-              {providers.map(provider => (
-                <option key={provider.id} value={provider.id}>
-                  {provider.name} {provider.available ? '✅' : '❌'}
-                </option>
-              ))}
-            </select>
+            <div className="ai-model-selector">
+              <select
+                id="default-provider"
+                value={aiSettings.default_provider || 'ollama'}
+                onChange={(e) => updateProjectDefaults('default_provider', e.target.value)}
+              >
+                {!providers.some(p => p.id === aiSettings.default_provider) && aiSettings.default_provider &&
+                  <option value={aiSettings.default_provider}>{aiSettings.default_provider}</option>}
+                {providers.map(provider => (
+                  <option key={provider.id} value={provider.id}>
+                    {provider.name} {provider.available === true ? '✅' : provider.available === false ? '❌' : ''}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className="ai-refresh-btn" onClick={loadProviders} title="به‌روزرسانی فهرست ارائه‌دهنده‌ها" aria-label="به‌روزرسانی فهرست ارائه‌دهنده‌ها"><RefreshCw size={14}/></button>
+            </div>
             <div className="ai-provider-status">
               {providers.find(p => p.id === aiSettings.default_provider)?.available ? (
                 <span className="ai-status-success">
                   <CheckCircle size={14} /> {t('ai_config_provider_available')}
                 </span>
-              ) : (
+              ) : providers.find(p => p.id === aiSettings.default_provider)?.available === false ? (
                 <span className="ai-status-error">
                   <XCircle size={14} /> {t('ai_config_provider_unavailable')}
                 </span>
-              )}
+              ) : null}
             </div>
           </div>
 
@@ -224,9 +236,10 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                 id="default-model"
                 value={aiSettings.default_model || ''}
                 onChange={(e) => updateProjectDefaults('default_model', e.target.value)}
-                disabled={!providerModels[aiSettings.default_provider]?.length}
               >
                 <option value="">{t('ai_config_select_model')}</option>
+                {aiSettings.default_model && !(providerModels[aiSettings.default_provider] || []).some(model => model.name === aiSettings.default_model) &&
+                  <option value={aiSettings.default_model}>{aiSettings.default_model}</option>}
                 {(providerModels[aiSettings.default_provider] || []).map(model => (
                   <option key={model.name} value={model.name}>
                     {model.name} {model.family ? `(${model.family})` : ''}
@@ -346,16 +359,21 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                         <>
                           <div className="ai-form-group">
                             <label>{t('ai_config_stage_provider')}</label>
-                            <select
-                              value={stageConfig.provider || aiSettings.default_provider}
-                              onChange={(e) => updateStageProvider(stage, 'provider', e.target.value)}
-                            >
-                              {providers.map(provider => (
-                                <option key={provider.id} value={provider.id}>
-                                  {provider.name} {provider.available ? '✅' : '❌'}
-                                </option>
-                              ))}
-                            </select>
+                            <div className="ai-model-selector">
+                              <select
+                                value={stageConfig.provider || aiSettings.default_provider}
+                                onChange={(e) => updateStageProvider(stage, 'provider', e.target.value)}
+                              >
+                                {!providers.some(p => p.id === stageConfig.provider) && stageConfig.provider &&
+                                  <option value={stageConfig.provider}>{stageConfig.provider}</option>}
+                                {providers.map(provider => (
+                                  <option key={provider.id} value={provider.id}>
+                                    {provider.name} {provider.available === true ? '✅' : provider.available === false ? '❌' : ''}
+                                  </option>
+                                ))}
+                              </select>
+                              <button type="button" className="ai-refresh-btn" onClick={loadProviders} title="به‌روزرسانی فهرست ارائه‌دهنده‌ها" aria-label="به‌روزرسانی فهرست ارائه‌دهنده‌ها"><RefreshCw size={14}/></button>
+                            </div>
                           </div>
 
                           <div className="ai-form-group">
@@ -364,9 +382,10 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
                               <select
                                 value={stageConfig.model || ''}
                                 onChange={(e) => updateStageProvider(stage, 'model', e.target.value)}
-                                disabled={!providerModels[stageConfig.provider]?.length}
                               >
                                 <option value="">{t('ai_config_stage_model_select').replace('{provider}', stageConfig.provider)}</option>
+                                {stageConfig.model && !(providerModels[stageConfig.provider] || []).some(model => model.name === stageConfig.model) &&
+                                  <option value={stageConfig.model}>{stageConfig.model}</option>}
                                 {(providerModels[stageConfig.provider] || []).map(model => (
                                   <option key={model.name} value={model.name}>
                                     {model.name} {model.family ? `(${model.family})` : ''}
@@ -394,11 +413,7 @@ export default function AIProviderConfig({ projectId, aiSettings, onSettingsChan
         </div>
       )}
       
-      {/* Configuration Hierarchy Viewer */}
-      <div style={{ marginTop: '24px', paddingTop: '24px', borderTop: '1px solid #e5e7eb' }}>
-        <h3 style={{ marginBottom: '12px', fontSize: '14px', fontWeight: 600 }}>Configuration Hierarchy</h3>
-        <ConfigViewer config={aiSettings} title="AI Settings" />
-      </div>
+      <ConfigViewer project={project} aiSettings={aiSettings} stageCatalog={stageCatalog} />
     </div>
   );
 }

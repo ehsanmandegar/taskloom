@@ -14,6 +14,7 @@ Examples:
 - "production": Production-ready settings
 """
 
+from copy import deepcopy
 from dataclasses import dataclass
 from typing import Optional
 
@@ -78,8 +79,8 @@ BUILTIN_PROFILES = {
     
     "local-only": ExecutionProfile(
         id="local-only",
-        name="Local Only",
-        description="Only use local runtimes (no cloud APIs)",
+        name="Local Model",
+        description="Use Ollama as the default provider; stage settings remain editable",
         preferred_provider="ollama",
         preferred_model="qwen3:4b",
         allow_cloud=False,
@@ -202,13 +203,15 @@ class ExecutionProfileManager:
             raise ValueError(f"Cannot override built-in profile '{profile.id}'")
         self._profiles[profile.id] = profile
     
-    def apply_to_project(self, profile_id: str, project_config: dict) -> dict:
+    def apply_to_project(self, profile_id: str, project_config: dict, *, replace_overrides: bool = False) -> dict:
         """
         Apply a profile to a project configuration.
         
         Args:
             profile_id: Profile to apply
             project_config: Project configuration dict
+            replace_overrides: Replace stage and agent model overrides so the
+                preset takes effect throughout the project. Other settings stay intact.
         
         Returns:
             Updated project configuration
@@ -217,6 +220,14 @@ class ExecutionProfileManager:
         if not profile:
             raise ValueError(f"Profile '{profile_id}' not found")
         
+        # Work on a copy: previewing a preset must not mutate the caller's form.
+        project_config = deepcopy(project_config)
+        if replace_overrides:
+            project_config.setdefault("ai_settings", {})["stage_providers"] = {}
+            for agent in project_config.get("agents", {}).values():
+                agent["provider_override"] = None
+                agent["model_override"] = None
+
         # Update project defaults
         if "ai_settings" not in project_config:
             project_config["ai_settings"] = {}

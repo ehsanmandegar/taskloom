@@ -5,8 +5,6 @@ import { t } from './i18n';
 import {
   AUTONOMY_OPTIONS, EMPTY_FORM, MAX_IDEA, STACK_OPTIONS, buildRequestBody, ideaProblem, stageSummary,
 } from './project_builder.js';
-import ProfileSelector from './profile_selector.jsx';
-import RuntimeStatus from './runtime_status.jsx';
 import ProjectConversation from './project_conversation.jsx';
 import TechnologySelector from './technology_selector.jsx';
 import RepositoryStrategy from './repository_strategy.jsx';
@@ -29,7 +27,7 @@ async function call(body) {
 }
 
 /** "I want project X": describe it, preview the plan, and Taskloom creates folders, prompts, files and repositories. */
-export default function ProjectBuilder({onCreated}) {
+export default function ProjectBuilder({onCreated, disabled = false}) {
   const [mode, setMode] = useState('choice'); // choice, classic, enhanced
   const [open, setOpen] = useState(false);
   
@@ -40,7 +38,6 @@ export default function ProjectBuilder({onCreated}) {
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
-  const [projectForProfile, setProjectForProfile] = useState(null);
   
   // Enhanced mode state
   const [enhancedStep, setEnhancedStep] = useState('initial'); // initial, conversation, technologies, repository, ai, review, creating
@@ -79,7 +76,7 @@ export default function ProjectBuilder({onCreated}) {
   const run = async (kind) => {
     setBusy(kind); setError('');
     try {
-      const data = await call(buildRequestBody(form, kind === 'preview', projectForProfile));
+      const data = await call(buildRequestBody(form, kind === 'preview'));
       if (kind === 'preview') setPlan(data);
       else { setResult(data); onCreated?.(data.project.id); }
     } catch (err) {
@@ -164,7 +161,7 @@ export default function ProjectBuilder({onCreated}) {
 
   return (
     <>
-      <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => setOpen(true)}>
+      <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={disabled} onClick={() => setOpen(true)}>
         <Sparkles size={16} /> {t('project_builder_button')}
       </button>
       {open && (
@@ -357,22 +354,7 @@ export default function ProjectBuilder({onCreated}) {
                   </div>
                 </div>
                 
-                {/* Execution Profile Selection */}
-                <div style={{ marginBottom: '16px', padding: '12px', background: '#f9fafb', borderRadius: '8px', border: '1px solid #e5e7eb' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <label style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-                      {t('execution_profile')} (Execution Profile)
-                    </label>
-                    <RuntimeStatus compact={true} autoRefresh={false} />
-                  </div>
-                  <ProfileSelector
-                    project={projectForProfile || { name: form.name || 'New Project' }}
-                    onApply={(updatedProject) => {
-                      setProjectForProfile(updatedProject);
-                      // Profile is applied, can be used when building
-                    }}
-                  />
-                  
+                <div>
                   <label style={{ display: 'block', marginTop: '12px', fontSize: '12px' }}>
                     <input 
                       type="checkbox" 

@@ -24,6 +24,7 @@ import os
 import re
 import shutil
 import tempfile
+from urllib.parse import urlsplit
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -101,14 +102,23 @@ def assert_not_protected(branch: str, action: str = "commit to") -> None:
 
 # ---------------------------------------------------------------------------------------- auth helpers
 
-def auth_args(token: str | None) -> list[str]:
+class GitHubConnectionToken(str):
+    """Keep the shared GitHub credential scoped to github.com when using Git."""
+
+
+def auth_args(token: str | None, remote_url: str = "https://github.com/") -> list[str]:
     """git -c options that send the token as an HTTP header for this one command only.
 
     The token never lands in a URL, in .git/config, or in the remote's name."""
     if not token:
         return []
+    remote = urlsplit(remote_url)
+    if remote.scheme != "https" or not remote.hostname or remote.username or remote.password:
+        return []
+    if isinstance(token, GitHubConnectionToken) and remote.netloc.lower() != "github.com":
+        return []
     basic = base64.b64encode(f"x-access-token:{token}".encode()).decode()
-    return ["-c", f"http.https://github.com/.extraheader=AUTHORIZATION: basic {basic}"]
+    return ["-c", f"http.{remote_url.rstrip('/')}/.extraheader=AUTHORIZATION: basic {basic}"]
 
 
 def redact_auth(text: str, token: str | None) -> str:
@@ -129,7 +139,12 @@ class GitRepo:
 
     async def run(self, *args: str, cwd: Path | None = None, timeout: int = 300, check: bool = False,
                   network: bool = False, identity: bool = False) -> tuple[int, str]:
-        argv = ["git", *(auth_args(self.token) if network else []), *(_TASKLOOM_IDENTITY if identity else []), *args]
+        remote = "https://github.com/"
+        if network and self.token:
+            code, origin = await services.command(["git", "remote", "get-url", "origin"], self.root)
+            if code == 0:
+                remote = origin.strip()
+        argv = ["git", *(auth_args(self.token, remote) if network else []), *(_TASKLOOM_IDENTITY if identity else []), *args]
         env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"} if network else None
         code, output = await services.command(argv, cwd or self.root, timeout, env=env) if env else \
             await services.command(argv, cwd or self.root, timeout)

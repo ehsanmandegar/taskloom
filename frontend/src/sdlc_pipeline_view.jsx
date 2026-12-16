@@ -1,6 +1,7 @@
 import React from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useTranslation } from './translation_context';
+import { pipelineStatus } from './workflow_stages.js';
 
 /**
  * SDLC Pipeline View Component
@@ -19,7 +20,7 @@ export default function SDLCPipelineView({
   // Group tasks by stage
   const tasksByStage = {};
   sdlcStages.forEach(stage => {
-    tasksByStage[stage.id] = tasks.filter(task => task.sdlc_status === stage.id);
+    tasksByStage[stage.id] = tasks.filter(task => pipelineStatus(task) === stage.id);
   });
 
   function navigateStage(stageId, delta) {

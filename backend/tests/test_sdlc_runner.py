@@ -56,6 +56,27 @@ def test_auto_runner_uses_cli_only_when_stage_has_a_folder_and_cli(monkeypatch):
     assert sdlc_runner.resolve_runner(AgentConfig(project_path="E:/shop")) == StageRunner.ollama
 
 
+def test_project_runner_uses_saved_stage_provider_and_model():
+    project = SDLCProjectConfig.model_validate({
+        "id": "p", "name": "Shop",
+        "ai_settings": {
+            "default_provider": "codex", "default_model": "default-model",
+            "stage_providers": {"analysis": {
+                "provider": "codex", "model": "analysis-model", "inherit_from_project": False,
+            }},
+        },
+    })
+    assert sdlc_runner.resolve_project_runner(AgentConfig(), project, "analysis") == (
+        StageRunner.codex, "analysis-model")
+    assert sdlc_runner.resolve_project_runner(AgentConfig(), project, "frontend") == (
+        StageRunner.codex, "default-model")
+    assert sdlc_runner.resolve_project_runner(
+        AgentConfig(provider_override="claude", model_override="custom-model"), project, "analysis"
+    ) == (StageRunner.claude, "custom-model")
+    assert sdlc_runner.resolve_project_runner(AgentConfig(runner=StageRunner.claude), project, "analysis") == (
+        StageRunner.claude, None)
+
+
 def test_cli_stage_records_real_file_changes_and_builds_full_prompt(tmp_path, fake_agent):
     (tmp_path / "old.py").write_text("x = 1", encoding="utf-8")
     calls = fake_agent(

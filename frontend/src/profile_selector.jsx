@@ -10,7 +10,7 @@ import { ExecutionAPI } from './api_client.js';
  * @param {function} props.onApply - Callback when profile is applied (updatedProject) => void
  * @param {boolean} props.disabled - Whether the selector is disabled
  */
-export default function ProfileSelector({ project, onApply, disabled = false }) {
+export default function ProfileSelector({ project, onApply, disabled = false, draftOnly = false }) {
   const [profiles, setProfiles] = useState([]);
   const [selectedProfileId, setSelectedProfileId] = useState('');
   const [selectedProfile, setSelectedProfile] = useState(null);
@@ -61,7 +61,10 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
       setError(null);
       setSuccess(false);
       
-      const updatedProject = await ExecutionAPI.applyProfile(selectedProfileId, project);
+      const response = draftOnly
+        ? await ExecutionAPI.applyProfile(selectedProfileId, project, { persist: false, replace_overrides: true })
+        : await ExecutionAPI.applyProfile(selectedProfileId, project);
+      const updatedProject = response.project;
       
       setSuccess(true);
       
@@ -92,6 +95,7 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
       <div style={{ padding: '12px', color: '#dc2626', fontSize: '12px' }}>
         خطا در بارگذاری پروفایل‌ها: {error}
         <button
+          type="button"
           onClick={loadProfiles}
           style={{
             marginRight: '8px',
@@ -113,9 +117,16 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
   return (
     <div style={{ padding: '12px', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
       <div style={{ marginBottom: '12px', fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-        پروفایل اجرایی (Execution Profile)
+        الگوی آمادهٔ تنظیمات هوش مصنوعی
       </div>
 
+      {draftOnly && (
+        <p style={{ fontSize: '12px', color: '#4b5563' }}>
+          الگو، مدل پیش‌فرض، مدل‌های اختصاصی مراحل و زمان اجرای عامل‌ها را جایگزین می‌کند.
+          سپس می‌توانید تنظیمات زیر را شخصی‌سازی کنید. تغییرات فقط با ذخیرهٔ پروژه ثبت می‌شوند.
+          مدل انتخاب‌شده باید روی سیستم شما قابل استفاده باشد.
+        </p>
+      )}
       {profiles.length === 0 ? (
         <div style={{ color: '#6b7280', fontSize: '12px' }}>
           هیچ پروفایلی موجود نیست
@@ -125,7 +136,7 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
           {/* Profile Dropdown */}
           <select
             value={selectedProfileId}
-            onChange={(e) => setSelectedProfileId(e.target.value)}
+            onChange={(e) => { setSelectedProfileId(e.target.value); setSuccess(false); }}
             disabled={disabled || applying}
             style={{
               width: '100%',
@@ -174,6 +185,11 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
               </div>
 
               {/* Stage Configuration (if available) */}
+              {selectedProfile.timeout_seconds && (
+                <div style={{ fontSize: '11px', color: '#374151' }}>
+                  <strong>مهلت اجرای هر مرحله:</strong> {selectedProfile.timeout_seconds} ثانیه
+                </div>
+              )}
               {selectedProfile.stages && Object.keys(selectedProfile.stages).length > 0 && (
                 <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid #e5e7eb' }}>
                   <div style={{ fontSize: '11px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
@@ -201,7 +217,7 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
               fontSize: '11px',
               textAlign: 'center'
             }}>
-              ✓ پروفایل با موفقیت اعمال شد
+              {draftOnly ? 'الگو روی فرم اعمال شد؛ برای ثبت، پروژه را ذخیره کنید.' : '✓ پروفایل با موفقیت اعمال شد'}
             </div>
           )}
 
@@ -223,6 +239,7 @@ export default function ProfileSelector({ project, onApply, disabled = false }) 
 
           {/* Apply Button */}
           <button
+            type="button"
             onClick={handleApplyProfile}
             disabled={disabled || applying || !selectedProfileId || !project}
             style={{

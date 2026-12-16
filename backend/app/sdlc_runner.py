@@ -45,6 +45,10 @@ STAGE_ROLES = {
     "po_pending_approval": "product owner evaluating release readiness",
 }
 REPORT_ONLY_STAGES = {"analysis", "qa"}
+
+
+def report_only_stage(stage: str, config: AgentConfig) -> bool:
+    return config.report_only if config.report_only is not None else stage in REPORT_ONLY_STAGES
 AGENT_STATUSES = {"completed", "needs_human", "needs_revision", "blocked"}
 SNAPSHOT_MAX_FILES = 50_000
 AGENT_LIMIT = re.compile(r"hit your .{0,40}limit|usage limit|rate limit|rate_limit|\b429\b|overloaded", re.IGNORECASE)
@@ -76,6 +80,22 @@ def resolve_runner(config: AgentConfig, workdir: str | None = None) -> StageRunn
                 return runner
     
     return StageRunner.ollama
+
+
+def resolve_project_runner(config: AgentConfig, project: SDLCProjectConfig,
+                           stage: str) -> tuple[StageRunner, str | None]:
+    """Use the saved provider and model for a stage, preserving explicit legacy runners."""
+    if config.runner != StageRunner.auto and not config.provider_override:
+        return config.runner, None
+
+    provider, model, _ = config.get_effective_provider(project.ai_settings, stage)
+    try:
+        runner = StageRunner(provider)
+    except ValueError as exc:
+        raise ValueError(f"Unsupported provider '{provider}' for stage '{stage}'") from exc
+    if runner == StageRunner.auto:
+        raise ValueError(f"Provider for stage '{stage}' cannot be auto")
+    return runner, model or None
 
 
 def snapshot_folder(root: Path) -> Snapshot:
@@ -183,7 +203,7 @@ def readable_dirs(stage: str, project: SDLCProjectConfig, config: AgentConfig, w
 
 
 def build_stage_prompt(stage: str, task: SDLCTask, project: SDLCProjectConfig, config: AgentConfig, workdir: Path) -> str:
-    role = STAGE_ROLES.get(stage, stage)
+    role = config.stage_name or STAGE_ROLES.get(stage, stage)
     sections = [f"You are the {role} stage of an automated software delivery pipeline (Taskloom) for project \"{project.name}\"."]
     if project.description:
         sections.append(f"Project description: {project.description}")
@@ -210,7 +230,7 @@ def build_stage_prompt(stage: str, task: SDLCTask, project: SDLCProjectConfig, c
         sections.append("## Results from earlier stages\n" + "\n\n".join(previous))
     sections.extend(stage_feedback(task, stage))
     sections.extend(consult_sections(task, stage))
-    if stage in REPORT_ONLY_STAGES:
+    if report_only_stage(stage, config):
         work = (
             "Investigate the existing code and documents in your working folder and produce your report. "
             "Do not change application source code in this stage."
@@ -387,7 +407,7 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
     issues = _string_list(report.get("issues"))
     if not report:
         issues.append("The agent did not end with the requested JSON report; its full reply is in raw_output.")
-    if stage not in REPORT_ONLY_STAGES and status == "completed" and not changes:
+    if not report_only_stage(stage, config) and status == "completed" and not changes:
         issues.append(f"{display_name} finished without changing any file in {workdir}.")
 
     tests = await run_stage_tests(config, workdir)
@@ -640,7 +660,7 @@ async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfi
         result.changes = folder_changes(before, after)
         
         # Validate result for non-report stages
-        if stage not in REPORT_ONLY_STAGES and result.status == "completed" and not result.changes:
+        if not report_only_stage(stage, config) and result.status == "completed" and not result.changes:
             result.issues.append(f"Stage finished without changing any files in {workdir}")
         
         # Run tests

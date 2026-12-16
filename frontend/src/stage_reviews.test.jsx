@@ -1,0 +1,52 @@
+import React from 'react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ProjectStageReviews, ReviewQueue } from './stage_reviews.jsx';
+
+const catalog = [
+  { id: 'n8n', name: 'n8n' },
+  { id: 'backend', name: 'Backend' },
+  { id: 'pm', name: 'PM' },
+];
+const t = key => ({ stage_name_n8n: 'n8n', stage_name_backend: 'Backend' })[key] || key;
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+it('lets a project route the n8n stage to its assigned Backend reviewer', () => {
+  const onChange = vi.fn();
+  const workflow = {
+    stages: ['n8n', 'pm'],
+    stage_review_roles: { n8n: 'n8n' },
+    review_role_members: {},
+  };
+  render(<ProjectStageReviews workflow={workflow} agents={{}} catalog={catalog}
+    members={[{ id: 'ehsan', name: 'احسان' }]} t={t} onChange={onChange} />);
+
+  const role = screen.getByRole('combobox', { name: /نقش بازبین n8n/ });
+  fireEvent.change(role, { target: { value: 'backend' } });
+  expect(onChange).toHaveBeenLastCalledWith({ stage_review_roles: { n8n: 'backend' } });
+  fireEvent.change(screen.getByRole('combobox', { name: /^Backend$/ }), { target: { value: 'ehsan' } });
+  expect(onChange).toHaveBeenLastCalledWith({ review_role_members: { backend: 'ehsan' } });
+});
+
+it('groups pending reviews for the same member by project and opens the selected task', async () => {
+  const onOpen = vi.fn();
+  const member = { id: 'ehsan', name: 'احسان' };
+  const tasks = [
+    { id: 'dws-1', title: 'Workflow', project_id: 'dws', review: { id: 'r1', stage: 'n8n', role: 'backend' } },
+    { id: 'crm-1', title: 'Sign-off', project_id: 'crm', review: { id: 'r2', stage: 'pm', role: 'pm', final: true } },
+  ];
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ member, tasks }) })));
+  render(<ReviewQueue token="review-key" onToken={vi.fn()} onMember={vi.fn()} onOpen={onOpen}
+    projects={[{ id: 'dws', name: 'DWS' }, { id: 'crm', name: 'CRM' }]} catalog={catalog} t={t} />);
+
+  const dws = (await screen.findByRole('heading', { name: 'DWS' })).closest('section');
+  const crm = screen.getByRole('heading', { name: 'CRM' }).closest('section');
+  expect(within(dws).getByText(/n8n.*Backend/)).toBeTruthy();
+  expect(within(crm).getByText('تأیید کل فرایند')).toBeTruthy();
+  fireEvent.click(within(crm).getByRole('button', { name: 'مشاهدهٔ تسک' }));
+  expect(onOpen).toHaveBeenCalledWith({ base_task: { task_id: 'crm-1' } });
+});

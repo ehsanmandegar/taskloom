@@ -11,12 +11,17 @@ export const STAGE_KEY_MAP = {
   frontend: 'stage_name_frontend',
   qa: 'stage_name_qa',
 };
-export const stageLabel = (stage, t) => t ? t(STAGE_KEY_MAP[stage] || stage) : stage;
+export const stageLabel = (stage, t, catalog = []) => Object.hasOwn(STAGE_KEY_MAP, stage)
+  ? (t ? t(STAGE_KEY_MAP[stage]) : stage)
+  : (catalog.find(row => row.id === stage)?.name || stage);
 
 export const EVENT_LABELS = {
   created: {label: 'ایجاد', tone: 'gray'},
   stage_started: {label: 'شروع مرحله', tone: 'blue'},
   stage_completed: {label: 'پایان مرحله', tone: 'green'},
+  stage_review_requested: {label: 'در انتظار بازبین', tone: 'amber'},
+  stage_review_approve: {label: 'بازبین تأیید کرد', tone: 'green'},
+  stage_review_revise: {label: 'بازبین درخواست اصلاح داد', tone: 'violet'},
   stage_failed: {label: 'شکست مرحله', tone: 'red'},
   auto_retry: {label: 'تلاش مجدد خودکار', tone: 'amber'},
   escalated: {label: 'ارجاع به انسان', tone: 'orange'},
@@ -69,6 +74,23 @@ export const AUTONOMY_DEFAULTS = {
 };
 
 export const withAutonomyDefaults = workflow => ({...AUTONOMY_DEFAULTS, ...(workflow || {})});
+
+const APPROVAL_FIELDS = {
+  analysis: ['require_analysis_approval', 'auto_analysis_approval'],
+  final: ['require_final_human_approval', 'auto_final_approval'],
+};
+
+// Match the server's gate precedence, including older workflows with inactive auto flags.
+export function approvalMode(workflow, stage) {
+  const [required, automatic] = APPROVAL_FIELDS[stage];
+  if (!workflow?.[required]) return 'automatic';
+  return workflow[automatic] ? 'conditional' : 'human';
+}
+
+export function approvalModePatch(stage, mode) {
+  const [required, automatic] = APPROVAL_FIELDS[stage];
+  return {[required]: mode !== 'automatic', [automatic]: mode === 'conditional'};
+}
 
 // A short human summary of how automatic a workflow is (shown in the project review step).
 export function autonomySummary(workflow) {

@@ -23,6 +23,12 @@ from .project_creation_models import (
 )
 from .project_builder import BuildRequest, build, preview
 from .scaffolding import Scaffolder
+from . import paths
+
+
+def _base_dir(config: ProjectCreationConfig) -> Path:
+    value = (config.base_directory or "").strip()
+    return Path(paths.resolve(value)).expanduser() if value else paths.workspace_root()
 
 
 class OrchestrationError(Exception):
@@ -304,7 +310,7 @@ class ProjectOrchestrationService:
             Directory creation result
         """
         spec = config.specification
-        base_dir = Path(config.base_directory) if config.base_directory else Path.home() / "taskloom-projects"
+        base_dir = _base_dir(config)
         project_dir = base_dir / spec.project_id
         
         # Create project root
@@ -341,7 +347,7 @@ class ProjectOrchestrationService:
             Scaffolding result
         """
         spec = config.specification
-        base_dir = Path(config.base_directory) if config.base_directory else Path.home() / "taskloom-projects"
+        base_dir = _base_dir(config)
         project_dir = base_dir / spec.project_id
         
         # Get technologies for this stage
@@ -395,7 +401,7 @@ class ProjectOrchestrationService:
         from .sdlc_git import command
         
         spec = config.specification
-        base_dir = Path(config.base_directory) if config.base_directory else Path.home() / "taskloom-projects"
+        base_dir = _base_dir(config)
         
         if spec.repository_strategy == "monorepo":
             repo_dir = base_dir / spec.project_id

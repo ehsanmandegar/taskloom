@@ -2,8 +2,30 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  AUTONOMY_DEFAULTS, EVENT_LABELS, autonomySummary, canSendBack, formatDuration, formatPercent, riskTone, withAutonomyDefaults,
+  AUTONOMY_DEFAULTS, EVENT_LABELS, approvalMode, approvalModePatch, autonomySummary, canSendBack, formatDuration, formatPercent, riskTone, withAutonomyDefaults,
 } from './sdlc_automation.js';
+
+test('one approval choice respects server gate precedence for every existing flag combination', () => {
+  for (const [stage, required, automatic] of [
+    ['analysis', 'require_analysis_approval', 'auto_analysis_approval'],
+    ['final', 'require_final_human_approval', 'auto_final_approval'],
+  ]) {
+    assert.equal(approvalMode({}, stage), 'automatic');
+    for (const gate of [false, true]) {
+      for (const auto of [false, true]) {
+        const workflow = {[required]: gate, [automatic]: auto};
+        assert.equal(approvalMode(workflow, stage), !gate ? 'automatic' : auto ? 'conditional' : 'human');
+        // Changing a policy must reset both flags, including stale flags from a previous choice.
+        for (const mode of ['human', 'conditional', 'automatic']) {
+          const next = {...workflow, ...approvalModePatch(stage, mode)};
+          assert.equal(approvalMode(next, stage), mode);
+          assert.equal(next[required], mode !== 'automatic');
+          assert.equal(next[automatic], mode === 'conditional');
+        }
+      }
+    }
+  }
+});
 
 test('a task can be sent back to analysis unless it is running or already merged into develop', () => {
   assert.equal(canSendBack(null), false);

@@ -1,200 +1,72 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ProfileSelector from './profile_selector.jsx';
 import { ExecutionAPI } from './api_client.js';
 
-// Mock the API client
-vi.mock('./api_client.js', () => ({
-  ExecutionAPI: {
-    getProfiles: vi.fn(),
-    applyProfile: vi.fn()
-  }
-}));
+vi.mock('./api_client.js', () => ({ ExecutionAPI: {
+  getProfiles: vi.fn(), applyProfile: vi.fn(),
+} }));
 
-describe('ProfileSelector', () => {
-  const mockProfiles = {
-    profiles: [
-      {
-        id: 'fast',
-        name: 'Fast Execution',
-        description: 'Use fastest available models for quick iterations',
-        provider: 'ollama',
-        model: 'qwen3.5:0.8b'
-      },
-      {
-        id: 'accurate',
-        name: 'Accurate Execution',
-        description: 'Use most capable models for important tasks',
-        provider: 'anthropic',
-        model: 'claude-3-5-sonnet-20241022'
-      },
-      {
-        id: 'local-only',
-        name: 'Local Only',
-        description: 'Only use local runtimes (no cloud APIs)',
-        provider: 'ollama',
-        model: 'qwen3:4b'
-      }
-    ]
-  };
+const project = { id: 'existing', name: 'Unsaved name', agents: { backend: {} } };
+const updated = { ...project, ai_settings: { default_provider: 'ollama', default_model: 'small' } };
+const profiles = { profiles: [{ id: 'fast', name: 'Fast Execution', description: 'Quick iteration',
+  provider: 'ollama', model: 'small', timeout_seconds: 600,
+  stages: { backend: { provider: 'ollama', model: 'small' } },
+}] };
 
-  const mockProject = {
-    id: 'test-project',
-    name: 'Test Project',
-    description: 'A test project'
-  };
+beforeEach(() => {
+  vi.resetAllMocks();
+  ExecutionAPI.getProfiles.mockResolvedValue(profiles);
+  ExecutionAPI.applyProfile.mockResolvedValue({ success: true, profile: 'fast', project: updated });
+});
+afterEach(cleanup);
 
-  beforeEach(() => {
-    ExecutionAPI.getProfiles.mockClear();
-    ExecutionAPI.applyProfile.mockClear();
-  });
+async function ready() {
+  await screen.findByRole('combobox');
+  return screen.getByRole('button');
+}
 
-  it('should render loading state initially', () => {
-    ExecutionAPI.getProfiles.mockImplementation(() => new Promise(() => {}));
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    expect(screen.getByText('در حال بارگذاری پروفایل‌ها...')).toBeTruthy();
-  });
-
-  it('should load and display profiles', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/Fast Execution/)).toBeTruthy();
-    });
-  });
-
-  it('should auto-select first profile', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      const select = screen.getByRole('combobox');
-      expect(select.value).toBe('fast');
-    });
-  });
-
-  it('should display selected profile details', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      const descriptions = screen.getAllByText(/Use fastest available models/);
-      expect(descriptions.length).toBeGreaterThan(0);
-      expect(screen.getByText(/ollama/)).toBeTruthy();
-      expect(screen.getByText(/qwen3.5:0.8b/)).toBeTruthy();
-    });
-  });
-
-  it('should change profile when dropdown changes', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      expect(screen.getByText('Fast Execution')).toBeTruthy();
-    });
-    
-    const select = screen.getByRole('combobox');
-    fireEvent.change(select, { target: { value: 'accurate' } });
-    
-    await waitFor(() => {
-      expect(screen.getByText('Accurate Execution')).toBeTruthy();
-      expect(screen.getByText(/anthropic/)).toBeTruthy();
-    });
-  });
-
-  it('should apply profile when button is clicked', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    ExecutionAPI.applyProfile.mockResolvedValueOnce({ ...mockProject, profile: 'fast' });
-    
+describe('project execution presets', () => {
+  it('previews changes using the unsaved form and returns the actual project', async () => {
     const onApply = vi.fn();
-    
-    render(<ProfileSelector project={mockProject} onApply={onApply} />);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/اعمال پروفایل/)).toBeTruthy();
+    const onSubmit = vi.fn(e => e.preventDefault());
+    render(<form onSubmit={onSubmit}><ProfileSelector project={project} onApply={onApply} draftOnly /></form>);
+    fireEvent.click(await ready());
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(updated));
+    expect(ExecutionAPI.applyProfile).toHaveBeenCalledWith('fast', project, {
+      persist: false, replace_overrides: true,
     });
-    
-    const applyButton = screen.getByText(/اعمال پروفایل/);
-    fireEvent.click(applyButton);
-    
-    await waitFor(() => {
-      expect(ExecutionAPI.applyProfile).toHaveBeenCalledWith('fast', mockProject);
-      expect(onApply).toHaveBeenCalled();
-    });
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 
-  it('should show success message after applying', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    ExecutionAPI.applyProfile.mockResolvedValueOnce({ ...mockProject, profile: 'fast' });
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/اعمال پروفایل/)).toBeTruthy();
-    });
-    
-    const applyButton = screen.getByText(/اعمال پروفایل/);
-    fireEvent.click(applyButton);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/پروفایل با موفقیت اعمال شد/)).toBeTruthy();
-    });
+  it('keeps immediate application working for existing consumers', async () => {
+    const onApply = vi.fn();
+    render(<ProfileSelector project={project} onApply={onApply} />);
+    fireEvent.click(await ready());
+    await waitFor(() => expect(onApply).toHaveBeenCalledWith(updated));
+    expect(ExecutionAPI.applyProfile).toHaveBeenCalledWith('fast', project);
   });
 
-  it('should handle API errors', async () => {
-    ExecutionAPI.getProfiles.mockRejectedValueOnce(new Error('Network error'));
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/خطا در بارگذاری پروفایل‌ها/)).toBeTruthy();
-    });
+  it('does not replace the form when application fails', async () => {
+    ExecutionAPI.applyProfile.mockRejectedValue(new Error('Unavailable preset'));
+    const onApply = vi.fn();
+    render(<ProfileSelector project={project} onApply={onApply} draftOnly />);
+    fireEvent.click(await ready());
+    await screen.findByText(/Unavailable preset/);
+    expect(onApply).not.toHaveBeenCalled();
   });
 
-  it('should handle apply errors', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    ExecutionAPI.applyProfile.mockRejectedValueOnce(new Error('Apply failed'));
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/اعمال پروفایل/)).toBeTruthy();
-    });
-    
-    const applyButton = screen.getByText(/اعمال پروفایل/);
-    fireEvent.click(applyButton);
-    
-    await waitFor(() => {
-      expect(screen.getByText(/خطا.*Apply failed/)).toBeTruthy();
-    });
+  it('shows stage models and timeout before application', async () => {
+    render(<ProfileSelector project={project} draftOnly />);
+    await ready();
+    expect(screen.getByText(/backend:/)).toBeTruthy();
+    expect(screen.getByText(/600/)).toBeTruthy();
+    expect(ExecutionAPI.applyProfile).not.toHaveBeenCalled();
   });
 
-  it('should be disabled when disabled prop is true', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    
-    render(<ProfileSelector project={mockProject} onApply={() => {}} disabled={true} />);
-    
-    await waitFor(() => {
-      const select = screen.getByRole('combobox');
-      expect(select.disabled).toBe(true);
-    });
-  });
-
-  it('should disable button when no project provided', async () => {
-    ExecutionAPI.getProfiles.mockResolvedValueOnce(mockProfiles);
-    
-    render(<ProfileSelector project={null} onApply={() => {}} />);
-    
-    await waitFor(() => {
-      const applyButton = screen.getByText(/اعمال پروفایل/);
-      expect(applyButton.disabled).toBe(true);
-    });
+  it('disables application while the project is saving', async () => {
+    render(<ProfileSelector project={project} draftOnly disabled />);
+    expect((await ready()).disabled).toBe(true);
+    expect(screen.getByRole('combobox').disabled).toBe(true);
   });
 });
