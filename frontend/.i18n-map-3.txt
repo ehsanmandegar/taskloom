@@ -1,0 +1,190 @@
+T0291|project_creation_cancel_failed|Failed to cancel
+T0292|project_creation_creating|Creating Your Project...
+T0293|project_creation_success|Project Created Successfully!
+T0294|project_creation_failed|Project Creation Failed
+T0295|project_creation_cancelled|Project Creation Cancelled
+T0296|project_creation_project_location|📁 Project Location
+T0297|project_creation_created_repos|📦 Created Repositories
+T0298|project_creation_done|Completed
+T0299|project_creation_rejected|Rejected
+T0300|project_creation_name_required|Project name is required
+T0301|project_creation_stage_required|At least one stage must be enabled
+T0302|project_creation_strategy_required|Repository strategy not selected
+T0303|project_creation_stage_no_technology|Stage {0} has no technology selected
+T0304|project_creation_final_review|Final Review
+T0305|project_creation_review_hint|Please review your project configuration. After approval, the project will be created.
+T0306|project_creation_project_info|📋 Project Information
+T0307|project_creation_name_label|Name:
+T0308|project_creation_enabled_stages|🎯 Enabled Stages
+T0309|project_creation_technology_selection|⚙️ Technology Selection
+T0310|project_creation_not_selected|Not selected
+T0311|project_creation_repository_strategy|📦 Repository Strategy
+T0312|project_creation_monorepo|Single Repository (Monorepo)
+T0313|project_creation_monorepo_hint|All stages in one Git repository
+T0314|project_creation_multirepo|Multiple Repositories (Multi-Repo)
+T0315|project_creation_multirepo_hint|Each stage gets its own repository
+T0316|project_creation_ai_configuration|🤖 AI Configuration
+T0317|project_creation_discovery_agent|Discovery Agent:
+T0318|project_creation_initialization_agent|Initialization Agent:
+T0319|project_creation_go_back|Go Back
+T0320|release_task_status|Task status
+T0321|release_select_named|Select {0}
+T0322|release_merged_named|{0} merged
+T0323|release_task_selected|Task selected
+T0324|release_review_title|Release review
+T0325|release_version_prefix|Release
+T0326|release_from_branch|From branch
+T0327|release_created_from|is created and only the changes of these tasks from
+T0328|release_into_branch|are included in it:
+T0329|release_merged_paren|merged)
+T0330|release_details_named|Release {0} details
+T0331|release_confirm_merge_into|Confirm and merge into
+T0332|release_cancel_confirm|Cancel release {0}? Branches will not be deleted.
+T0333|release_stage_suffix| (stage: {0})
+T0334|release_tests_finished|Tests have finished. Nothing is merged into
+T0335|release_before_approval|before your approval.
+T0336|release_git_operations_report|Git operations report (
+T0337|release_status_draft|Draft
+T0338|release_status_preparing|Preparing
+T0339|release_status_pending_approval|Awaiting approval
+T0340|release_status_merging_sandbox|Merging into sandbox
+T0341|release_status_released|Released
+T0342|release_status_cancelled|Cancelled
+T0343|release_error_repo_required|Select a repository
+T0344|release_error_version_format|Version number must look like 1.0.1
+T0345|release_error_task_required|Select at least one task
+T0346|release_state_merged_develop|Merged into develop
+T0347|release_state_merge_conflict|Merge conflict
+T0348|release_state_merge_failed|Merge failed
+T0349|release_state_merging|Merging
+T0350|release_state_not_in_develop|Not in develop yet
+T0351|repository_strategy_title|Choose Repository Strategy
+T0352|repository_strategy_intro|Do you want all stages in one Git repository, or separate repositories for each stage?
+T0353|repository_strategy_monorepo_title|🗂️ Single Repository (Monorepo)
+T0354|repository_strategy_monorepo_desc|All stages in one Git repository
+T0355|repository_strategy_benefits|Benefits:
+T0356|repository_strategy_benefit_simple|Simpler management
+T0357|repository_strategy_benefit_history|Single Git history
+T0358|repository_strategy_benefit_sharing|Easy code sharing
+T0359|repository_strategy_multirepo_title|📚 Multiple Repositories (Multi-Repo)
+T0360|repository_strategy_multirepo_desc|Each stage gets its own Git repository
+T0361|repository_strategy_benefit_independence|Stage independence
+T0362|repository_strategy_benefit_access|Separate access control
+T0363|repository_strategy_benefit_large_teams|Better for large teams
+T0364|repository_strategy_continue_ai|Continue to AI Configuration
+T0365|runtime_available|Available
+T0366|runtime_not_installed|Not installed
+T0367|runtime_unavailable|Unavailable
+T0368|runtime_selected_label|ℹ️ Selected:
+T0369|runtime_load_error|Error loading:
+T0370|runtime_none_available|No runtime available
+T0371|runtime_status_summary|{0} of {1} runtimes available — click for details
+T0372|runtime_status_title|Runtimes status
+T0373|runtime_status_of|of
+T0374|runtime_status_available_suffix|runtimes available
+T0375|runtime_refresh|Refresh
+T0376|runtime_none_found|No runtime found
+T0377|runtime_status_header|Runtime status
+T0378|sdlc_event_stage_started|Stage started
+T0379|sdlc_event_stage_finished|Stage finished
+T0380|sdlc_event_awaiting_reviewer|Awaiting reviewer
+T0381|sdlc_event_reviewer_approved|Reviewer approved
+T0382|sdlc_event_reviewer_requested_changes|Reviewer requested changes
+T0383|sdlc_event_stage_failed|Stage failed
+T0384|sdlc_event_human_comment|Human comment/reply
+T0385|sdlc_event_all_stages_finished|All stages finished
+T0386|sdlc_event_auto_approved|Auto approved
+T0387|sdlc_event_human_approved|Human approved
+T0388|sdlc_duration_seconds|{0} seconds
+T0389|sdlc_duration_minutes|{0} minutes{1}
+T0390|sdlc_duration_and_seconds| and {0} seconds
+T0391|sdlc_duration_hours|{0} hours{1}
+T0392|sdlc_duration_and_minutes| and {0} minutes
+T0393|sdlc_duration_percent|{0}%
+T0394|sdlc_autonomy_final_approval|Final approval (up to risk {0})
+T0395|sdlc_autonomy_retries|{0} retries
+T0396|sdlc_autonomy_release_tasks|Release of {0} tasks
+T0397|sdlc_autonomy_none|None — all decisions are with humans
+T0398|sdlc_load_stages_failed|Failed to load the shared stage list.
+T0399|sdlc_rerun_stage_error|Error re-running the stage: {0}
+T0400|sdlc_refer_to_analysis_error|Error referring to analysis: {0}
+T0401|sdlc_delete_task_confirm|Delete task “{0}” permanently?\nThe Git branch and repositories stay untouched.
+T0402|sdlc_delete_task_error|Error deleting the task: {0}
+T0403|sdlc_other_server_sdlc_owner|Another server holds the SDLC data. Record the answer from the primary server.
+T0404|sdlc_other_server_sdlc_owner_form|Another server holds the SDLC data. This window stays open to preserve the task text; close the extra Taskloom and use the primary server.
+T0405|sdlc_saving_project|Saving project…
+T0406|sdlc_review_stage_must_be_enabled|Stage {0} must be enabled for review.
+T0407|sdlc_reviewer_role_and_member_required|Assign a reviewer role and member for stage {0}.
+T0408|sdlc_stage_gitlab_repo_required|Select the GitLab repository for stage {0}.
+T0409|sdlc_stage_install_command_required|Enter the dependency install command for stage {0}, or turn off installing after save.
+T0410|sdlc_stage_run_command_required|Enter the run command for stage {0}.
+T0411|sdlc_project_saved_preparing|Project saved; cloning and preparing {0}…
+T0412|sdlc_project_saved_prepare_failed|Project saved, but preparing {0} failed: {1}
+T0413|sdlc_delete_project_confirm|Are you sure you want to delete project "{0}"?\n
+T0414|sdlc_delete_project_tasks_note|{0} tasks of this project and their inbox requests will also be deleted.\n
+T0415|sdlc_delete_project_irreversible|The git repositories and task branches are untouched.\nThis operation is irreversible.
+T0416|sdlc_project_deleted_log|[A2 ProjectDeleted] Project "{0}" and its {1} tasks were deleted
+T0417|sdlc_delete_project_error|Error deleting the project: {0}
+T0418|sdlc_creating|Creating…
+T0419|stage_reviews_title|My reviews
+T0420|team_members_and_roles|Members and roles
+T0421|sdlc_view|View
+T0422|sdlc_answer_saved_no_rerun|The answer was recorded, but re-running the stage did not start
+T0423|sdlc_answer_saved_rerun_hint|Your previous answer has been saved. To continue, re-run the
+T0424|sdlc_rerun_stage_action|stage.
+T0425|sdlc_recover_and_rerun_stage|Recover and re-run the stage
+T0426|sdlc_sending|Sending…
+T0427|sdlc_task_details|Task details
+T0428|sdlc_start_stage|Start stage
+T0429|sdlc_rerun_stage|Re-run stage
+T0430|sdlc_delete_task|Delete task
+T0431|sdlc_issue_refer_to_analysis|Has an issue; refer to analysis
+T0432|sdlc_refer_to_analysis|Refer to analysis
+T0433|sdlc_issue_comment_label|Your comment about the issue
+T0434|sdlc_issue_comment_placeholder|What is wrong or incomplete? The analyst treats this text as binding and analyzes again.
+T0435|sdlc_send_to_analyst|Send to analyst
+T0436|sdlc_reanalysis_approval_note|After the re-analysis, the analysis approval is up to you again.
+T0437|sdlc_review_count|Review count:
+T0438|sdlc_stage_qa|Questions and answers between stages (
+T0439|sdlc_operator_answer|Operator answer (via analyst)
+T0440|sdlc_analyst_answer|Analyst answer
+T0441|sdlc_awaiting_answer|Awaiting answer
+T0442|sdlc_question_label|Question:
+T0443|sdlc_live_agent_output|Live agent output —
+T0444|sdlc_changes_count|Changes (
+T0445|sdlc_open_issues_count|Open issues (
+T0446|sdlc_full_output|Full output
+T0447|sdlc_run_info|Run information
+T0448|sdlc_current_agent|Current agent
+T0449|sdlc_last_update|Last update
+T0450|sdlc_task_no_git_folder|This task has not worked in any git folder yet; the branch
+T0451|sdlc_branch_created_on_first_stage|is created when the first stage runs.
+T0452|sdlc_github_blank_uses_agent|If you leave the URL and Token empty,
+T0453|sdlc_github_blank_agent_project|the same agent in the project or the environment variable
+T0454|sdlc_github_token_not_stored|is used. The token is not stored anywhere.
+T0455|sdlc_github_settings|GitHub settings
+T0456|sdlc_github_validated_log|[A3 GitHubValidate] ✅ GitHub credentials verified!\nRepository: {0}/{1}
+T0457|sdlc_github_validate_error_log|[A3 GitHubValidate] ❌ Error: {0}
+T0458|sdlc_check_access|✓ Check access
+T0459|sdlc_commit_push_error_log|[A4 CommitPush] ❌ Error: {0}
+T0460|sdlc_commit_and_push|📤 Commit and Push
+T0461|sdlc_pull_request_error_log|[A5 PullRequest] ❌ Error: {0}
+T0462|sdlc_projects_title|SDLC projects
+T0463|sdlc_projects_subtitle|Project settings and configuration
+T0464|sdlc_project_form|Project form
+T0465|sdlc_edit_project|Edit project
+T0466|sdlc_create_project|Create new project
+T0467|sdlc_slug_immutable_hint|— cannot be changed after creation
+T0468|sdlc_project_name_required_label|Project name *
+T0469|sdlc_project_display_name|Project display name
+T0470|sdlc_project_description|Brief description of the project and its goals
+T0471|sdlc_project_active|Project active
+T0472|sdlc_project_active_hint|Active project guide
+T0473|sdlc_project_active_explain|When this option and “SDLC enabled” are on, the project appears in the project list for creating tasks. Turning it off removes the project from that list; the project and previous tasks are not deleted.
+T0474|sdlc_sdlc_enabled_hint|SDLC enabled guide
+T0475|sdlc_sdlc_enabled_explain|Allows creating software development cycle (SDLC) tasks for this project. When off, the project is not shown in the task creation list and the server does not accept new SDLC tasks. Turning this option on alone does not start running tasks.
+T0476|sdlc_parallel_execution|Parallel execution allowed
+T0477|sdlc_max_revision_attempts|Maximum Revision attempts
+T0478|sdlc_agent_custom_settings|Custom settings for this agent
+T0479|sdlc_agent_custom_settings_hint|You can set the AI provider and model for each SDLC stage. Default settings apply to all stages unless you choose different settings for a specific stage.
+T0480|sdlc_name|Name

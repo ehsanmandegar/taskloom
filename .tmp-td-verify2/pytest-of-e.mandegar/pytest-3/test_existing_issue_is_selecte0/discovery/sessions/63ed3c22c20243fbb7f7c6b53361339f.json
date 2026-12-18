@@ -1,0 +1,55 @@
+{
+  "id": "63ed3c22c20243fbb7f7c6b53361339f",
+  "project_id": "shop",
+  "project_name": "Shop",
+  "knowledge_sources": [],
+  "status": "completed",
+  "jira_mode": "existing",
+  "jira": {
+    "url": "",
+    "email": "",
+    "account": "",
+    "token_saved": false
+  },
+  "jira_issue": {
+    "id": "1007",
+    "key": "SHOP-7",
+    "summary": "Add cart",
+    "description": "# Add cart\n\n## Description\nUsers need a cart before checkout.\n\n## Objective\nAllow checkout.\n\n## Expected behavior\nThe cart persists.\n\n## Scope of changes\nBackend and frontend.\n\n## Technical notes\nUse the existing API.\n\n## Acceptance criteria\n- A cart can be created.",
+    "project_key": "SHOP",
+    "project_name": "Shop",
+    "status": "To Do",
+    "url": "https://jira.example.test/browse/SHOP-7"
+  },
+  "jira_project_key": "",
+  "jira_issue_type": "Task",
+  "jira_synced": true,
+  "runner": "native",
+  "provider": "ollama",
+  "model": "qwen3",
+  "priority": "medium",
+  "initial_request": "SHOP-7: Add cart\n\nUsers need a cart.",
+  "messages": [
+    {
+      "role": "user",
+      "content": "SHOP-7: Add cart\n\nUsers need a cart.",
+      "created_at": "2026-12-18T11:54:51.183084Z"
+    },
+    {
+      "role": "assistant",
+      "content": "```json\n{\"title\": \"Add cart\", \"description\": \"Users need a cart before checkout.\", \"objective\": \"Allow checkout.\", \"expected_behavior\": \"The cart persists.\", \"scope\": \"Backend and frontend.\", \"technical_notes\": \"Use the existing API.\", \"dependencies\": [], \"acceptance_criteria\": [\"A cart can be created.\"]}\n```",
+      "created_at": "2026-12-18T11:54:51.211752Z"
+    }
+  ],
+  "draft": {
+    "title": "Add cart",
+    "final_text": "# Add cart\n\n## Description\nUsers need a cart before checkout.\n\n## Objective\nAllow checkout.\n\n## Expected behavior\nThe cart persists.\n\n## Scope of changes\nBackend and frontend.\n\n## Technical notes\nUse the existing API.\n\n## Acceptance criteria\n- A cart can be created.",
+    "updated_at": "2026-12-18T11:54:51.211712Z"
+  },
+  "bundle_path": "",
+  "bundle_files": 0,
+  "pipeline_task_id": "SDLC-1001",
+  "last_error": "",
+  "created_at": "2026-12-18T11:54:51.151741Z",
+  "updated_at": "2026-12-18T11:54:51.244138Z"
+}

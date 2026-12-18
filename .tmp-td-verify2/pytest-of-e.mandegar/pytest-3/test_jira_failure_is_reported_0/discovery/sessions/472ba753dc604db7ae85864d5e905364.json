@@ -1,0 +1,46 @@
+{
+  "id": "472ba753dc604db7ae85864d5e905364",
+  "project_id": "shop",
+  "project_name": "Shop",
+  "knowledge_sources": [],
+  "status": "reviewing",
+  "jira_mode": "new",
+  "jira": {
+    "url": "",
+    "email": "",
+    "account": "",
+    "token_saved": false
+  },
+  "jira_issue": null,
+  "jira_project_key": "SHOP",
+  "jira_issue_type": "Task",
+  "jira_synced": false,
+  "runner": "native",
+  "provider": "ollama",
+  "model": "qwen3",
+  "priority": "medium",
+  "initial_request": "A new request",
+  "messages": [
+    {
+      "role": "user",
+      "content": "A new request",
+      "created_at": "2026-12-18T11:54:51.596956Z"
+    },
+    {
+      "role": "assistant",
+      "content": "```json\n{\"title\": \"Add cart\", \"description\": \"Users need a cart before checkout.\", \"objective\": \"Allow checkout.\", \"expected_behavior\": \"The cart persists.\", \"scope\": \"Backend and frontend.\", \"technical_notes\": \"Use the existing API.\", \"dependencies\": [], \"acceptance_criteria\": [\"A cart can be created.\"]}\n```",
+      "created_at": "2026-12-18T11:54:51.622103Z"
+    }
+  ],
+  "draft": {
+    "title": "Add cart",
+    "final_text": "# Add cart\n\n## Description\nUsers need a cart before checkout.\n\n## Objective\nAllow checkout.\n\n## Expected behavior\nThe cart persists.\n\n## Scope of changes\nBackend and frontend.\n\n## Technical notes\nUse the existing API.\n\n## Acceptance criteria\n- A cart can be created.",
+    "updated_at": "2026-12-18T11:54:51.622086Z"
+  },
+  "bundle_path": "",
+  "bundle_files": 0,
+  "pipeline_task_id": "",
+  "last_error": "Jira token is invalid or expired.",
+  "created_at": "2026-12-18T11:54:51.562636Z",
+  "updated_at": "2026-12-18T11:54:51.635281Z"
+}

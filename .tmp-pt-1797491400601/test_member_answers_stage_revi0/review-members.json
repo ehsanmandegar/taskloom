@@ -1,0 +1,22 @@
+{
+  "f610c42b6c32432bbacc88d0f0b28a83": {
+    "name": "Legacy reviewer",
+    "digest": "553c5eb34377f61d14f75018fd8e9687b71ba05a9238b9d4f1259922a1c08c52",
+    "user_id": null
+  },
+  "146a06c4ab764d9c9b1305f9eead5187": {
+    "name": "lead",
+    "digest": "6a97302d1e8205b11d795f5de72ef02546f6a988d645bffcd73f83b8e5f09e81",
+    "user_id": "506e0089-5919-4631-aac8-f8e76a6d300e"
+  },
+  "de07b69bacdd4ecaa3e541352c454088": {
+    "name": "backendreviewer",
+    "digest": "4df414597a9056bbe6f8325aa9608872b8b0990d4c4ea9a51ed4e32807bad81a",
+    "user_id": "738d180b-3d5f-4e93-8ad3-9c73054648d8"
+  },
+  "86ced3cb969847e3b664306dc652419e": {
+    "name": "qareviewer",
+    "digest": "7816c0cde73934d68c7d4f2a904aca91514121c1b1ac9b06a895aa139e10107b",
+    "user_id": "c40cfe1a-8602-435a-b390-4b5d086ba158"
+  }
+}

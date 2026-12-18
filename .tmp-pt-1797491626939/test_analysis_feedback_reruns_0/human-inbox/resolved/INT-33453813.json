@@ -1,0 +1,20 @@
+{
+  "id": "INT-33453813",
+  "task_id": "t1",
+  "requesting_agent": "analysis",
+  "reason": "Approve the analysis",
+  "description": "Needs a cart API\n\nApprove to start development, write feedback to redo the analysis, or 'stop'.",
+  "context": {
+    "kind": "analysis_approval",
+    "stage": "analysis"
+  },
+  "expected_action": "",
+  "response_options": [
+    "approve",
+    "stop"
+  ],
+  "created_at": "2026-12-17 07:14:19.657371+00:00",
+  "responded_at": "2026-12-17 07:14:19.674948+00:00",
+  "response": "Also cover discount codes",
+  "status": "responded"
+}

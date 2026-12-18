@@ -1,0 +1,17 @@
+{
+  "caac3d07e2964d019ee2895e31250049": {
+    "name": "alphaowner",
+    "digest": "370d7b21c644d036b3d7ca55d22b61c92ad43df88de16ebc6da623239776a68f",
+    "user_id": "3744685c-0afb-44b0-9c2f-b142c61baf0e"
+  },
+  "eac1746761f54066ab22a98538decef5": {
+    "name": "betaowner",
+    "digest": "259eabec3bd099645666c3e7216087110cf8d39d93ea42b1cf3331a026ee0a34",
+    "user_id": "2f7308d4-355b-4c64-81e3-55333ef86120"
+  },
+  "933ec32c38ad49cdbed1de6979e5c99e": {
+    "name": "alphamember",
+    "digest": "8a5785fed7e50e8c160d5d583899f72ec01cae5934ee472782248c2bb9675f5e",
+    "user_id": "6762e882-7372-44ac-8175-ade165204dc7"
+  }
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "id": "pm",
+    "name": "PM",
+    "description": "Plan the delivery and priorities",
+    "report_only": true
+  }
+]

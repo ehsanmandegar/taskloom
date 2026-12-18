@@ -1,0 +1,12 @@
+{
+  "1c33f4798244404280df8de351a93044": {
+    "name": "corelead",
+    "digest": "8eabc2f2bb8f08a9cf7c9131da52816e2d83cdc213a699d86d89887778689b28",
+    "user_id": "53f4fc2d-ef3b-403a-912d-536062b171f9"
+  },
+  "8e17d157cd4441d98af98f442b61e922": {
+    "name": "coreops",
+    "digest": "8bf26d2434c477430dc386a15df3e7dfa4d5d801404a60193cf27045fe88decf",
+    "user_id": "6e023ad2-5d5c-451a-927f-8a436da8fba5"
+  }
+}

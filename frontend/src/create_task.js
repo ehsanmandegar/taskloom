@@ -1,0 +1,158 @@
+// API client for the independent Create Task flow (project -> Jira -> analyst -> pipeline).
+
+import { storedAdminHeaders } from './releases.js';
+import { t } from './i18n';
+
+const API = import.meta.env.VITE_API_URL || '';
+
+export function apiError(detail, fallback) {
+  if (typeof detail === 'string' && detail.trim()) return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map(item => {
+        const field = Array.isArray(item?.loc) ? item.loc.slice(1).join(' / ') : t('main_input_field');
+        return `${field}: ${item?.msg || t('main_invalid_value')}`;
+      })
+      .join(' | ') || fallback;
+  }
+  if (typeof detail?.message === 'string') return detail.message;
+  return fallback;
+}
+
+async function read(response, fallback) {
+  let data = null;
+  try {
+    data = await response.json();
+  } catch {
+    data = null;
+  }
+  if (!response.ok) throw new Error(apiError(data?.detail, fallback));
+  return data;
+}
+
+function json(method, body, admin = true) {
+  return {
+    method,
+    headers: admin ? storedAdminHeaders() : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  };
+}
+
+export const taskDiscoveryApi = {
+  async projects() {
+    const response = await fetch(`${API}/api/sdlc/projects`);
+    const rows = await read(response, t('create_task_err_load_projects'));
+    return Array.isArray(rows) ? rows.filter(project => project.enabled && project.sdlc_enabled) : [];
+  },
+
+  async combos(force = false) {
+    const response = await fetch(`${API}/api/execution/combo-models${force ? '?force=1' : ''}`);
+    return read(response, t('create_task_err_load_combos'));
+  },
+
+  async jiraStatus() {
+    return read(await fetch(`${API}/api/integrations/jira`), t('create_task_err_jira_connection_read'));
+  },
+
+  async connectJira({ url, auth_mode, username, secret }) {
+    return read(await fetch(`${API}/api/integrations/jira`, json('PUT', { url, auth_mode, username, secret })), t('create_task_err_jira_connection_failed'));
+  },
+
+  async jiraProjects(search = '') {
+    const params = new URLSearchParams({ search });
+    return read(await fetch(`${API}/api/integrations/jira/projects?${params}`), t('create_task_err_load_jira_projects'));
+  },
+
+  async jiraIssueTypes(projectKey) {
+    return read(
+      await fetch(`${API}/api/integrations/jira/projects/${encodeURIComponent(projectKey)}/issue-types`),
+      t('create_task_err_load_jira_issue_types'),
+    );
+  },
+
+  async jiraIssues(query = '') {
+    const params = new URLSearchParams({ query, max_results: '25' });
+    return read(await fetch(`${API}/api/integrations/jira/issues?${params}`), t('create_task_err_search_jira_issues'));
+  },
+
+  async projectSources(projectId) {
+    return read(
+      await fetch(`${API}/api/task-discovery/projects/${encodeURIComponent(projectId)}/sources`),
+      t('create_task_err_load_sources'),
+    );
+  },
+
+  async createSession({ project_id, priority, initial_request = '', knowledge_sources = [] }) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions`, json('POST', { project_id, priority, initial_request, knowledge_sources })),
+      t('create_task_err_start_session'),
+    );
+  },
+
+  async session(sessionId) {
+    return read(await fetch(`${API}/api/task-discovery/sessions/${sessionId}`), t('create_task_err_load_session'));
+  },
+
+  async selectJiraIssue(sessionId, key) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/jira/select`, json('POST', { key })),
+      t('create_task_err_select_jira_issue'),
+    );
+  },
+
+  async useNewJiraIssue(sessionId, body) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/jira/new`, json('POST', body)),
+      t('create_task_err_continue_jira'),
+    );
+  },
+
+  async skipJira(sessionId) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/jira/skip`, json('POST', {})),
+      t('create_task_err_skip_jira'),
+    );
+  },
+
+  async selectRunner(sessionId, body) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/runner`, json('POST', body)),
+      t('create_task_err_attach_runner'),
+    );
+  },
+
+  async startChat(sessionId) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/chat/start`, json('POST', {})),
+      t('create_task_err_analyst_open'),
+    );
+  },
+
+  async chat(sessionId, message) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/chat`, json('POST', { message })),
+      t('create_task_err_analyst_no_answer'),
+    );
+  },
+
+  async finalize(sessionId) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/final`, json('POST', {})),
+      t('create_task_err_generate_task'),
+    );
+  },
+
+  async updateDraft(sessionId, { title, final_text }) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/draft`, json('PUT', { title, final_text })),
+      t('create_task_err_save_task'),
+    );
+  },
+
+  async approve(sessionId) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/approve`, json('POST', {})),
+      t('create_task_err_create_issue'),
+    );
+  },
+};

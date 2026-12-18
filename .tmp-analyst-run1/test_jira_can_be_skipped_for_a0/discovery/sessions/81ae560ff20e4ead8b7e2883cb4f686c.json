@@ -1,0 +1,46 @@
+{
+  "id": "81ae560ff20e4ead8b7e2883cb4f686c",
+  "project_id": "shop",
+  "project_name": "Shop",
+  "knowledge_sources": [],
+  "status": "completed",
+  "jira_mode": "skip",
+  "jira": {
+    "url": "",
+    "email": "",
+    "account": "",
+    "token_saved": false
+  },
+  "jira_issue": null,
+  "jira_project_key": "",
+  "jira_issue_type": "Task",
+  "jira_synced": false,
+  "runner": "native",
+  "provider": "ollama",
+  "model": "qwen3",
+  "priority": "high",
+  "initial_request": "",
+  "messages": [
+    {
+      "role": "assistant",
+      "content": "What would you like to build or change?",
+      "created_at": "2026-12-18T13:06:31.591742Z"
+    },
+    {
+      "role": "assistant",
+      "content": "```json\n{\"title\": \"Simple change\", \"description\": \"Users need a cart before checkout.\", \"objective\": \"Allow checkout.\", \"expected_behavior\": \"The cart persists.\", \"scope\": \"Backend and frontend.\", \"technical_notes\": \"Use the existing API.\", \"dependencies\": [], \"acceptance_criteria\": [\"A cart can be created.\"]}\n```",
+      "created_at": "2026-12-18T13:06:31.601880Z"
+    }
+  ],
+  "draft": {
+    "title": "Simple change",
+    "final_text": "# Simple change\n\n## Description\nUsers need a cart before checkout.\n\n## Objective\nAllow checkout.\n\n## Expected behavior\nThe cart persists.\n\n## Scope of changes\nBackend and frontend.\n\n## Technical notes\nUse the existing API.\n\n## Acceptance criteria\n- A cart can be created.",
+    "updated_at": "2026-12-18T13:06:31.601862Z"
+  },
+  "bundle_path": "",
+  "bundle_files": 0,
+  "pipeline_task_id": "SDLC-1001",
+  "last_error": "",
+  "created_at": "2026-12-18T13:06:31.553361Z",
+  "updated_at": "2026-12-18T13:06:31.623215Z"
+}

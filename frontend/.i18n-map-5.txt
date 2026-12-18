@@ -1,0 +1,77 @@
+T0661|team_team_projects|Team projects
+T0662|team_disconnect|Disconnect
+T0663|team_no_projects_connected|No project connected yet.
+T0664|team_edit_admin_prefix|Team admin “
+T0665|team_edit_admin_suffix|” — edit or change the team admin.
+T0666|team_disabled_suffix| — disabled
+T0667|team_new_password_optional|New password (optional)
+T0668|team_fill_to_change_password|Fill in to change the password
+T0669|team_admin_account_status|Admin account status
+T0670|team_change_admin_note|Selecting another user transfers team management to them and turns the previous admin into a regular member. If the password is left empty, the current password is unchanged.
+T0671|team_saving|Saving…
+T0672|team_save_changes|Save changes
+T0673|team_set_member_password|Set member password
+T0674|team_new_password|New password
+T0675|team_for_label|For
+T0676|team_set_temp_password_hint|set a temporary password.
+T0677|team_new_password_short|New password
+T0678|technology_loading|Loading technologies...
+T0679|technology_title|Select Technologies for Each Stage
+T0680|technology_intro|Choose the appropriate technology for each project stage.
+T0681|technology_select_placeholder|Choose a technology...
+T0682|technology_select_all_warning|⚠️ Please select technology for all stages
+T0683|technology_continue_repository|Continue to Repository Strategy
+T0684|workflow_flow_analysis_human_review|Analysis human review
+T0685|workflow_flow_analysis_conditional_approval|Analysis conditional approval
+T0686|workflow_flow_auto_continue_analysis|Automatic continue after analysis
+T0687|workflow_flow_final_human_approval|Human final approval
+T0688|workflow_flow_final_conditional_approval|Conditional final approval
+T0689|workflow_flow_auto_finish|Automatic workflow finish
+T0690|workflow_flow_review_named|Review {0}
+T0691|workflow_flow_task_completion|Task completion
+T0692|workflow_flow_reviewer_approves_flow|A reviewer with role {0} approves the whole flow. After approval, the task changes are merged into develop.
+T0693|workflow_flow_reviewer_decides|A reviewer with role {0} decides. A change request re-runs that same stage.
+T0694|workflow_flow_select_reviewer_role|Select the reviewer role in the human approval settings.
+T0695|workflow_flow_done_description|After successful completion the task moves to the next stage. A change request goes back to the responsible stage; after the fix the flow continues from that stage.
+T0696|workflow_flow_analysis_review_description|A human reviews the analysis result. Approval starts the next stage; submitting feedback re-runs the analysis. Stopping is also possible.
+T0697|workflow_flow_analysis_auto_approve_description|A complete analysis with no open issues or questions is approved automatically; otherwise a human reviews it. If a human has already sent the analysis back, the review is always human.
+T0698|workflow_flow_analysis_no_forced_stop|Forced stop for analysis approval is disabled; the next stage starts after the analysis completes.
+T0699|workflow_flow_final_review_description|After all stages finish, the task waits for human approval. Before merging, the issue can be sent back to analysis with feedback.
+T0700|workflow_flow_final_auto_approve_description|Automatic approval depends on the test results, the selected risk ceiling and the absence of open human requests. If the conditions are not met, a human decides.
+T0701|workflow_flow_no_final_human_required|Final human approval is not required. Automatic approval still checks the test results; an automatic approval failure can keep the task waiting for attention.
+T0702|workflow_flow_start_first_stage|The task starts from the first enabled stage in the selected order.
+T0703|workflow_flow_stages_done_description|The required stages and decisions are finished. Release publishing has a separate path.
+T0704|workflow_flow_chart_title|Task flow diagram
+T0705|workflow_flow_chart_map_title|Task workflow map
+T0706|workflow_flow_live_preview|Live preview
+T0707|workflow_flow_live_preview_hint|The diagram updates when you change the stage order or approval method. Click any node to see its description.
+T0708|workflow_flow_stage_execution|Stage execution
+T0709|workflow_flow_decision_and_approval|Decision and approval
+T0710|workflow_flow_return_with_feedback|Return with feedback
+T0711|workflow_flow_chart_caption|Stage chart and return paths
+T0712|workflow_flow_chart_subtitle|Task execution path from creation to completion
+T0713|workflow_flow_rejection_feedback|Rejection / feedback
+T0714|workflow_flow_issue_back_to_analysis|Issue; back to analysis
+T0715|workflow_flow_agent_execution|Agent execution
+T0716|workflow_flow_human_decision|Human decision
+T0717|workflow_flow_auto_or_human|Automatic when conditions are met; otherwise human
+T0718|workflow_flow_no_forced_human_approval|No mandatory human approval
+T0719|workflow_flow_start|Workflow start
+T0720|workflow_flow_end|Workflow end
+T0721|workflow_flow_fix_path_title|Fix path in each stage
+T0722|workflow_flow_fix_path_description|Change request ← re-run the responsible stage ← continue the following stages
+T0723|workflow_flow_up_to|Up to
+T0724|workflow_flow_fix_rounds_and_errors|fix rounds; after reaching the limit a human decides. Execution error:
+T0725|workflow_flow_auto_retries_then_human|Up to {0} automatic retries, then human attention
+T0726|workflow_flow_human_attention|Human attention
+T0727|workflow_flow_stop_possible_in_review|. Stopping the task is also possible in human review.
+T0728|workflow_stages_quality_control|Quality control
+T0729|workflow_stages_title|Project execution stages
+T0730|workflow_stages_heading|Execution stages
+T0731|workflow_stages_hint|Pick stages from the shared list. Use the arrows to change the execution order for this project.
+T0732|workflow_stages_move_before|Move {0} before
+T0733|workflow_stages_move_after|Move {0} after
+T0734|workflow_stages_remove_from_project|Remove {0} from this project
+T0735|workflow_stages_select_from_shared|Select a stage from the shared list…
+T0736|workflow_stages_add_to_project|Add to project
+T0737|workflow_stages_define_new_shared|Define new shared stage

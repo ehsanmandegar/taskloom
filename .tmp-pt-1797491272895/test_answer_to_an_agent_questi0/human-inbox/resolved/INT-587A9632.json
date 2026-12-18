@@ -1,0 +1,19 @@
+{
+  "id": "INT-587A9632",
+  "task_id": "t1",
+  "requesting_agent": "backend",
+  "reason": "backend needs a decision",
+  "description": "Which DB?",
+  "context": {
+    "kind": "agent_question",
+    "stage": "backend"
+  },
+  "expected_action": "",
+  "response_options": [
+    "stop"
+  ],
+  "created_at": "2026-12-17 07:08:00.161011+00:00",
+  "responded_at": "2026-12-17 07:08:00.175993+00:00",
+  "response": "PostgreSQL",
+  "status": "responded"
+}

@@ -1,0 +1,282 @@
+import React from 'react';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+
+const stylesPath = resolve(process.cwd(), 'src/styles.css');
+const stylesSource = readFileSync(existsSync(stylesPath) ? stylesPath : resolve(process.cwd(), 'frontend/src/styles.css'), 'utf8');
+
+const api = vi.hoisted(() => ({
+  projects: vi.fn(),
+  jiraStatus: vi.fn(),
+  connectJira: vi.fn(),
+  jiraProjects: vi.fn(),
+  jiraIssueTypes: vi.fn(),
+  jiraIssues: vi.fn(),
+  projectSources: vi.fn(),
+  createSession: vi.fn(),
+  combos: vi.fn(),
+  session: vi.fn(),
+  selectJiraIssue: vi.fn(),
+  useNewJiraIssue: vi.fn(),
+  skipJira: vi.fn(),
+  selectRunner: vi.fn(),
+  startChat: vi.fn(),
+  chat: vi.fn(),
+  finalize: vi.fn(),
+  updateDraft: vi.fn(),
+  approve: vi.fn(),
+}));
+
+vi.mock('./create_task.js', () => ({ taskDiscoveryApi: api }));
+vi.mock('./priority_select.jsx', () => ({ default: () => null }));
+
+import CreateTaskPage from './create_task.jsx';
+
+const project = { id: 'p1', name: 'Demo', enabled: true, sdlc_enabled: true, workflow: { stages: [] } };
+
+async function openJiraStep() {
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', { name: 'Demo' });
+  fireEvent.change(screen.getByLabelText('project'), { target: { value: 'p1' } });
+  fireEvent.click(screen.getByRole('button', { name: /create_task_continue/ }));
+  const yes = await screen.findByRole('radio', { name: 'create_task_jira_relevant_yes' });
+  fireEvent.click(yes);
+}
+
+async function openChatStep() {
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', { name: 'Demo' });
+  fireEvent.change(screen.getByLabelText('project'), { target: { value: 'p1' } });
+  fireEvent.click(screen.getByRole('button', { name: /create_task_continue/ }));
+  fireEvent.click(await screen.findByRole('radio', { name: 'create_task_jira_relevant_no' }));
+  await screen.findByLabelText('create_task_runner');
+  const runnerContinue = screen.getByRole('button', { name: /create_task_continue/ });
+  await waitFor(() => expect(runnerContinue.disabled).toBe(false));
+  fireEvent.click(runnerContinue);
+  return screen.findByPlaceholderText('create_task_chat_placeholder');
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  api.projects.mockResolvedValue([project]);
+  api.jiraStatus.mockResolvedValue({
+    connected: true, auth_mode: 'token', token_saved: true, account: 'ali', url: 'https://jira.example',
+  });
+  api.jiraProjects.mockResolvedValue([]);
+  api.jiraIssueTypes.mockResolvedValue([]);
+  api.jiraIssues.mockResolvedValue({ items: [] });
+  api.projectSources.mockResolvedValue({ sources: [] });
+  api.createSession.mockResolvedValue({ id: 's1', messages: [] });
+  api.skipJira.mockResolvedValue({ id: 's1', messages: [] });
+  api.combos.mockResolvedValue({
+    combos: [{ id: 'c1', label: 'Combo', available: true, runtime: 'native', provider: 'openai', model: 'm1' }],
+  });
+  api.selectRunner.mockResolvedValue({ id: 's1', messages: [] });
+  api.startChat.mockResolvedValue({ id: 's1', messages: [{ role: 'assistant', content: 'Hello from analyst' }] });
+});
+
+afterEach(() => {
+  cleanup();
+  delete navigator.clipboard;
+});
+
+describe('Jira connection box', () => {
+  it('collapses to a connected summary with the account name and reopens on click', async () => {
+    api.jiraStatus.mockResolvedValue({
+      connected: true, auth_mode: 'token', token_saved: true,
+      account: 'ali', url: 'https://jira.example',
+    });
+    await openJiraStep();
+    const header = await screen.findByRole('button', { name: /create_task_jira_connection/ });
+    await waitFor(() => expect(header.getAttribute('aria-expanded')).toBe('false'));
+    expect(header.textContent).toContain('ali');
+    const panel = document.querySelector('.create-task-jira-panel');
+    expect(panel.hidden).toBe(true);
+    fireEvent.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(panel.hidden).toBe(false);
+    expect(screen.getByLabelText('create_task_jira_url').value).toBe('https://jira.example');
+    fireEvent.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('false');
+    expect(panel.hidden).toBe(true);
+  });
+
+  it('collapses and shows the verified account after saving a connection', async () => {
+    api.jiraStatus.mockResolvedValue({ connected: false, auth_mode: 'token', token_saved: false, account: '' });
+    api.connectJira.mockResolvedValue({
+      connected: true, auth_mode: 'token', token_saved: true,
+      account: 'sara', url: 'https://jira.example',
+    });
+    await openJiraStep();
+    const header = screen.getByRole('button', { name: /create_task_jira_connection/ });
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.change(screen.getByLabelText('create_task_jira_url'), { target: { value: 'https://jira.example' } });
+    fireEvent.change(screen.getByLabelText('create_task_jira_token'), { target: { value: 'secret-token' } });
+    fireEvent.click(screen.getByRole('button', { name: 'create_task_jira_test' }));
+    await waitFor(() => expect(header.getAttribute('aria-expanded')).toBe('false'));
+    expect(header.textContent).toContain('sara');
+    expect(document.querySelector('.create-task-jira-panel').hidden).toBe(true);
+    expect(api.connectJira).toHaveBeenCalledWith({
+      url: 'https://jira.example', auth_mode: 'token', username: '', secret: 'secret-token',
+    });
+    fireEvent.click(header);
+    expect(header.getAttribute('aria-expanded')).toBe('true');
+    expect(document.querySelector('.create-task-jira-panel').hidden).toBe(false);
+  });
+});
+
+describe('New Jira issue target', () => {
+  it('searches Jira projects and shows the project issue types in a select', async () => {
+    api.jiraProjects.mockImplementation(async search => (
+      search === 'pay'
+        ? [{ id: '2', key: 'PAY', name: 'Payments' }]
+        : [{ id: '1', key: 'SHOP', name: 'Shop' }]
+    ));
+    api.jiraIssueTypes.mockResolvedValue([
+      { id: '1', name: 'Bug', subtask: false },
+      { id: '3', name: 'Task', subtask: false },
+      { id: '5', name: 'Sub-task', subtask: true },
+    ]);
+    api.useNewJiraIssue.mockResolvedValue({ id: 's1', messages: [] });
+
+    await openJiraStep();
+    fireEvent.click(screen.getByRole('radio', { name: 'create_task_jira_no' }));
+    await screen.findByRole('option', { name: 'SHOP — Shop' });
+
+    const issueTypeSelect = screen.getByLabelText('create_task_jira_issue_type');
+    expect(issueTypeSelect.tagName).toBe('SELECT');
+    expect(issueTypeSelect.disabled).toBe(true);
+
+    fireEvent.change(screen.getByLabelText('create_task_jira_project_search'), { target: { value: 'pay' } });
+    await waitFor(() => expect(screen.getByRole('option', { name: 'PAY — Payments' })).toBeTruthy());
+    await waitFor(() => expect(screen.queryByRole('option', { name: 'SHOP — Shop' })).toBeNull());
+    expect(api.jiraProjects).toHaveBeenLastCalledWith('pay');
+
+    fireEvent.change(screen.getByLabelText('create_task_jira_project'), { target: { value: 'PAY' } });
+    await waitFor(() => expect(api.jiraIssueTypes).toHaveBeenCalledWith('PAY'));
+    await waitFor(() => expect(issueTypeSelect.value).toBe('Task'));
+    expect(Array.from(issueTypeSelect.options).map(option => option.value)).toEqual(['Bug', 'Task', 'Sub-task']);
+    fireEvent.change(issueTypeSelect, { target: { value: 'Bug' } });
+
+    fireEvent.change(screen.getByLabelText('create_task_initial_request'), { target: { value: 'Add a refund flow' } });
+    const continueButton = screen.getByRole('button', { name: /create_task_continue/ });
+    await waitFor(() => expect(continueButton.disabled).toBe(false));
+    fireEvent.click(continueButton);
+    await waitFor(() => expect(api.useNewJiraIssue).toHaveBeenCalledWith('s1', {
+      request: 'Add a refund flow', project_key: 'PAY', issue_type: 'Bug',
+    }));
+  });
+
+  it('keeps the chosen project selectable after the search list no longer contains it', async () => {
+    api.jiraProjects.mockImplementation(async search => (
+      search === 'pay'
+        ? [{ id: '2', key: 'PAY', name: 'Payments' }]
+        : [{ id: '1', key: 'SHOP', name: 'Shop' }]
+    ));
+    api.jiraIssueTypes.mockResolvedValue([{ id: '1', name: 'Bug', subtask: false }]);
+
+    await openJiraStep();
+    fireEvent.click(screen.getByRole('radio', { name: 'create_task_jira_no' }));
+    await screen.findByRole('option', { name: 'SHOP — Shop' });
+    fireEvent.change(screen.getByLabelText('create_task_jira_project'), { target: { value: 'SHOP' } });
+    await waitFor(() => expect(api.jiraIssueTypes).toHaveBeenCalledWith('SHOP'));
+
+    fireEvent.change(screen.getByLabelText('create_task_jira_project_search'), { target: { value: 'pay' } });
+    await screen.findByRole('option', { name: 'PAY — Payments' });
+    expect(screen.getByRole('option', { name: 'SHOP — Shop' })).toBeTruthy();
+    expect(screen.getByLabelText('create_task_jira_project').value).toBe('SHOP');
+  });
+});
+
+describe('Analyst chat', () => {
+  it('shows the sent message and a thinking indicator while the analyst is pending', async () => {
+    let resolveChat;
+    api.chat.mockImplementation(() => new Promise(resolve => { resolveChat = resolve; }));
+    const input = await openChatStep();
+    fireEvent.change(input, { target: { value: 'My new answer' } });
+    fireEvent.click(screen.getByRole('button', { name: /create_task_send/ }));
+    const pending = await screen.findByText('create_task_analyst_thinking');
+    expect(pending.closest('[role="status"]')).not.toBeNull();
+    expect(screen.getByText('My new answer')).toBeTruthy();
+    expect(input.value).toBe('');
+    expect(api.chat).toHaveBeenCalledWith('s1', 'My new answer');
+    resolveChat({
+      id: 's1',
+      messages: [
+        { role: 'assistant', content: 'Hello from analyst' },
+        { role: 'user', content: 'My new answer' },
+        { role: 'assistant', content: 'Done' },
+      ],
+    });
+    await waitFor(() => expect(screen.queryByText('create_task_analyst_thinking')).toBeNull());
+    expect(screen.getByText('Done')).toBeTruthy();
+  });
+
+  it('copies a chat message to the clipboard', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    await openChatStep();
+    fireEvent.click(await screen.findByRole('button', { name: 'main_copy_message_named' }));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith('Hello from analyst'));
+    expect(await screen.findByRole('button', { name: 'main_copied' })).toBeTruthy();
+  });
+
+  it('collapses long messages to five lines and expands them on demand', async () => {
+    const scrollHeight = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(300);
+    const clientHeight = vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(108);
+    api.startChat.mockResolvedValue({
+      id: 's1', messages: [{ role: 'assistant', content: 'line 1\nline 2\nline 3\nline 4\nline 5\nline 6' }],
+    });
+    await openChatStep();
+    const paragraph = await screen.findByText(/line 1/);
+    expect(paragraph.className).toBe('clamped');
+    const showMore = await screen.findByRole('button', { name: 'create_task_show_more' });
+    expect(showMore.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(showMore);
+    expect(paragraph.className).toBe('');
+    const showLess = screen.getByRole('button', { name: 'create_task_show_less' });
+    expect(showLess.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(showLess);
+    expect(paragraph.className).toBe('clamped');
+    scrollHeight.mockRestore();
+    clientHeight.mockRestore();
+  });
+
+  it('aligns the user on the right and the analyst on the left with a five-line clamp', () => {
+    expect(stylesSource).toContain('.create-task-chat article.user{margin-left:auto');
+    expect(stylesSource).toContain('.create-task-chat article.assistant{margin-right:auto}');
+    expect(stylesSource).toContain('.create-task-chat article p.clamped{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5');
+  });
+
+  it('keeps the reply box compact and fits the chat step inside the viewport', async () => {
+    const input = await openChatStep();
+    expect(input.getAttribute('rows')).toBe('1');
+    expect(document.querySelector('.create-task-page').className).toContain('create-task-page-chat');
+    expect(stylesSource).toMatch(/\.create-task-chat-form textarea\{[^}]*min-height:40px/);
+    expect(stylesSource).toMatch(/\.create-task-page-chat\{[^}]*height:calc\(100vh - 64px\)/);
+  });
+
+  it('sends on Enter and reserves Ctrl+Enter and Alt+Enter for a new line', async () => {
+    api.chat.mockResolvedValue({
+      id: 's1',
+      messages: [
+        { role: 'assistant', content: 'Hello from analyst' },
+        { role: 'user', content: 'first message' },
+        { role: 'assistant', content: 'Done' },
+      ],
+    });
+    const input = await openChatStep();
+
+    fireEvent.change(input, { target: { value: 'first message' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
+    await waitFor(() => expect(api.chat).toHaveBeenCalledWith('s1', 'first message'));
+    await waitFor(() => expect(input.value).toBe(''));
+
+    fireEvent.change(input, { target: { value: 'line one' } });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', ctrlKey: true });
+    fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', altKey: true });
+    expect(api.chat).toHaveBeenCalledTimes(1);
+  });
+});

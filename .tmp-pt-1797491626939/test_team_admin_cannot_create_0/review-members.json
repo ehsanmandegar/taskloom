@@ -1,0 +1,12 @@
+{
+  "3ef664bfa1944f86b93e7fe2b01c31eb": {
+    "name": "opsowner",
+    "digest": "1ffd454c9e299dc548748352b3e3b284b8f2761d527f0ec540e64914cba42860",
+    "user_id": "d5a867fb-373d-4744-943c-367f640a59ec"
+  },
+  "3cb5d86823b646f9bce5c157f5ff82a9": {
+    "name": "teammate",
+    "digest": "872c80a31fa41087e79d659dec5f584c29f7dd85a2d9070ef6625a985c8f3d67",
+    "user_id": "e41d96c7-cf54-4a0f-9066-c34d3cdb43f7"
+  }
+}

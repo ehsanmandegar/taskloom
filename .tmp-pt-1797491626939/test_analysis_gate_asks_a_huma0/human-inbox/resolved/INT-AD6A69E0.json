@@ -1,0 +1,20 @@
+{
+  "id": "INT-AD6A69E0",
+  "task_id": "t1",
+  "requesting_agent": "analysis",
+  "reason": "Approve the analysis",
+  "description": "Needs a cart API\n\nApprove to start development, write feedback to redo the analysis, or 'stop'.",
+  "context": {
+    "kind": "analysis_approval",
+    "stage": "analysis"
+  },
+  "expected_action": "",
+  "response_options": [
+    "approve",
+    "stop"
+  ],
+  "created_at": "2026-12-17 07:14:15.118072+00:00",
+  "responded_at": "2026-12-17 07:14:15.142600+00:00",
+  "response": "approve",
+  "status": "responded"
+}

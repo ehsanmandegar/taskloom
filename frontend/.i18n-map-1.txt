@@ -1,0 +1,131 @@
+﻿T0001|ai_config_checking_providers|Checking providers...
+T0002|ai_config_configure_agents|Configure AI Agents
+T0003|ai_config_agents_intro|Choose different AI agents for conversation and project creation.
+T0004|ai_config_discovery_title|🔍 Discovery AI
+T0005|ai_config_discovery_hint|For requirements gathering and conversation
+T0006|ai_config_model_name|Model name
+T0007|ai_config_initialization_title|⚡ Initialization AI
+T0008|ai_config_initialization_hint|For project creation and scaffolding
+T0009|ai_config_providers_unavailable|One or more selected providers are unavailable. Please start them before continuing.
+T0010|ai_config_continue_review|Continue to Review
+T0011|ai_config_provider_ollama|Ollama (local)
+T0012|ai_config_provider_codex|Codex CLI
+T0013|ai_config_provider_claude|Claude CLI
+T0014|ai_provider_refresh_providers_error|Failed to refresh the provider list.
+T0015|ai_provider_refresh_models_error|Failed to refresh the model list.
+T0016|ai_provider_refresh_providers|Refresh provider list
+T0017|auth_invalid_value|Invalid value
+T0018|combo_none_available|No combination available
+T0019|combo_applying|Applying...
+T0020|combo_apply_all_agents|Apply to all project agents
+T0021|execution_config_title|Execution configuration
+T0022|execution_config_hide_advanced|− Hide advanced settings
+T0023|execution_config_show_advanced|+ Show advanced settings
+T0024|gitlab_connection_error|Connection error for {0} ({1})
+T0025|gitlab_connection_named|Connect {0}
+T0026|gitlab_connect_to|Connect to
+T0027|gitlab_connected|Connected
+T0028|gitlab_connection_intro|Connect once, then pick each stage's repository from your project list. This connection is shared across the app's projects.
+T0029|gitlab_github_shared_connection|GitHub stages without their own token use this shared connection.
+T0030|gitlab_server_url|GitLab server URL
+T0031|gitlab_personal_access_token|Personal access token (PAT)
+T0032|gitlab_token_saved_hint|Saved; enter a token to replace it
+T0033|gitlab_token_placeholder|ghp_… or github_pat_…
+T0034|gitlab_token_permissions_hint|For listing and cloning: read_api and read_repository; for push: write_repository. Merge requests require api access. The token is stored separately from the project file and shared across stages.
+T0035|gitlab_connecting|Connecting…
+T0036|gitlab_save_and_test|Save and test connection
+T0037|gitlab_remove_connection|Remove connection
+T0038|gitlab_register_token_first|First register a token in the “Connect to GitLab” section above the stage tabs.
+T0039|gitlab_repo_other_connection|This repository belongs to a previous connection; connect to the matching server or choose a new repository.
+T0040|gitlab_stage_repo_label|GitLab repository for this stage
+T0041|gitlab_select_or_search_projects|Select or search GitLab projects…
+T0042|gitlab_account_projects|Account projects
+T0043|gitlab_type_to_search|— type to search
+T0044|gitlab_loading_projects|Loading projects…
+T0045|gitlab_no_projects_found|No projects found; search by project or group name.
+T0046|gitlab_gitlab_projects|GitLab projects
+T0047|gitlab_selected|Selected
+T0048|gitlab_more_projects|More projects
+T0049|gitlab_projects_connection_hint|Accessible projects are loaded from the GitLab connection. The selection is saved for this stage only.
+T0050|gitlab_selected_repo|Selected repository
+T0051|gitlab_analysis_repo_hint|After saving and preparing, the analysis agent inspects the repository files in its local folder.
+T0052|gitlab_refresh|Refresh
+T0053|gitlab_branch_clone_start|Clone start branch
+T0054|gitlab_branch_select_or_search|Select or search a branch…
+T0055|gitlab_branch_select_repo_first|Select the GitLab repository first
+T0056|gitlab_branch_repo_branches_hint|Branches of the selected repository — type to search
+T0057|gitlab_loading_branches|Loading branches…
+T0058|gitlab_no_branches_found|No branches found.
+T0059|gitlab_gitlab_branches|GitLab branches
+T0060|gitlab_repo_default_branch|Repository default
+T0061|gitlab_more_branches|More branches
+T0062|gitlab_refresh_branches|Refresh branches
+T0063|gitlab_more_items_in_list|; more items in the list
+T0064|gitlab_branches_load_failed|Failed to load branches:
+T0065|gitlab_clone_branch_hint|The selected branch is for the initial clone; the task base branch remains sandbox. Changing this selection does not move the branch of an already cloned folder.
+T0066|main_tab_title|Tab {0}
+T0067|main_new_task|New task
+T0068|main_input_field|Input
+T0069|main_invalid_value|Invalid value
+T0070|main_todo_queue_ready|Todo queue is ready
+T0071|main_todo_queue_empty_hint|After starting your first task, log ideas here so they run in order.
+T0072|main_todo_intro|Session first, then branch; after a successful delivery, items requiring a new branch start.
+T0073|main_todo_run_time|Run time:
+T0074|main_no_session|No session
+T0075|main_send_now|Send now
+T0076|main_delete_note|Delete note
+T0077|main_todo_note|Todo note
+T0078|main_todo_placeholder|e.g., also check dark mode on this page…
+T0079|main_add_to_queue|Add to queue
+T0080|main_target_session|Target session
+T0081|main_no_specific_session|No specific session
+T0082|main_run_date_time|Run date and time
+T0083|main_optional_local_time|Optional; in your system time zone
+T0084|main_todo_auto_continue_hint|The todo is saved and continues automatically once the current chain finishes.
+T0085|main_line_count|lines
+T0086|main_diff_before|Before · HEAD
+T0087|main_diff_after|After · Working tree
+T0088|main_preview_named|Preview {0}
+T0089|main_folder_empty|Folder is empty
+T0090|main_load_project_files_failed|Failed to read project files
+T0091|main_load_git_changes_failed|Failed to read Git changes
+T0092|main_load_file_failed|Failed to read file
+T0093|main_load_file_diff_failed|Failed to read file diff
+T0094|main_project_menu|Project menu
+T0095|main_enter_project_path_first|Enter the project path first
+T0096|main_uncommitted_changes|Uncommitted changes
+T0097|main_all_changes_committed|All changes are committed
+T0098|main_show_markdown_code|Show Markdown code
+T0099|main_markdown_preview|Markdown preview
+T0100|main_close_file_view|Close file view
+T0101|main_resize_git_preview|Resize the Git preview pane
+T0102|main_resize_git_preview_hint|Drag to resize; double-click to reset
+T0103|main_load_defaults_failed|Failed to load defaults
+T0104|main_load_profiles_failed|Failed to load profiles
+T0105|main_load_sessions_failed|Failed to load sessions
+T0106|main_agent_reply_ready|Reply from {0} is ready
+T0107|main_agent_run_finished|Run of {0} finished
+T0108|main_start_task_failed|Failed to start task
+T0109|main_commit_retry_in_progress|Running git add . and retrying commit…
+T0110|main_operation_failed|Operation failed
+T0111|main_changes_committed|Changes committed successfully.
+T0112|main_branch_pushed|Branch pushed successfully.
+T0113|main_merge_request_created|Merge request created successfully.
+T0114|main_commit_retry_failed|Retrying the commit also failed and needs human review: {0}
+T0115|main_commit_failed_retry_hint|Commit failed. Stage the changes and try again by pressing “Retry with git add .”.
+T0116|main_test_db_reset_confirm|Is this a local, disposable test database? This operation resets its data.
+T0117|main_test_setup_failed|Test environment setup failed
+T0118|main_test_setup_succeeded|Test environment setup completed successfully.
+T0119|main_final_approve_confirm|Final approval for task {0}?
+Branch {1} will be merged into develop.
+T0120|main_final_approval_failed|Final approval failed
+T0121|main_task_approved_merged|Task approved and merged into develop.
+T0122|main_generate_commit_message_failed|Failed to generate commit message
+T0123|main_commit_message_suggested|Suggested commit message from {0} was placed in the field.
+T0124|main_send_message_failed|Failed to send message
+T0125|main_save_todo_failed|Failed to save Todo
+T0126|main_delete_todo_failed|Failed to delete Todo
+T0127|main_send_todo_failed|Failed to send Todo
+T0128|main_stop_agent_failed|Failed to stop {0}
+T0129|main_agent_stopped_fix_in_chat|{0} stopped; send the fix in the chat box.
+T0130|main_run_stopped_before_session|Run stopped before the session was created; start a new task to continue.

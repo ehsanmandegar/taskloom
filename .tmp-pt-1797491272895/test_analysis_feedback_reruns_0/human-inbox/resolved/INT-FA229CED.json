@@ -1,0 +1,20 @@
+{
+  "id": "INT-FA229CED",
+  "task_id": "t1",
+  "requesting_agent": "analysis",
+  "reason": "Approve the analysis",
+  "description": "Needs a cart API\n\nApprove to start development, write feedback to redo the analysis, or 'stop'.",
+  "context": {
+    "kind": "analysis_approval",
+    "stage": "analysis"
+  },
+  "expected_action": "",
+  "response_options": [
+    "approve",
+    "stop"
+  ],
+  "created_at": "2026-12-17 07:07:59.940410+00:00",
+  "responded_at": "2026-12-17 07:07:59.958838+00:00",
+  "response": "Also cover discount codes",
+  "status": "responded"
+}
