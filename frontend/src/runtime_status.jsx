@@ -1,3 +1,4 @@
+import { t, tf, getLanguage } from './i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { ExecutionAPI } from './api_client.js';
 import { ModalShell } from './ui.jsx';
@@ -64,13 +65,13 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
   function getStatusText(status) {
     switch (status) {
       case 'available':
-        return 'موجود';
+        return t('runtime_available');
       case 'not_installed':
-        return 'نصب نشده';
+        return t('runtime_not_installed');
       case 'unavailable':
-        return 'در دسترس نیست';
+        return t('runtime_unavailable');
       default:
-        return 'نامشخص';
+        return t('unknown');
     }
   }
 
@@ -95,7 +96,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
           fontSize: '11px',
           cursor: 'pointer'
         }}
-        title={`${availableCount} از ${totalCount} runtime موجود است - کلیک برای جزئیات`}
+        title={tf('runtime_status_summary', availableCount, totalCount)}
         onClick={() => setShowModal(true)}
         >
           <span style={{ marginLeft: '4px' }}>
@@ -133,16 +134,13 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                     color: '#111827',
                     margin: 0,
                     marginBottom: '4px'
-                  }}>
-                    وضعیت Runtime‌ها
-                  </h2>
+                  }}>{t('runtime_status_title')}</h2>
                   <p style={{
                     fontSize: '12px',
                     color: '#6b7280',
                     margin: 0
                   }}>
-                    {availableCount} از {totalCount} runtime موجود است
-                  </p>
+                    {availableCount} {t('runtime_status_of')} {totalCount} {t('runtime_status_available_suffix')}</p>
                 </div>
                 <button
                   onClick={loadRuntimes}
@@ -159,7 +157,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                     fontWeight: 500
                   }}
                 >
-                  {loading ? 'در حال بارگذاری...' : 'بروزرسانی'}
+                  {loading ? t('loading') : t('runtime_refresh')}
                 </button>
               </div>
 
@@ -172,8 +170,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                   borderRadius: '8px',
                   color: '#dc2626',
                   fontSize: '12px'
-                }}>
-                  خطا: {error}
+                }}>{t('error_colon')} {error}
                 </div>
               )}
 
@@ -183,18 +180,14 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                   color: '#6b7280', 
                   fontSize: '13px', 
                   padding: '32px' 
-                }}>
-                  در حال بارگذاری...
-                </div>
+                }}>{t('loading')}</div>
               ) : runtimes.length === 0 ? (
                 <div style={{ 
                   textAlign: 'center', 
                   color: '#6b7280', 
                   fontSize: '13px', 
                   padding: '32px' 
-                }}>
-                  هیچ runtime یافت نشد
-                </div>
+                }}>{t('runtime_none_found')}</div>
               ) : (
                 <>
                   <div style={{ marginBottom: '16px' }}>
@@ -226,8 +219,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                               {runtime.name}
                             </div>
                             {runtime.version && (
-                              <div style={{ fontSize: '11px', color: '#6b7280' }}>
-                                نسخه {runtime.version}
+                              <div style={{ fontSize: '11px', color: '#6b7280' }}>{t('release')} {runtime.version}
                               </div>
                             )}
                             {runtime.supported_providers && runtime.supported_providers.length > 0 && (
@@ -260,8 +252,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                       textAlign: 'center',
                       fontSize: '11px',
                       color: '#9ca3af'
-                    }}>
-                      آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR-u-nu-latn')}
+                    }}>{t('last_update_colon')} {lastRefresh.toLocaleTimeString(getLanguage() === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US')}
                     </div>
                   )}
                 </>
@@ -284,9 +275,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                     cursor: 'pointer',
                     fontWeight: 500
                   }}
-                >
-                  بستن
-                </button>
+                >{t('agent_suggest_dismiss')}</button>
               </div>
             </div>
           </ModalShell>
@@ -308,9 +297,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
         alignItems: 'center',
         marginBottom: '12px'
       }}>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-          وضعیت Runtime
-        </div>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: '#374151' }}>{t('runtime_status_header')}</div>
         <button
           onClick={loadRuntimes}
           disabled={loading}
@@ -325,7 +312,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
             opacity: loading ? 0.6 : 1
           }}
         >
-          {loading ? 'در حال بارگذاری...' : 'بروزرسانی'}
+          {loading ? t('loading') : t('runtime_refresh')}
         </button>
       </div>
 
@@ -338,19 +325,14 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
           borderRadius: '6px',
           color: '#dc2626',
           fontSize: '11px'
-        }}>
-          خطا: {error}
+        }}>{t('error_colon')} {error}
         </div>
       )}
 
       {loading && runtimes.length === 0 ? (
-        <div style={{ textAlign: 'center', color: '#6b7280', fontSize: '12px', padding: '12px' }}>
-          در حال بارگذاری...
-        </div>
+        <div style={{ textAlign: 'center', color: '#6b7280', fontSize: '12px', padding: '12px' }}>{t('loading')}</div>
       ) : runtimes.length === 0 ? (
-        <div style={{ textAlign: 'center', color: '#6b7280', fontSize: '12px', padding: '12px' }}>
-          هیچ runtime یافت نشد
-        </div>
+        <div style={{ textAlign: 'center', color: '#6b7280', fontSize: '12px', padding: '12px' }}>{t('runtime_none_found')}</div>
       ) : (
         <>
           {runtimes.map(runtime => (
@@ -376,8 +358,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                     {runtime.name}
                   </div>
                   {runtime.version && (
-                    <div style={{ fontSize: '10px', color: '#6b7280' }}>
-                      نسخه {runtime.version}
+                    <div style={{ fontSize: '10px', color: '#6b7280' }}>{t('release')} {runtime.version}
                     </div>
                   )}
                 </div>
@@ -401,8 +382,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
               textAlign: 'center',
               fontSize: '10px',
               color: '#9ca3af'
-            }}>
-              آخرین بروزرسانی: {lastRefresh.toLocaleTimeString('fa-IR-u-nu-latn')}
+            }}>{t('last_update_colon')} {lastRefresh.toLocaleTimeString(getLanguage() === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US')}
             </div>
           )}
         </>

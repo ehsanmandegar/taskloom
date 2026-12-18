@@ -38,6 +38,7 @@ TaskLoom uses a **Logical Repository per Stage** model. Each Stage owns its docu
 ### Getting Started
 - [Root README](../README.md) - Project introduction and quick start
 - [Shared PostgreSQL storage](shared-postgresql.md) - See the same projects, tasks and stages from every machine
+- [Accounts and RBAC](accounts-and-rbac.md) - Users, teams, roles and project/stage scopes
 - [TASKLOOM.bat](../-TASKLOOM.bat) - Startup script
 
 ### Architecture

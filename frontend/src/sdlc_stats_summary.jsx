@@ -7,7 +7,7 @@ import { useTranslation } from './translation_context';
  * Shows aggregate statistics at the top of the dashboard
  */
 export default function SDLCStatsSummary({ tasks }) {
-  const { t } = useTranslation();
+  const { t, formatNumber } = useTranslation();
   
   const stats = {
     total: tasks.length,
@@ -26,7 +26,7 @@ export default function SDLCStatsSummary({ tasks }) {
         </div>
         <div className="stat-content">
           <span className="stat-label">{t('total_tasks')}</span>
-          <span className="stat-value">{stats.total.toLocaleString('fa-IR')}</span>
+          <span className="stat-value">{formatNumber(stats.total)}</span>
         </div>
       </div>
       
@@ -36,7 +36,7 @@ export default function SDLCStatsSummary({ tasks }) {
         </div>
         <div className="stat-content">
           <span className="stat-label">{t('running')}</span>
-          <span className="stat-value">{stats.running.toLocaleString('fa-IR')}</span>
+          <span className="stat-value">{formatNumber(stats.running)}</span>
         </div>
       </div>
       
@@ -46,7 +46,7 @@ export default function SDLCStatsSummary({ tasks }) {
         </div>
         <div className="stat-content">
           <span className="stat-label">{t('needs_approval')}</span>
-          <span className="stat-value">{stats.needsApproval.toLocaleString('fa-IR')}</span>
+          <span className="stat-value">{formatNumber(stats.needsApproval)}</span>
         </div>
       </div>
       
@@ -56,7 +56,7 @@ export default function SDLCStatsSummary({ tasks }) {
         </div>
         <div className="stat-content">
           <span className="stat-label">{t('completed')}</span>
-          <span className="stat-value">{stats.done.toLocaleString('fa-IR')}</span>
+          <span className="stat-value">{formatNumber(stats.done)}</span>
         </div>
       </div>
       
@@ -66,7 +66,7 @@ export default function SDLCStatsSummary({ tasks }) {
         </div>
         <div className="stat-content">
           <span className="stat-label">{t('failed_count')}</span>
-          <span className="stat-value">{stats.failed.toLocaleString('fa-IR')}</span>
+          <span className="stat-value">{formatNumber(stats.failed)}</span>
         </div>
       </div>
       
@@ -76,7 +76,7 @@ export default function SDLCStatsSummary({ tasks }) {
         </div>
         <div className="stat-content">
           <span className="stat-label">{t('revisions_count')}</span>
-          <span className="stat-value">{stats.revisions.toLocaleString('fa-IR')}</span>
+          <span className="stat-value">{formatNumber(stats.revisions)}</span>
         </div>
       </div>
     </div>

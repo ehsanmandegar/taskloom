@@ -29,7 +29,7 @@ test('turns API validation details into readable form errors', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
   assert.match(source, /const apiError=/);
-  assert.match(source, /apiError\(d\.detail,'شروع تسک ناموفق بود'\)/);
+  assert.match(source, /apiError\(d\.detail,t\('main_start_task_failed'\)\)/);
 });
 
 test('loads Taskloom defaults while keeping the project path editable', () => {
@@ -41,7 +41,7 @@ test('loads Taskloom defaults while keeping the project path editable', () => {
   assert.match(source, /current\.guide_paths===startupDefaults\.guide_paths\?'':current\.guide_paths/);
   assert.match(source, /mcp_server_name:current\.mcp_server_name===startupDefaults\.mcp_server_name\?'':current\.mcp_server_name/);
   assert.match(source, /base_branch:current\.base_branch===startupDefaults\.base_branch\?defaultBaseBranch\(value\):current\.base_branch/);
-  assert.match(source, /برنچ مبنای پیش‌فرض همان پروژه تنظیم می‌شوند/);
+  assert.match(source, /t\('main_project_path_hint'\)/);
 });
 
 test('lets each project profile choose its task base branch', () => {
@@ -53,7 +53,7 @@ test('lets each project profile choose its task base branch', () => {
   assert.match(source, /base_branch:profile\.base_branch\|\|defaultBaseBranch\(profile\.project_path\)/);
   assert.match(source, /base_branch:form\.base_branch\.trim\(\)/);
   assert.match(source, /name="base_branch" value=\{form\.base_branch\}/);
-  assert.match(source, /برنچ مبنا/);
+  assert.match(source, /\{t\('base_branch'\)\} <small>\{t\('main_branch_info_only'\)\}<\/small>/);
 });
 
 test('provides a project explorer and Git before/after viewer', () => {
@@ -64,8 +64,8 @@ test('provides a project explorer and Git before/after viewer', () => {
   assert.match(source, /\/api\/workspace\/tree/);
   assert.match(source, /\/api\/workspace\/changes/);
   assert.match(source, /\/api\/workspace\/diff/);
-  assert.match(source, /قبل · HEAD/);
-  assert.match(source, /بعد · Working tree/);
+  assert.match(source, /label=\{t\('main_diff_before'\)\}/);
+  assert.match(source, /label=\{t\('main_diff_after'\)\}/);
   assert.match(styles, /\.project-sidebar/);
   assert.match(styles, /\.syntax-keyword\{color:#569cd6\}/);
   assert.match(styles, /\.diff-editor\{[^}]*grid-template-columns:1fr 1fr/);
@@ -88,8 +88,8 @@ test('keeps the project profile controls aligned in one row', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
-  assert.match(source, /aria-label="حذف پروفایل"/);
-  assert.match(source, /<Trash2 size=\{16\}\/\><span>حذف<\/span>/);
+  assert.match(source, /aria-label=\{t\('main_delete_profile'\)\}/);
+  assert.match(source, /<Trash2 size=\{16\}\/><span>\{t\('delete'\)\}<\/span>/);
   assert.match(styles, /\.profile-picker\{display:grid;grid-template-columns:minmax\(0,1fr\) auto auto/);
   assert.match(styles, /\.form \.profile-picker select\{width:auto;min-width:0;height:38px;margin:0/);
 });
@@ -111,7 +111,7 @@ test('offers a follow-up chat that resumes the task session', () => {
 
   assert.match(source, /\/api\/tasks\/\$\{task\.id\}\/messages/);
   assert.match(source, /task\.codex_thread_id/);
-  assert.match(source, /گفت‌وگو با \{taskAgentLabel\}/);
+  assert.match(source, /\{t\('main_chat_with'\)\} \{taskAgentLabel\}/);
 });
 
 test('can request an automatic commit message from the task agent session', () => {
@@ -119,11 +119,11 @@ test('can request an automatic commit message from the task agent session', () =
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
   assert.match(source, /\/api\/tasks\/\$\{task\.id\}\/commit-message/);
-  assert.match(source, /Generate commit message with \$\{taskAgentLabel\}/);
+  assert.match(source, /tf\('main_generate_commit_message_with', taskAgentLabel\)/);
   assert.match(source, /onClick=\{generateCommitMessage\}/);
-  assert.match(source, /<Sparkles size=\{14\}\/>AutoGenerate/);
-  assert.match(source, /<GitCommit size=\{16\}\/>commit/);
-  assert.match(source, /<Upload size=\{16\}\/>push/);
+  assert.match(source, /<Sparkles size=\{14\}\/>\{t\('main_auto_generate'\)\}/);
+  assert.match(source, /<GitCommit size=\{16\}\/>\{t\('main_commit'\)\}/);
+  assert.match(source, /<Upload size=\{16\}\/>\{t\('main_push'\)\}/);
   assert.match(styles, /\.delivery \.suggest-commit\{height:32px;padding:0 9px;font-size:10px/);
 });
 
@@ -138,7 +138,7 @@ test('keeps multiple browser-style workspaces mounted with independent persisted
   assert.match(source, /className="tasks-shell" hidden=\{view!=='tasks'\}/);
   assert.match(source, /hidden=\{activeWorkspace!==item\.id\}/);
   assert.match(source, /className="workspace-tab-add"/);
-  assert.match(source, /window\.location\.host\|\|`\$\{selectedAgentLabel\} محلی`/);
+  assert.match(source, /window\.location\.host\|\|tf\('main_local_named', selectedAgentLabel\)/);
   assert.match(styles, /\.workspace-tabbar\{/);
   assert.match(styles, /\.workspace-pane\[hidden\]\{display:none\}/);
 });
@@ -154,7 +154,7 @@ test('can opt into generating a commit message during automatic delivery', () =>
 
   assert.match(source, /auto_generate_commit_message:false/);
   assert.match(source, /checked=\{form\.auto_generate_commit_message\}/);
-  assert.match(source, /پیش از commit، پیام را با agent انتخاب‌شده خودکار تولید کن/);
+  assert.match(source, /\{t\('main_auto_commit_message'\)\}/);
   assert.match(source, /auto_generate_commit_message:form\.auto_generate_commit_message/);
 });
 
@@ -163,9 +163,9 @@ test('retries a failed commit after staging changes in the background', () => {
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
   assert.match(source, /function retryCommit\(\)\{if\(task\)action\('commit',\{message:task\.commit_message\|\|commitRetry\?\.message\|\|''\},true\)\}/);
-  assert.match(source, /در حال اجرای git add \. و تلاش مجدد برای commit…/);
-  assert.match(source, /نیاز به بازبینی انسانی دارد/);
-  assert.match(source, /تلاش مجدد با git add \./);
+  assert.match(source, /t\('main_commit_retry_in_progress'\)/);
+  assert.match(source, /tf\('main_commit_retry_failed', e\.message\)/);
+  assert.match(source, /t\('main_retry_with_git_add'\)/);
   assert.match(styles, /\.delivery \.retry-commit\{/);
 });
 
@@ -182,7 +182,7 @@ test('distinguishes agent replies and shows a typing indicator while the agent r
 
   assert.match(source, /agentTyping=task&&\['queued','running'\]\.includes\(task\.status\)/);
   assert.match(source, /chat-typing/);
-  assert.match(source, /\$\{taskAgentLabel\} در حال پاسخ است/);
+  assert.match(source, /tf\('main_agent_responding', taskAgentLabel\)/);
   assert.match(styles, /\.chat-message\.assistant\{[^}]*background:var\(--blue-3\)/);
   assert.match(styles, /@keyframes typing-dot/);
 });
@@ -213,7 +213,7 @@ test('shows the pending Todo count across every saved session', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
   assert.match(source, /pendingTodoCount=sessions\.reduce/);
-  assert.match(source, /کارهای بعدی \{pendingTodoCount\?`\(\$\{pendingTodoCount\}\)`:''\}/);
+  assert.match(source, /\{t\('upcoming_tasks'\)\} \{pendingTodoCount\?`\(\$\{pendingTodoCount\}\)`:''\}/);
 });
 
 test('lets a Todo be scheduled using the local date and time', () => {
@@ -223,7 +223,7 @@ test('lets a Todo be scheduled using the local date and time', () => {
   assert.match(source, /type="datetime-local"/);
   assert.match(source, /new Date\(todoScheduledFor\)\.toISOString\(\)/);
   assert.match(source, /scheduled_for&&<time className="todo-scheduled"/);
-  assert.match(source, /زمان اجرا:/);
+  assert.match(source, /t\('main_todo_run_time'\)/);
   assert.match(styles, /\.todo-scheduled/);
 });
 
@@ -245,9 +245,9 @@ test('can stop an active agent run and resume its conversation', () => {
   assert.match(source, /\/api\/tasks\/\$\{task\.id\}\/stop/);
   assert.match(source, /running&&task\.codex_thread_id&&<button className="stop-run"/);
   assert.match(source, /onClick=\{stopTask\}/);
-  assert.match(source, /> توقف<\/button>/);
+  assert.match(source, /> \{t\('main_stop'\)\}<\/button>/);
   assert.match(source, /task\?\.status==='stopped'&&task\.live_response/);
-  assert.match(source, /پاسخ \$\{taskAgentLabel\} متوقف شد/);
+  assert.match(source, /tf\('main_agent_reply_stopped', taskAgentLabel\)/);
   assert.match(styles, /\.stop-run\{/);
   assert.match(styles, /\.status mark\.stopped/);
 });
@@ -259,9 +259,9 @@ test('copies individual user and agent messages from the chat history', () => {
   assert.match(source, /function copyMessage\(content,key\)/);
   assert.match(source, /navigator\.clipboard\?\.writeText/);
   assert.match(source, /className="chat-copy"/);
-  assert.match(source, /کپی پیام \$\{message\.role==='user'\?'شما':taskAgentLabel\}/);
+  assert.match(source, /aria-label=\{tf\('main_copy_message_named', message\.role==='user'\?t\('you'\):taskAgentLabel\)\}/);
   assert.match(source, /copyMessage\(task\.live_response,`live-\$\{task\.id\}`\)/);
-  assert.match(source, /aria-label=\{`کپی پاسخ \$\{taskAgentLabel\}`\}/);
+  assert.match(source, /aria-label=\{tf\('main_copy_reply_named', taskAgentLabel\)\}/);
   assert.match(styles, /\.chat-copy\{position:absolute/);
 });
 
@@ -286,7 +286,7 @@ test('allows a confirmed new session to reuse dirty changes on the current task 
   assert.match(source, /confirm_dirty_worktree:false/);
   assert.match(source, /branchData\.dirty&&branchData\.current===taskBranchFor\(form\.task_id\)/);
   assert.match(source, /name="confirm_dirty_worktree"/);
-  assert.match(source, /می‌دانم این Git repository تغییرات commit‌نشده دارد/);
+  assert.match(source, /t\('main_uncommitted_ack'\)/);
   assert.match(source, /dirty_worktree_confirmation_required/);
   assert.match(source, /await loadBranches\(form\.project_path,true\)/);
   assert.match(source, /reusingDirtyBranch&&!form\.confirm_dirty_worktree/);
@@ -353,9 +353,9 @@ test('uses one task field with dropdown suggestions to switch to or create task 
   assert.match(source, /branch:taskBranchFor\(task_id\)/);
   assert.match(source, /base_branch:form\.base_branch\.trim\(\)/);
   assert.equal((source.match(/name="task_id"/g) || []).length, 1);
-  assert.match(source, /برنچ فعال/);
-  assert.match(source, /ساخت یا سوییچ/);
-  assert.match(source, /هیچ reset یا stashی انجام نمی‌شود/);
+  assert.match(source, /t\('main_active_branch_label'\)/);
+  assert.match(source, /t\('main_create_or_switch'\)/);
+  assert.match(source, /t\('main_uncommitted_checkout_hint'\)/);
   assert.match(styles, /\.branch-manager\{/);
 });
 
@@ -363,7 +363,7 @@ test('offers an opt-in local test setup and a manual setup tab', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
-  assert.match(source, /<details className="test-setup"><summary>Setup تست<\/summary>/);
+  assert.match(source, /<details className="test-setup"><summary>\{t\('main_test_setup'\)\}<\/summary>/);
   assert.doesNotMatch(source, /<details className="test-setup" open>/);
   assert.match(source, /name="test_setup_enabled" checked=\{form\.test_setup_enabled\}/);
   assert.match(source, /\/api\/test-setup/);
@@ -388,8 +388,8 @@ test('shows the complete failed-test output from a dedicated details control', (
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
   assert.match(source, /className="test-error-details"/);
-  assert.match(source, /<summary>مشاهده جزئیات<\/summary>/);
-  assert.match(source, /خروجی کامل آخرین اجرای تست/);
+  assert.match(source, /<summary>\{t\('main_view_details'\)\}<\/summary>/);
+  assert.match(source, /t\('main_latest_test_output'\)/);
   assert.match(source, /<DirectionalOutput text=\{task\.test_output\}\/>/);
   assert.match(styles, /\.test-error-details\{margin-top:10px/);
 });
@@ -451,8 +451,8 @@ test('SDLC pipeline columns show a single task with previous/next navigation', (
   assert.match(source, /\[currentTask\]\.map/);
   assert.match(source, /stageTasks\.length > 1/);
   assert.match(source, /event\.stopPropagation\(\)/);
-  assert.match(source, /قبلی/);
-  assert.match(source, /بعدی/);
+  assert.match(source, /t\('previous'\)/);
+  assert.match(source, /t\('next'\)/);
 });
 
 test('resolves Markdown image paths inside the selected repository', () => {
@@ -464,9 +464,195 @@ test('resolves Markdown image paths inside the selected repository', () => {
 
 test('creates a task from the admin menu with a priority and stage preview', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+  const wizard = readFileSync(new URL('./create_task.jsx', import.meta.url), 'utf8');
 
   assert.match(source, /view==='create-task'\?<CreateTaskPage/);
-  assert.match(source, /id="new-task-priority"/);
-  assert.match(source, /priority:form\.priority/);
-  assert.match(source, /create-task-pipeline-stages/);
+  assert.match(wizard, /id="new-task-priority"/);
+  assert.match(wizard, /priority/);
+  assert.match(wizard, /create-task-pipeline-stages/);
+  assert.match(wizard, /direction === 'rtl' \? ArrowLeft : ArrowRight/);
+  const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  assert.match(styles, /\[dir="rtl"\] \.create-task-pipeline-stages i\{transform:rotate\(180deg\)\}/);
+  assert.match(wizard, /create-task-sources/);
+  assert.match(wizard, /knowledge_sources/);
+  assert.match(wizard, /taskDiscoveryApi\.startChat/);
+  assert.match(wizard, /create_task_jira_relevant_question/);
+  assert.match(wizard, /taskDiscoveryApi\.skipJira/);
+  assert.match(wizard, /create_task_jira_auth_cookie/);
+  assert.match(wizard, /normalizeJiraAuthMode/);
+  assert.match(wizard, /jiraSavedMode === jira\.auth_mode/);
+  assert.match(wizard, /jiraStatus\?\.cookie_saved/);
+  assert.match(wizard, /jiraMode !== 'existing' \|\| !jiraConnected/);
+  assert.match(wizard, /if \(issues\.length \|\| issuesLoading\) return;/);
+  const api = readFileSync(new URL('./create_task.js', import.meta.url), 'utf8');
+  assert.match(api, /projectSources\(projectId\)/);
+  assert.match(api, /chat\/start/);
+  assert.match(api, /jira\/skip/);
+  const i18n = readFileSync(new URL('./i18n.ts', import.meta.url), 'utf8');
+  assert.match(i18n, /"create_task": "گفتگو"/);
+  assert.match(i18n, /"create_task_jira_auth_cookie": "کوکی نشست \(Cookie\)"/);
+});
+
+test('shows an undismissable login gate with three role panels before the app loads', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+  const modal = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(source, /useState\('admin'\)/);
+  assert.match(source, /if\(!session\)return .*login-gate-page.*<AdminLoginModal mode=\{loginMode\} gate /);
+  assert.match(source, /function completeLogin\(next,loginType\)/);
+  assert.match(modal, /onClose=\{gate \? \(\) => \{\} : onClose\}/);
+  assert.match(modal, /const LOGIN_ROLES = \[/);
+  assert.match(modal, /t\('team_global_admin_panel'\)/);
+  assert.match(source, /const adminArea=superAdmin\?t\('team_area_system'\):t\('team_area_team'\)/);
+  for (const key of ['team_role_regular_user', 'team_role_team_admin', 'team_role_super_admin']) {
+    assert.ok(modal.includes(`get label() { return t('${key}'); }`), `missing login role ${key}`);
+  }
+  assert.match(modal, /aria-pressed=\{selectedMode === item\.id\}/);
+  assert.match(modal, /function canAccessPanel\(session, targetMode\)/);
+  assert.match(modal, /if \(targetMode === 'super'\) return isSuperAdmin\(session\)/);
+  assert.match(modal, /if \(targetMode === 'admin'\) return isTeamAdmin\(session\)/);
+  assert.match(modal, /t\('team_no_access_not_(member|team_admin|super_admin)'\)/);
+  assert.match(modal, /revokeSession\(session\)/);
+  assert.match(modal, /\{!gate && <button[^>]*onClick=\{onClose\}>\{t\('dialog_cancel_button'\)\}<\/button>\}/);
+  assert.match(styles, /\.team-admin-login-roles\s*\{[^}]*grid-template-columns:\s*repeat\(3,/);
+});
+
+test('keeps team admin controls readable without overlapping', () => {
+  const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const adminStyles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+
+  assert.match(styles, /\.app-topbar\{[^}]*display:flex;align-items:center;justify-content:space-between/);
+  assert.match(adminStyles, /\.team-admin-login label\s*\{/);
+  assert.match(adminStyles, /\.team-admin-card input:not\(\[type="checkbox"\]\):not\(\[type="radio"\]\)/);
+  assert.match(adminStyles, /\.team-admin-row-members\s*\{/);
+  assert.match(adminStyles, /\.team-admin-row-assignments\s*\{/);
+  assert.match(adminStyles, /\.team-admin-row-projects\s*\{/);
+  assert.match(adminStyles, /\.team-admin-heading\s*\{[^}]*height:\s*auto/);
+  assert.match(adminStyles, /\.team-admin-heading\s*\{[^}]*padding:\s*0/);
+  assert.match(adminStyles, /\.team-admin-login\s*>\s*\*\s*\{[^}]*flex-shrink:\s*0/);
+  assert.match(panel, /team-admin-row-members team-admin-row-head/);
+});
+
+test('super admin panel creates a team together with its manager credentials', () => {
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(panel, /async function createTeam\(event\)/);
+  assert.match(panel, /authJson\('\/api\/admin\/teams', json\(\{/);
+  assert.match(panel, /owner_username: ownerUsername/);
+  assert.match(panel, /owner_password: newTeamForm\.owner_password/);
+  assert.match(panel, /\['new-team', t\('team_create_team'\), Plus\]/);
+  assert.match(panel, /t\('team_admin_username'\)/);
+  assert.match(panel, /t\('team_admin_password'\)/);
+  assert.match(panel, /setNotice\(tf\('team_team_created', created\.name/);
+  assert.match(styles, /\.team-admin-row-teams\s*\{/);
+  assert.match(panel, /row\.owner_display_name \|\| row\.owner_username/);
+  assert.match(panel, /if \(created\.owner\)/);
+  assert.match(panel, /function refreshAdminUsers\(\)/);
+});
+
+test('super admin panel only creates teams and lists users and projects read-only', () => {
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(panel, /\['users', t\('team_users'\), UserRound\]/);
+  assert.match(panel, /superAdmin \? \[/);
+  assert.match(panel, /\{superAdmin && tab === 'users' && \(/);
+  assert.match(panel, /\{superAdmin && tab === 'projects' && \(/);
+  assert.match(panel, /\{!superAdmin && team && tab === 'members' && \(/);
+  assert.match(panel, /\{!superAdmin && teams\.length > 1 && \(/);
+  assert.doesNotMatch(panel, /setTab\('members'\)/);
+  assert.match(styles, /\.team-admin-row-users\s*\{/);
+  assert.match(styles, /\.team-admin-row-projects-readonly\s*\{/);
+});
+
+test('super admin panel edits the team manager and can hand the team over', () => {
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(panel, /function openManagerEdit\(teamRow\)/);
+  assert.match(panel, /async function saveManager\(event\)/);
+  assert.match(panel, /method: 'PATCH'/);
+  assert.match(panel, /authJson\(`\/api\/admin\/users\/\$\{targetId\}`, \{/);
+  assert.match(panel, /authJson\(`\/api\/admin\/users\/\$\{targetId\}\/password`, json\(\{ password: managerForm\.password \}\)\)/);
+  assert.match(panel, /authJson\(`\/api\/admin\/teams\/\$\{managerEdit\.id\}\/owner`, json\(\{ user_id: targetId \}\)\)/);
+  assert.match(panel, /onClick=\{\(\) => openManagerEdit\(row\)\}/);
+  assert.match(panel, /title=\{t\('team_edit_admin'\)\}/);
+  assert.match(panel, /t\('team_admin_username'\)/);
+  assert.match(panel, /t\('team_admin_display_name'\)/);
+  assert.match(panel, /t\('team_new_password_optional'\)/);
+  assert.match(panel, /t\('team_admin_account_status'\)/);
+  assert.match(panel, /managerOptions\.map/);
+  assert.match(panel, /selectManager\(event\.target\.value\)/);
+  assert.match(styles, /\.team-admin-row-teams\s*\{[^}]*grid-template-columns:\s*minmax\(140px, 1\.1fr\) minmax\(130px, 1fr\) minmax\(140px, 1\.2fr\) 76px/);
+  assert.match(styles, /\.team-admin-login select/);
+});
+
+test('normal members get stage-review controls from scoped RBAC permissions', () => {
+  const auth = readFileSync(new URL('./auth.js', import.meta.url), 'utf8');
+  const reviews = readFileSync(new URL('./stage_reviews.jsx', import.meta.url), 'utf8');
+  const dashboard = readFileSync(new URL('./sdlc_dashboard.jsx', import.meta.url), 'utf8');
+
+  assert.match(auth, /export function hasPermission\(session, permission/);
+  assert.match(auth, /session\.team_admin_projects/);
+  assert.match(auth, /session\.access/);
+  assert.match(reviews, /canDecide = false/);
+  assert.match(reviews, /review\.decision === 'pending' && \(member\?\.id === review\.member_id \|\| canDecide\)/);
+  assert.match(dashboard, /canDecide=\{hasPermission\(session, 'human_review\.respond', \{/);
+  assert.match(dashboard, /projectId: selectedTask\.project_config_id, stageId: selectedTask\.stage_review\.stage/);
+});
+
+test('sidebar menu is tailored to the active panel role', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+
+  assert.match(source, /const superAdmin=isSuperAdmin\(session\)/);
+  assert.match(source, /const teamAdmin=isTeamAdmin\(session\)&&!superAdmin/);
+  assert.match(source, /\['new-team',t\('team_create_team'\),Plus\]/);
+  assert.match(source, /\['users',t\('team_users'\),UserRound\]/);
+  assert.match(source, /\['members',t\('team_members'\),Users\]/);
+  assert.match(source, /\['roles',t\('team_roles_and_permissions'\),KeyRound\]/);
+  assert.match(source, /\['assignments',t\('team_project_stage_scope'\),Link2\]/);
+  assert.match(source, /\{\(superAdmin\|\|teamAdmin\)&&<span className="admin-menu-section">\{adminArea\}<\/span>\}/);
+  assert.match(source, /\{!superAdmin&&<span className="admin-menu-section admin-menu-section-secondary">\{workspaceArea\}<\/span>\}/);
+  assert.match(source, /const workspaceArea=t\('workspace_label'\)/);
+  assert.match(source, /\{!superAdmin&&sdlcMenu\.map/);
+  assert.match(source, /<TeamAdminPanel session=\{session\} tab=\{adminTab\} onTabChange=\{setAdminTab\}\/>/);
+});
+
+test('admin shell shows the panel name once and labels the active role and page', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const panelStyles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(source, /<nav className="app-breadcrumb" aria-label=\{t\('nav_breadcrumb'\)\}/);
+  assert.match(source, /<strong className="app-breadcrumb-page" aria-current="page">\{breadcrumbPage\}<\/strong>/);
+  assert.match(source, /<small className="admin-menu-role">/);
+  assert.doesNotMatch(source, /team_global_admin_panel|team_team_admin_panel/);
+  assert.equal((panel.match(/team_global_admin_panel/g) || []).length, 1);
+  assert.equal((panel.match(/team_team_admin_panel/g) || []).length, 1);
+  assert.match(panel, /<h1>\{superAdmin \? t\('team_global_admin_panel'\) : t\('team_team_admin_panel'\)\}<\/h1>/);
+  assert.match(panelStyles, /\.team-admin-hero\s*\{/);
+  assert.match(panelStyles, /\.admin-menu-collapsed \.team-admin-tabs\s*\{\s*display:\s*flex;/);
+  assert.match(styles, /\.app-breadcrumb\s*\{/);
+  assert.match(styles, /\.admin-menu-name \.admin-menu-role\s*\{/);
+});
+
+test('unifies space switching through a single logout button in the header', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(source, /className="topbar-logout-btn"/);
+  assert.match(source, /onClick=\{logout\} title=\{t\('team_logout'\)\} aria-label=\{t\('team_logout'\)\}/);
+  assert.match(source, /<LogOut size=\{15\}\/><span>\{t\('team_logout'\)\}<\/span><\/button>/);
+  assert.doesNotMatch(source, /ورود به پنل ادمین/);
+  assert.match(source, /if\(!session\)return .*<AdminLoginModal mode=\{loginMode\} gate /);
+  assert.match(source, /function logout\(\)\{revokeSession\(session\);clearSession\(\);setSession\(null\)/);
+  assert.doesNotMatch(panel, /onClick=\{onLogout\}/);
+  assert.doesNotMatch(panel, /<LogOut/);
+  assert.doesNotMatch(panel, /خروج/);
+  assert.match(styles, /\.topbar-logout-btn\s*\{/);
 });

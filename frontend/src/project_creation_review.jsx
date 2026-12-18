@@ -1,6 +1,6 @@
 import React from 'react';
 import { CheckCircle2, Edit2, Rocket, AlertTriangle } from 'lucide-react';
-import { t } from './i18n';
+import { t, tf } from './i18n';
 
 /**
  * Final review screen before project creation
@@ -9,11 +9,11 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
   const isRTL = language === 'fa';
   
   const stageLabels = {
-    'analysis': { en: 'Analysis', fa: 'تحلیل' },
-    'backend': { en: 'Backend', fa: 'بک‌اند' },
-    'frontend': { en: 'Frontend', fa: 'فرانت‌اند' },
-    'qa': { en: 'QA', fa: 'تست و کیفیت' },
-    'n8n': { en: 'Workflow', fa: 'گردش کار' }
+    'analysis': { en: 'Analysis', fa: t('stage_name_analysis') },
+    'backend': { en: 'Backend', fa: t('stage_name_backend') },
+    'frontend': { en: 'Frontend', fa: t('stage_name_frontend') },
+    'qa': { en: 'QA', fa: t('ai_stage_qa') },
+    'n8n': { en: 'Workflow', fa: t('release_table_col_workflow') }
   };
   
   const getStageLabel = (stage) => {
@@ -43,23 +43,19 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
   
   // Validation
   if (!specification.project_name) {
-    errors.push(isRTL ? 'نام پروژه الزامی است' : 'Project name is required');
+    errors.push(t('project_creation_name_required'));
   }
   if (!specification.enabled_stages || specification.enabled_stages.length === 0) {
-    errors.push(isRTL ? 'حداقل یک مرحله باید فعال باشد' : 'At least one stage must be enabled');
+    errors.push(t('project_creation_stage_required'));
   }
   if (!specification.repository_strategy) {
-    errors.push(isRTL ? 'استراتژی مخزن انتخاب نشده است' : 'Repository strategy not selected');
+    errors.push(t('project_creation_strategy_required'));
   }
   
   // Check if all stages have technologies
   specification.enabled_stages.forEach(stage => {
     if (stage !== 'analysis' && (!specification.stage_technologies[stage] || specification.stage_technologies[stage].length === 0)) {
-      warnings.push(
-        isRTL 
-          ? `مرحله ${getStageLabel(stage)} تکنولوژی انتخاب‌شده ندارد`
-          : `Stage ${getStageLabel(stage)} has no technology selected`
-      );
+      warnings.push(tf('project_creation_stage_no_technology', getStageLabel(stage)));
     }
   });
   
@@ -71,12 +67,10 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         <CheckCircle2 size={24} />
         <div>
           <h3>
-            {isRTL ? 'بازبینی نهایی' : 'Final Review'}
+            {t('project_creation_final_review')}
           </h3>
           <p>
-            {isRTL 
-              ? 'لطفاً پیکربندی پروژه را بررسی کنید. بعد از تأیید، پروژه ساخته خواهد شد.'
-              : 'Please review your project configuration. After approval, the project will be created.'
+            {t('project_creation_review_hint')
             }
           </p>
         </div>
@@ -108,20 +102,20 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         {/* Project Information */}
         <section className="review-section">
           <div className="section-header">
-            <h4>{isRTL ? '📋 اطلاعات پروژه' : '📋 Project Information'}</h4>
+            <h4>{t('project_creation_project_info')}</h4>
             <button onClick={() => onEdit('conversation')} className="btn-edit">
               <Edit2 size={14} />
-              {isRTL ? 'ویرایش' : 'Edit'}
+              {t('edit')}
             </button>
           </div>
           <dl className="review-data">
-            <dt>{isRTL ? 'نام:' : 'Name:'}</dt>
+            <dt>{t('project_creation_name_label')}</dt>
             <dd>{specification.project_name || '-'}</dd>
             
-            <dt>{isRTL ? 'شناسه:' : 'ID:'}</dt>
+            <dt>{t('id_colon')}</dt>
             <dd dir="ltr">{specification.project_id || '-'}</dd>
             
-            <dt>{isRTL ? 'توضیحات:' : 'Description:'}</dt>
+            <dt>{t('description_colon')}</dt>
             <dd>{specification.description || '-'}</dd>
           </dl>
         </section>
@@ -129,10 +123,10 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         {/* Enabled Stages */}
         <section className="review-section">
           <div className="section-header">
-            <h4>{isRTL ? '🎯 مراحل فعال' : '🎯 Enabled Stages'}</h4>
+            <h4>{t('project_creation_enabled_stages')}</h4>
             <button onClick={() => onEdit('conversation')} className="btn-edit">
               <Edit2 size={14} />
-              {isRTL ? 'ویرایش' : 'Edit'}
+              {t('edit')}
             </button>
           </div>
           <div className="stage-list">
@@ -147,10 +141,10 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         {/* Technology Selection */}
         <section className="review-section">
           <div className="section-header">
-            <h4>{isRTL ? '⚙️ انتخاب تکنولوژی' : '⚙️ Technology Selection'}</h4>
+            <h4>{t('project_creation_technology_selection')}</h4>
             <button onClick={() => onEdit('technologies')} className="btn-edit">
               <Edit2 size={14} />
-              {isRTL ? 'ویرایش' : 'Edit'}
+              {t('edit')}
             </button>
           </div>
           <dl className="review-data">
@@ -160,7 +154,7 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
                 <dd>
                   {specification.stage_technologies[stage]?.map(techId => 
                     getTechnologyName(techId)
-                  ).join(', ') || (isRTL ? 'انتخاب نشده' : 'Not selected')}
+                  ).join(', ') || (t('project_creation_not_selected'))}
                 </dd>
               </React.Fragment>
             ))}
@@ -170,22 +164,22 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         {/* Repository Strategy */}
         <section className="review-section">
           <div className="section-header">
-            <h4>{isRTL ? '📦 استراتژی مخزن' : '📦 Repository Strategy'}</h4>
+            <h4>{t('project_creation_repository_strategy')}</h4>
             <button onClick={() => onEdit('repository')} className="btn-edit">
               <Edit2 size={14} />
-              {isRTL ? 'ویرایش' : 'Edit'}
+              {t('edit')}
             </button>
           </div>
           <div className="strategy-display">
             {specification.repository_strategy === 'monorepo' ? (
               <div className="strategy-info">
-                <strong>{isRTL ? 'مخزن واحد (Monorepo)' : 'Single Repository (Monorepo)'}</strong>
-                <p>{isRTL ? 'همه مراحل در یک مخزن Git' : 'All stages in one Git repository'}</p>
+                <strong>{t('project_creation_monorepo')}</strong>
+                <p>{t('project_creation_monorepo_hint')}</p>
               </div>
             ) : (
               <div className="strategy-info">
-                <strong>{isRTL ? 'مخازن متعدد (Multi-Repo)' : 'Multiple Repositories (Multi-Repo)'}</strong>
-                <p>{isRTL ? 'هر مرحله مخزن جداگانه‌ای دارد' : 'Each stage gets its own repository'}</p>
+                <strong>{t('project_creation_multirepo')}</strong>
+                <p>{t('project_creation_multirepo_hint')}</p>
               </div>
             )}
           </div>
@@ -194,17 +188,17 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         {/* AI Configuration */}
         <section className="review-section">
           <div className="section-header">
-            <h4>{isRTL ? '🤖 پیکربندی هوش مصنوعی' : '🤖 AI Configuration'}</h4>
+            <h4>{t('project_creation_ai_configuration')}</h4>
             <button onClick={() => onEdit('ai')} className="btn-edit">
               <Edit2 size={14} />
-              {isRTL ? 'ویرایش' : 'Edit'}
+              {t('edit')}
             </button>
           </div>
           <dl className="review-data">
-            <dt>{isRTL ? 'عامل کاوش:' : 'Discovery Agent:'}</dt>
+            <dt>{t('project_creation_discovery_agent')}</dt>
             <dd>{specification.discovery_provider} - {specification.discovery_model || 'default'}</dd>
             
-            <dt>{isRTL ? 'عامل سازنده:' : 'Initialization Agent:'}</dt>
+            <dt>{t('project_creation_initialization_agent')}</dt>
             <dd>{specification.initialization_provider} - {specification.initialization_model || 'default'}</dd>
           </dl>
         </section>
@@ -215,7 +209,7 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
           onClick={() => onEdit('conversation')}
           className="btn-secondary"
         >
-          {isRTL ? 'برگشت' : 'Go Back'}
+          {t('project_creation_go_back')}
         </button>
         <button 
           onClick={onApprove}
@@ -223,7 +217,7 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
           className="btn-primary"
         >
           <Rocket size={16} />
-          {isRTL ? 'ساخت پروژه' : 'Create Project'}
+          {t('project_builder_build_button')}
         </button>
       </div>
       

@@ -1,22 +1,24 @@
+import { t } from './i18n.ts';
 // Pure helpers for the Release Management page (kept free of React so `npm test` can cover them).
 
 export const VERSION_PATTERN = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 export const isValidVersion = value => VERSION_PATTERN.test((value || '').trim());
 
+// Labels are getters so the active language is resolved at render time, not at import time.
 export const RELEASE_STATUS = {
-  draft: {label: 'پیش‌نویس', tone: 'gray'},
-  preparing: {label: 'در حال آماده‌سازی', tone: 'blue', busy: true},
-  testing: {label: 'در حال آزمون', tone: 'blue', busy: true},
-  waiting_approval: {label: 'منتظر تأیید', tone: 'amber'},
-  approved: {label: 'تأییدشده', tone: 'blue', busy: true},
-  merging: {label: 'در حال ادغام در sandbox', tone: 'blue', busy: true},
-  released: {label: 'منتشر شد', tone: 'green'},
-  failed: {label: 'ناموفق', tone: 'red'},
-  cancelled: {label: 'لغو شد', tone: 'gray'},
+  draft: {get label() { return t('release_status_draft'); }, tone: 'gray'},
+  preparing: {get label() { return t('release_status_preparing'); }, tone: 'blue', busy: true},
+  testing: {get label() { return t('dashboard_status_testing'); }, tone: 'blue', busy: true},
+  waiting_approval: {get label() { return t('release_status_pending_approval'); }, tone: 'amber'},
+  approved: {get label() { return t('dashboard_status_done'); }, tone: 'blue', busy: true},
+  merging: {get label() { return t('release_status_merging_sandbox'); }, tone: 'blue', busy: true},
+  released: {get label() { return t('release_status_released'); }, tone: 'green'},
+  failed: {get label() { return t('failed_count'); }, tone: 'red'},
+  cancelled: {get label() { return t('release_status_cancelled'); }, tone: 'gray'},
 };
 
-export const releaseStatusLabel = status => (RELEASE_STATUS[status] || {label: status || 'نامشخص'}).label;
+export const releaseStatusLabel = status => RELEASE_STATUS[status] ? RELEASE_STATUS[status].label : (status || t('unknown'));
 export const releaseStatusTone = status => (RELEASE_STATUS[status] || {tone: 'gray'}).tone;
 export const isReleaseBusy = status => !!(RELEASE_STATUS[status] || {}).busy;
 export const hasBusyRelease = releases => (releases || []).some(release => isReleaseBusy(release.status));
@@ -59,9 +61,9 @@ export function adminHeaders(token, user) {
 
 // Why the "create" button is disabled (empty string = it can be pressed).
 export function createBlocker({repositoryId, version, selected}) {
-  if (!repositoryId) return 'یک مخزن انتخاب کنید';
-  if (!isValidVersion(version)) return 'شمارهٔ نسخه باید مثل 1.0.1 باشد';
-  if (!selected.length) return 'حداقل یک تسک انتخاب کنید';
+  if (!repositoryId) return t('release_error_repo_required');
+  if (!isValidVersion(version)) return t('release_error_version_format');
+  if (!selected.length) return t('release_error_task_required');
   return '';
 }
 
@@ -70,11 +72,11 @@ export const shortSha = sha => (sha || '').slice(0, 10);
 // Normalises what the task detail panels know about a task's Git state, for both workflows.
 export function gitIntegrationSummary(integration) {
   const info = integration || {};
-  if (info.merged_into_develop) return {tone: 'green', label: 'ادغام‌شده در develop'};
-  if (info.status === 'conflict') return {tone: 'red', label: 'تداخل در ادغام'};
-  if (info.status === 'failed') return {tone: 'red', label: 'ادغام ناموفق'};
-  if (info.status === 'merging') return {tone: 'blue', label: 'در حال ادغام'};
-  return {tone: 'gray', label: 'هنوز در develop نیست'};
+  if (info.merged_into_develop) return {tone: 'green', label: t('release_state_merged_develop')};
+  if (info.status === 'conflict') return {tone: 'red', label: t('release_state_merge_conflict')};
+  if (info.status === 'failed') return {tone: 'red', label: t('release_state_merge_failed')};
+  if (info.status === 'merging') return {tone: 'blue', label: t('release_state_merging')};
+  return {tone: 'gray', label: t('release_state_not_in_develop')};
 }
 
 // The administrator identity the Release Management page keeps in this browser (also used by the approval buttons).

@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React, { useState } from 'react';
 import RuntimeSelector from './runtime_selector.jsx';
 import ProfileSelector from './profile_selector.jsx';
@@ -42,9 +43,7 @@ export default function ExecutionConfigPanel({ project, onProjectUpdate }) {
         alignItems: 'center',
         marginBottom: '16px'
       }}>
-        <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#111827' }}>
-          پیکربندی اجرا
-        </h2>
+        <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 600, color: '#111827' }}>{t('execution_config_title')}</h2>
         <RuntimeStatus compact={true} autoRefresh={true} refreshInterval={30000} />
       </div>
 
@@ -81,7 +80,7 @@ export default function ExecutionConfigPanel({ project, onProjectUpdate }) {
             fontWeight: 500
           }}
         >
-          {showAdvanced ? '− پنهان کردن تنظیمات پیشرفته' : '+ نمایش تنظیمات پیشرفته'}
+          {showAdvanced ? t('execution_config_hide_advanced') : t('execution_config_show_advanced')}
         </button>
       </div>
 

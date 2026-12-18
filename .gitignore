@@ -65,5 +65,6 @@ coverage/
 /data/tasks/
 /data/projects/
 /data/human-inbox/
+/data/task-discovery/
 /data/stages.json
 /backend/data/secrets.json

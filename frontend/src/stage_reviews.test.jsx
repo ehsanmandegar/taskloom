@@ -1,7 +1,8 @@
 import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { ProjectStageReviews, ReviewQueue } from './stage_reviews.jsx';
+import { ProjectStageReviews, ReviewQueue, StageReviewDecision } from './stage_reviews.jsx';
+import { hasPermission } from './auth.js';
 
 const catalog = [
   { id: 'n8n', name: 'n8n' },
@@ -49,4 +50,32 @@ it('groups pending reviews for the same member by project and opens the selected
   expect(within(crm).getByText('تأیید کل فرایند')).toBeTruthy();
   fireEvent.click(within(crm).getByRole('button', { name: 'مشاهدهٔ تسک' }));
   expect(onOpen).toHaveBeenCalledWith({ base_task: { task_id: 'crm-1' } });
+});
+
+it('shows approve controls when the signed-in member has the scoped review permission', () => {
+  const review = { id: 'r1', stage: 'backend', role: 'backend', member_id: 'legacy', decision: 'pending' };
+  const { rerender } = render(
+    <StageReviewDecision taskId="t1" review={review} member={{ id: 'mine', name: 'عضو' }}
+      members={[{ id: 'legacy', name: 'بازبین قدیمی' }]} catalog={catalog} t={t} onDecision={vi.fn()} />,
+  );
+  expect(screen.queryByRole('button', { name: 'تأیید و ادامه' })).toBeNull();
+
+  rerender(
+    <StageReviewDecision taskId="t1" review={review} member={{ id: 'mine', name: 'عضو' }}
+      members={[{ id: 'legacy', name: 'بازبین قدیمی' }]} catalog={catalog} t={t} onDecision={vi.fn()} canDecide />,
+  );
+  expect(screen.getByRole('button', { name: 'تأیید و ادامه' })).toBeTruthy();
+});
+
+it('mirrors project and stage RBAC scopes in the session helper', () => {
+  const session = {
+    user: { id: 'u1', is_super_admin: false },
+    memberships: [{ team_id: 'team-a', membership_role: 'member' }],
+    access: [{ team_id: 'team-a', project_id: 'demo', stage_id: 'qa', permissions: ['human_review.respond'] }],
+    team_projects: { 'team-a': ['demo'] },
+    team_admin_projects: [],
+  };
+  expect(hasPermission(session, 'human_review.respond', { projectId: 'demo', stageId: 'qa' })).toBe(true);
+  expect(hasPermission(session, 'human_review.respond', { projectId: 'demo', stageId: 'backend' })).toBe(false);
+  expect(hasPermission(session, 'human_review.respond', { projectId: 'other', stageId: 'qa' })).toBe(false);
 });

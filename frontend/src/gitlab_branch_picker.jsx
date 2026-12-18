@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { ChevronDown, GitBranch, RefreshCw } from 'lucide-react';
 import { gitlabRequest } from './gitlab.js';
@@ -59,14 +60,14 @@ export default function GitLabBranchPicker({ connection, revision, repo, stage, 
       <div className="gitlab-project-combobox" onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setSearch(''); }
       }}>
-        <label htmlFor={`gitlab-branch-${stage}`}>برنچ شروع کلون</label>
+        <label htmlFor={`gitlab-branch-${stage}`}>{t('gitlab_branch_clone_start')}</label>
         <div className="gitlab-project-input">
           <GitBranch size={16} aria-hidden="true" />
           <input id={`gitlab-branch-${stage}`} role="combobox" dir="ltr" autoComplete="off" disabled={!enabled}
             aria-autocomplete="list" aria-expanded={open} aria-haspopup="listbox" aria-controls={`gitlab-branches-${stage}`}
             aria-activedescendant={open && !loading && branches[active] ? `gitlab-branch-option-${stage}-${active}` : undefined}
             value={open ? search : enabled ? repo.default_branch || '' : ''}
-            placeholder={enabled ? 'انتخاب یا جست‌وجوی برنچ…' : 'ابتدا ریپوی GitLab را انتخاب کنید'}
+            placeholder={enabled ? t('gitlab_branch_select_or_search') : t('gitlab_branch_select_repo_first')}
             onFocus={() => { setOpen(true); setActive(0); }} onClick={() => setOpen(true)}
             onChange={event => { setSearch(event.target.value); setOpen(true); }}
             onKeyDown={event => {
@@ -81,26 +82,26 @@ export default function GitLabBranchPicker({ connection, revision, repo, stage, 
           <ChevronDown size={16} aria-hidden="true" />
         </div>
         {open && <div className="gitlab-project-dropdown">
-          <div className="gitlab-project-dropdown-heading">برنچ‌های مخزن انتخاب‌شده — برای جست‌وجو تایپ کنید</div>
-          {loading && <p role="status">در حال دریافت برنچ‌ها…</p>}
-          {!loading && !branches.length && !error && <p role="status">برنچی پیدا نشد.</p>}
-          <div ref={list} id={`gitlab-branches-${stage}`} role="listbox" aria-label="برنچ‌های GitLab" aria-busy={loading}>
+          <div className="gitlab-project-dropdown-heading">{t('gitlab_branch_repo_branches_hint')}</div>
+          {loading && <p role="status">{t('gitlab_loading_branches')}</p>}
+          {!loading && !branches.length && !error && <p role="status">{t('gitlab_no_branches_found')}</p>}
+          <div ref={list} id={`gitlab-branches-${stage}`} role="listbox" aria-label={t('gitlab_gitlab_branches')} aria-busy={loading}>
             {!loading && branches.map((branch, index) => <button key={branch.name} id={`gitlab-branch-option-${stage}-${index}`}
               type="button" role="option" tabIndex={-1} aria-selected={branch.name === repo.default_branch}
               className={`gitlab-project-option ${active === index ? 'active' : ''}`}
               onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActive(index)} onClick={() => choose(branch)}>
-              <GitBranch size={15} aria-hidden="true" /><span><strong dir="ltr">{branch.name}</strong>{branch.default && <small>پیش‌فرض مخزن</small>}</span>
+              <GitBranch size={15} aria-hidden="true" /><span><strong dir="ltr">{branch.name}</strong>{branch.default && <small>{t('gitlab_repo_default_branch')}</small>}</span>
             </button>)}
           </div>
-          {nextPage && !loading && <button type="button" className="sdlc-action-btn gitlab-project-more" disabled={moreLoading} onClick={more}>{moreLoading ? 'در حال دریافت…' : 'برنچ‌های بیشتر'}</button>}
+          {nextPage && !loading && <button type="button" className="sdlc-action-btn gitlab-project-more" disabled={moreLoading} onClick={more}>{moreLoading ? t('release_refreshing') : t('gitlab_more_branches')}</button>}
         </div>}
       </div>
       <div className="sdlc-gitlab-actions">
-        <button type="button" className="sdlc-action-btn" disabled={!enabled || loading || moreLoading} onClick={() => setReload(value => value + 1)}><RefreshCw size={13} /> تازه‌سازی برنچ‌ها</button>
-        {enabled && !loading && !error && <small className="sdlc-form-hint">{branches.length} برنچ{nextPage ? '؛ موارد بیشتر در فهرست' : ''}</small>}
+        <button type="button" className="sdlc-action-btn" disabled={!enabled || loading || moreLoading} onClick={() => setReload(value => value + 1)}><RefreshCw size={13} /> {t('gitlab_refresh_branches')}</button>
+        {enabled && !loading && !error && <small className="sdlc-form-hint">{branches.length} {t('git_tasks_col_branch')}{nextPage ? t('gitlab_more_items_in_list') : ''}</small>}
       </div>
-      {error && <p className="sdlc-error" role="alert">دریافت برنچ‌ها ناموفق بود: {error}</p>}
-      <small className="sdlc-form-hint">برنچ انتخاب‌شده برای اولین کلون است؛ برنچ پایهٔ اجرای تسک‌ها همچنان sandbox است. تغییر این انتخاب، برنچ پوشه‌ای را که قبلاً کلون شده جابه‌جا نمی‌کند.</small>
+      {error && <p className="sdlc-error" role="alert">{t('gitlab_branches_load_failed')} {error}</p>}
+      <small className="sdlc-form-hint">{t('gitlab_clone_branch_hint')}</small>
     </div>
   );
 }

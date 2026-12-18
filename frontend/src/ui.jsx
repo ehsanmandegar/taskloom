@@ -1,7 +1,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import {AlertDialog, Button, TextField} from '@radix-ui/themes';
-import { t } from './i18n';
+import { t, getDirection } from './i18n';
 
 // Radix portals must render inside the Theme root, otherwise the design tokens (colours, radius) do not apply.
 const themeRoot = () => (typeof document === 'undefined' ? undefined : document.querySelector('.radix-themes') || undefined);
@@ -70,7 +70,7 @@ export function DialogHost() {
   const prompt = current?.kind === 'prompt';
   return (
     <AlertDialog.Root open={!!current} onOpenChange={open => { if (!open) finish(prompt ? null : false); }}>
-      <AlertDialog.Content maxWidth="440px" dir="rtl" onOpenAutoFocus={event => { if (prompt && inputRef.current) { event.preventDefault(); inputRef.current.focus(); inputRef.current.select(); } }}>
+      <AlertDialog.Content maxWidth="440px" dir={getDirection()} onOpenAutoFocus={event => { if (prompt && inputRef.current) { event.preventDefault(); inputRef.current.focus(); inputRef.current.select(); } }}>
         <AlertDialog.Title>{current?.title}</AlertDialog.Title>
         <AlertDialog.Description size="2" style={{whiteSpace: 'pre-line'}}>{current?.message}</AlertDialog.Description>
         {prompt && (

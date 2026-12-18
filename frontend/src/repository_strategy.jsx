@@ -26,14 +26,12 @@ export default function RepositoryStrategy({ specification, onUpdate, language =
       <div className="strategy-header">
         <FolderTree size={20} />
         <h3>
-          {isRTL ? 'انتخاب استراتژی مخزن' : 'Choose Repository Strategy'}
+          {t('repository_strategy_title')}
         </h3>
       </div>
       
       <div className="strategy-description">
-        {isRTL 
-          ? 'آیا می‌خواهید همه مراحل در یک مخزن Git باشند یا هر مرحله مخزن جداگانه‌ای داشته باشد؟'
-          : 'Do you want all stages in one Git repository, or separate repositories for each stage?'
+        {t('repository_strategy_intro')
         }
       </div>
       
@@ -51,12 +49,10 @@ export default function RepositoryStrategy({ specification, onUpdate, language =
           
           <div className="option-content">
             <div className="option-title">
-              {isRTL ? '🗂️ مخزن واحد (Monorepo)' : '🗂️ Single Repository (Monorepo)'}
+              {t('repository_strategy_monorepo_title')}
             </div>
             <div className="option-description">
-              {isRTL 
-                ? 'همه مراحل در یک مخزن Git قرار می‌گیرند'
-                : 'All stages in one Git repository'
+              {t('repository_strategy_monorepo_desc')
               }
             </div>
             <div className="repository-structure">
@@ -71,11 +67,11 @@ export default function RepositoryStrategy({ specification, onUpdate, language =
               </div>
             </div>
             <div className="option-benefits">
-              <strong>{isRTL ? 'مزایا:' : 'Benefits:'}</strong>
+              <strong>{t('repository_strategy_benefits')}</strong>
               <ul>
-                <li>{isRTL ? 'مدیریت ساده‌تر' : 'Simpler management'}</li>
-                <li>{isRTL ? 'یک تاریخچه Git مشترک' : 'Single Git history'}</li>
-                <li>{isRTL ? 'اشتراک‌گذاری آسان کد' : 'Easy code sharing'}</li>
+                <li>{t('repository_strategy_benefit_simple')}</li>
+                <li>{t('repository_strategy_benefit_history')}</li>
+                <li>{t('repository_strategy_benefit_sharing')}</li>
               </ul>
             </div>
           </div>
@@ -94,12 +90,10 @@ export default function RepositoryStrategy({ specification, onUpdate, language =
           
           <div className="option-content">
             <div className="option-title">
-              {isRTL ? '📚 مخازن متعدد (Multi-Repo)' : '📚 Multiple Repositories (Multi-Repo)'}
+              {t('repository_strategy_multirepo_title')}
             </div>
             <div className="option-description">
-              {isRTL 
-                ? 'هر مرحله مخزن Git جداگانه‌ای دارد'
-                : 'Each stage gets its own Git repository'
+              {t('repository_strategy_multirepo_desc')
               }
             </div>
             <div className="repository-structure">
@@ -111,11 +105,11 @@ export default function RepositoryStrategy({ specification, onUpdate, language =
               ))}
             </div>
             <div className="option-benefits">
-              <strong>{isRTL ? 'مزایا:' : 'Benefits:'}</strong>
+              <strong>{t('repository_strategy_benefits')}</strong>
               <ul>
-                <li>{isRTL ? 'استقلال هر مرحله' : 'Stage independence'}</li>
-                <li>{isRTL ? 'دسترسی جداگانه' : 'Separate access control'}</li>
-                <li>{isRTL ? 'مناسب تیم‌های بزرگ' : 'Better for large teams'}</li>
+                <li>{t('repository_strategy_benefit_independence')}</li>
+                <li>{t('repository_strategy_benefit_access')}</li>
+                <li>{t('repository_strategy_benefit_large_teams')}</li>
               </ul>
             </div>
           </div>
@@ -127,7 +121,7 @@ export default function RepositoryStrategy({ specification, onUpdate, language =
           onClick={handleContinue}
           className="btn-primary"
         >
-          {isRTL ? 'ادامه به تنظیمات هوش مصنوعی' : 'Continue to AI Configuration'}
+          {t('repository_strategy_continue_ai')}
           <ChevronRight size={16} />
         </button>
       </div>

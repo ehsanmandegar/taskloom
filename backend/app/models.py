@@ -1004,6 +1004,12 @@ class SDLCTask(BaseModel):
     description: str = ""
     priority: str = "medium"
     tags: list[str] = Field(default_factory=list)
+
+    # Task discovery hand-off
+    jira_issue_id: str = ""
+    jira_issue_key: str = ""
+    jira_issue_url: str = ""
+    discovery_session_id: str = ""
     
     # SDLC-specific fields
     sdlc_status: SDLCStatus = SDLCStatus.created
@@ -1058,10 +1064,14 @@ class SDLCTask(BaseModel):
 class SDLCTaskRequest(BaseModel):
     """Request to create a new SDLC task"""
     title: str = Field(min_length=1, max_length=200)
-    description: str = Field(default="", max_length=10000)
+    description: str = Field(default="", max_length=100000)
     project_id: str = Field(min_length=1)
     priority: str = Field(default="medium")
     tags: list[str] = Field(default_factory=list)
+    jira_issue_id: str = Field(default="", max_length=120)
+    jira_issue_key: str = Field(default="", max_length=80)
+    jira_issue_url: str = Field(default="", max_length=1000)
+    discovery_session_id: str = Field(default="", max_length=64)
 
     @field_validator("title")
     @classmethod

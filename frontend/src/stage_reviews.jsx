@@ -1,12 +1,15 @@
+import { t } from './i18n';
 import React, { useEffect, useState } from 'react';
 import { storedAdminHeaders } from './releases.js';
+import { authHeaders } from './auth.js';
 import { stageLabel } from './sdlc_automation.js';
 
 const API = import.meta.env.VITE_API_URL || '';
-const reviewerHeaders = token => ({
-  'Content-Type': 'application/json',
-  'X-Taskloom-Reviewer-Token': token,
-});
+const reviewerHeaders = token => {
+  const headers = authHeaders({'Content-Type': 'application/json'});
+  if (token) headers['X-Taskloom-Reviewer-Token'] = token;
+  return headers;
+};
 
 async function reviewRequest(path, options) {
   const response = await fetch(`${API}/api/sdlc/${path}`, options);
@@ -35,8 +38,8 @@ export function ProjectStageReviews({ workflow, agents, catalog, members, t, onC
   }
 
   return (
-    <section className="sdlc-workflow-stages" aria-label="تأیید انسانی مراحل">
-      <h4>تأیید انسانی مراحل</h4>
+    <section className="sdlc-workflow-stages" aria-label={t('stage_reviews_title_heading')}>
+      <h4>{t('stage_reviews_title_heading')}</h4>
       {workflow.stages.map(stage => {
         const checked = Object.hasOwn(gates, stage);
         return (
@@ -44,28 +47,28 @@ export function ProjectStageReviews({ workflow, agents, catalog, members, t, onC
             <label className="sdlc-form-toggle">
               <input type="checkbox" checked={checked} disabled={!checked && agents[stage]?.enabled === false}
                 onChange={event => changeGate(stage, event.target.checked ? (catalog.some(role => role.id === stage) ? stage : '') : undefined)} />
-              <span>{label(stage)} · نیاز به تأیید انسانی دارد</span>
+              <span>{label(stage)} {t('stage_reviews_needs_human_approval')}</span>
             </label>
             {checked && (
               <label className="sdlc-form-group">
-                <span>نقش بازبین {label(stage)}</span>
+                <span>{t('stage_reviews_reviewer_role')} {label(stage)}</span>
                 <select value={gates[stage]} onChange={event => changeGate(stage, event.target.value)}>
-                  <option value="">انتخاب نقش</option>
+                  <option value="">{t('team_select_role')}</option>
                   {catalog.map(role => <option key={role.id} value={role.id}>{label(role.id)}</option>)}
                 </select>
-                {stage === lastStage && <small className="sdlc-form-hint">با تأیید این مرحله، کل فرایند تأیید و تغییرات تسک در develop ادغام می‌شوند.</small>}
+                {stage === lastStage && <small className="sdlc-form-hint">{t('stage_reviews_approve_merge_note')}</small>}
               </label>
             )}
           </div>
         );
       })}
-      <h4>تخصیص نقش به عضو در این پروژه</h4>
-      {members.length === 0 && <p className="sdlc-form-hint">برای تخصیص بازبین، از زبانهٔ «اعضا و نقش‌ها» عضو اضافه کنید.</p>}
+      <h4>{t('team_assign_role_to_member')}</h4>
+      {members.length === 0 && <p className="sdlc-form-hint">{t('stage_reviews_add_member_hint')}</p>}
       {catalog.map(role => (
         <label className="sdlc-form-group" key={role.id}>
           <span>{label(role.id)}</span>
           <select value={assignments[role.id] || ''} onChange={event => assign(role.id, event.target.value)}>
-            <option value="">انتخاب عضو</option>
+            <option value="">{t('team_select_member')}</option>
             {members.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
           </select>
         </label>
@@ -100,41 +103,40 @@ export function ReviewDirectory({ members, catalog, t, onCreated }) {
 
   return (
     <section className="sdlc-interventions">
-      <h2>اعضا و نقش‌ها</h2>
+      <h2>{t('team_members_and_roles')}</h2>
       <form className="sdlc-form-row" onSubmit={create}>
-        <label className="sdlc-form-group">نام عضو
-          <input value={name} onChange={event => setName(event.target.value)} maxLength={80} required />
+        <label className="sdlc-form-group">{t('stage_reviews_member_name')}<input value={name} onChange={event => setName(event.target.value)} maxLength={80} required />
         </label>
-        <button className="sdlc-btn sdlc-btn-primary" disabled={busy || !name.trim()}>افزودن عضو</button>
+        <button className="sdlc-btn sdlc-btn-primary" disabled={busy || !name.trim()}>{t('stage_reviews_add_member')}</button>
       </form>
       {error && <p className="sdlc-error" role="alert">{error}</p>}
       {issued && (
-        <label className="sdlc-form-group">کلید بازبینی {issued.name} · همین حالا آن را بردارید
-          <input readOnly dir="ltr" value={issued.token} onFocus={event => event.target.select()} />
+        <label className="sdlc-form-group">{t('stage_reviews_review_key')} {issued.name} {t('stage_reviews_take_over_hint')}<input readOnly dir="ltr" value={issued.token} onFocus={event => event.target.select()} />
         </label>
       )}
-      <h3>اعضا</h3>
+      <h3>{t('team_members')}</h3>
       <ul>{members.map(member => <li key={member.id}>{member.name}</li>)}</ul>
-      <h3>نقش‌ها</h3>
+      <h3>{t('roles')}</h3>
       <ul>{catalog.map(role => <li key={role.id}>{stageLabel(role.id, t, catalog)}</li>)}</ul>
     </section>
   );
 }
 
-export function ReviewQueue({ token, onToken, onMember, projects, catalog, t, onOpen, revision }) {
+export function ReviewQueue({ token, onToken, onMember, projects, catalog, t, onOpen, revision, authenticated }) {
   const [draft, setDraft] = useState('');
   const [queue, setQueue] = useState(null);
   const [error, setError] = useState('');
+  const requestKey = token || (authenticated ? 'session' : '');
 
   useEffect(() => {
     setError('');
-    if (!token) return;
+    if (!requestKey) return;
     let active = true;
     async function refresh() {
       try {
         const result = await reviewRequest('reviews', { headers: reviewerHeaders(token) });
         if (!active) return;
-        setQueue({ ...result, token });
+        setQueue({ ...result, token: requestKey });
         onMember(result.member);
         setError('');
       } catch (err) {
@@ -148,9 +150,9 @@ export function ReviewQueue({ token, onToken, onMember, projects, catalog, t, on
     refresh();
     const timer = setInterval(refresh, 5000);
     return () => { active = false; clearInterval(timer); };
-  }, [token, onMember, revision]);
+  }, [requestKey, token, onMember, revision]);
 
-  const currentQueue = token && queue?.token === token ? queue : null;
+  const currentQueue = requestKey && queue?.token === requestKey ? queue : null;
   const byProject = new Map();
   for (const task of currentQueue?.tasks || []) {
     if (!byProject.has(task.project_id)) byProject.set(task.project_id, []);
@@ -159,14 +161,14 @@ export function ReviewQueue({ token, onToken, onMember, projects, catalog, t, on
 
   return (
     <section className="sdlc-interventions">
-      <h2>بازبینی‌های من</h2>
+      <h2>{t('stage_reviews_title')}</h2>
       {currentQueue ? (
         <>
           <div className="sdlc-form-row">
             <strong>{currentQueue.member.name}</strong>
-            <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => onToken('')}>خروج از داشبورد بازبینی</button>
+            {token && <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => onToken('')}>{t('stage_reviews_exit_dashboard')}</button>}
           </div>
-          {byProject.size === 0 && <p>بازبینی در انتظار ندارید.</p>}
+          {byProject.size === 0 && <p>{t('stage_reviews_none_pending')}</p>}
           {[...byProject].map(([projectId, tasks]) => (
             <section key={projectId}>
               <h3>{projects.find(project => project.id === projectId)?.name || projectId}</h3>
@@ -174,32 +176,31 @@ export function ReviewQueue({ token, onToken, onMember, projects, catalog, t, on
                 {tasks.map(task => (
                   <article key={task.review.id} className="sdlc-intervention-card">
                     <h4>{task.title || task.id}</h4>
-                    <p>مرحلهٔ {stageLabel(task.review.stage, t, catalog)} · نقش {stageLabel(task.review.role, t, catalog)}</p>
-                    {task.review.final && <span className="sdlc-badge">تأیید کل فرایند</span>}
+                    <p>{t('stage_reviews_stage_label')} {stageLabel(task.review.stage, t, catalog)} {t('stage_reviews_role_suffix')} {stageLabel(task.review.role, t, catalog)}</p>
+                    {task.review.final && <span className="sdlc-badge">{t('stage_reviews_approve_flow')}</span>}
                     <button type="button" className="sdlc-btn sdlc-btn-secondary"
-                      onClick={() => onOpen({ base_task: { task_id: task.id } })}>مشاهدهٔ تسک</button>
+                      onClick={() => onOpen({ base_task: { task_id: task.id } })}>{t('stage_reviews_view_task')}</button>
                   </article>
                 ))}
               </div>
             </section>
           ))}
         </>
-      ) : token && !error ? (
-        <p role="status">در حال دریافت بازبینی‌ها…</p>
-      ) : (
+      ) : requestKey && !error ? (
+        <p role="status">{t('stage_reviews_loading')}</p>
+      ) : !authenticated ? (
         <form className="sdlc-form-row" onSubmit={event => { event.preventDefault(); onToken(draft.trim()); setDraft(''); }}>
-          <label className="sdlc-form-group">کلید بازبینی
-            <input type="password" dir="ltr" value={draft} onChange={event => setDraft(event.target.value)} required />
+          <label className="sdlc-form-group">{t('stage_reviews_review_key')}<input type="password" dir="ltr" value={draft} onChange={event => setDraft(event.target.value)} required />
           </label>
-          <button className="sdlc-btn sdlc-btn-primary" disabled={!draft.trim()}>نمایش بازبینی‌های من</button>
+          <button className="sdlc-btn sdlc-btn-primary" disabled={!draft.trim()}>{t('stage_reviews_show_mine')}</button>
         </form>
-      )}
+      ) : null}
       {error && <p className="sdlc-error" role="alert">{error}</p>}
     </section>
   );
 }
 
-export function StageReviewDecision({ taskId, review, member, members, catalog, t, token, onDecision }) {
+export function StageReviewDecision({ taskId, review, member, members, catalog, t, token, onDecision, canDecide = false }) {
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -224,22 +225,20 @@ export function StageReviewDecision({ taskId, review, member, members, catalog, 
 
   return (
     <section className="sdlc-send-back">
-      <span className="sdlc-badge">
-        بازبین {stageLabel(review.stage, t, catalog)} · {stageLabel(review.role, t, catalog)}
+      <span className="sdlc-badge">{t('stage_reviews_reviewer')} {stageLabel(review.stage, t, catalog)} · {stageLabel(review.role, t, catalog)}
         {' · '}{members.find(row => row.id === review.member_id)?.name ||
-          (member?.id === review.member_id ? member.name : 'عضو تعیین‌شده')}
+          (member?.id === review.member_id ? member.name : t('stage_reviews_assigned_member'))}
       </span>
-      {review.decision === 'pending' && member?.id === review.member_id && (
+      {review.decision === 'pending' && (member?.id === review.member_id || canDecide) && (
         <>
-          <label className="sdlc-form-group">توضیح برای درخواست اصلاح
-            <textarea value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} rows={3} />
+          <label className="sdlc-form-group">{t('stage_reviews_changes_note_label')}<textarea value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} rows={3} />
           </label>
           <div className="sdlc-form-row">
             <button type="button" className="sdlc-btn sdlc-btn-primary" disabled={busy} onClick={() => decide('approve')}>
-              {review.final ? 'تأیید کل فرایند' : 'تأیید و ادامه'}
+              {review.final ? t('stage_reviews_approve_flow') : t('stage_reviews_approve_continue')}
             </button>
             <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={busy || !feedback.trim()}
-              onClick={() => decide('revise')}>درخواست اصلاح</button>
+              onClick={() => decide('revise')}>{t('stage_reviews_request_changes')}</button>
           </div>
         </>
       )}

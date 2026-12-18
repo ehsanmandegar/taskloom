@@ -2176,9 +2176,10 @@ class SDLCTaskManager:
             replace_with_retry(temporary, counters_file)
             return f"{prefix}-{highest + 1}"
     
-    async def create_task(self, request: SDLCTaskRequest, 
+    async def create_task(self, request: SDLCTaskRequest,
                          project_config: SDLCProjectConfig,
-                         base_task_state: TaskState) -> SDLCTask:
+                         base_task_state: TaskState,
+                         enqueue: bool = True) -> SDLCTask:
         """Create a new SDLC task"""
         if self.read_only and not self.claim_data_dir():
             raise ValueError(f"Another Taskloom server owns {self.data_dir}; create the task from that server")
@@ -2193,6 +2194,10 @@ class SDLCTaskManager:
             description=request.description,
             priority=request.priority,
             tags=request.tags,
+            jira_issue_id=request.jira_issue_id,
+            jira_issue_key=request.jira_issue_key,
+            jira_issue_url=request.jira_issue_url,
+            discovery_session_id=request.discovery_session_id,
             sdlc_status=SDLCStatus.created,
             current_stage="analysis",
             current_agent="analysis",
@@ -2205,8 +2210,8 @@ class SDLCTaskManager:
         # Save task to disk
         await self.save_task(sdlc_task)
         
-        # Enqueue for analysis
-        await self.enqueue_task(sdlc_task, project_config)
+        if enqueue:
+            await self.enqueue_task(sdlc_task, project_config)
         
         return sdlc_task
     
@@ -2774,7 +2779,8 @@ class SDLCTaskManager:
         return True
 
     async def decide_stage_review(self, task_id: str, review_id: str, member_id: str, actor: str,
-                                  decision: str, feedback: str) -> SDLCTask | None:
+                                  decision: str, feedback: str, *,
+                                  allow_any_member: bool = False) -> SDLCTask | None:
         if self.read_only and not self.claim_data_dir():
             raise ValueError("Another Taskloom server owns this task")
         task = await self.load_task(task_id)
@@ -2789,7 +2795,7 @@ class SDLCTaskManager:
             if (latest.sdlc_status != SDLCStatus.human_review or not review
                     or review.id != review_id or review.decision != "pending"):
                 raise ValueError("This review is no longer pending")
-            if review.member_id != member_id:
+            if not allow_any_member and review.member_id != member_id:
                 raise PermissionError("This review is assigned to another member")
             if decision == "revise" and review.final and any(
                 repo.integration and repo.integration.merged_into_develop for repo in latest.repos.values()

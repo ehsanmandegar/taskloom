@@ -1,6 +1,8 @@
+import { t, tf } from './i18n.ts';
 // Pure helpers of the SDLC automation UI (no React, so `node --test` can cover them).
 
-export const RISK_LABELS = {low: 'کم', medium: 'متوسط', high: 'زیاد'};
+// Getter-based so the active language is resolved on access, not at import time.
+export const RISK_LABELS = {get low() { return t('risk_low'); }, get medium() { return t('risk_medium'); }, get high() { return t('risk_high'); }};
 export const riskTone = level => ({low: 'green', medium: 'amber', high: 'red'})[level] || 'gray';
 
 // Stage label mapping - use with i18n: stageLabel(stage, t)
@@ -15,21 +17,22 @@ export const stageLabel = (stage, t, catalog = []) => Object.hasOwn(STAGE_KEY_MA
   ? (t ? t(STAGE_KEY_MAP[stage]) : stage)
   : (catalog.find(row => row.id === stage)?.name || stage);
 
+// Labels are getters so the active language is resolved at render time, not at import time.
 export const EVENT_LABELS = {
-  created: {label: 'ایجاد', tone: 'gray'},
-  stage_started: {label: 'شروع مرحله', tone: 'blue'},
-  stage_completed: {label: 'پایان مرحله', tone: 'green'},
-  stage_review_requested: {label: 'در انتظار بازبین', tone: 'amber'},
-  stage_review_approve: {label: 'بازبین تأیید کرد', tone: 'green'},
-  stage_review_revise: {label: 'بازبین درخواست اصلاح داد', tone: 'violet'},
-  stage_failed: {label: 'شکست مرحله', tone: 'red'},
-  auto_retry: {label: 'تلاش مجدد خودکار', tone: 'amber'},
-  escalated: {label: 'ارجاع به انسان', tone: 'orange'},
-  human_response: {label: 'نظر/پاسخ انسان', tone: 'violet'},
-  all_stages_completed: {label: 'پایان همهٔ مراحل', tone: 'green'},
-  auto_approved: {label: 'تأیید خودکار', tone: 'jade'},
-  approved: {label: 'تأیید انسان', tone: 'violet'},
-  merged: {label: 'ادغام در develop', tone: 'green'},
+  created: {get label() { return t('sdlc_event_created'); }, tone: 'gray'},
+  stage_started: {get label() { return t('sdlc_event_stage_started'); }, tone: 'blue'},
+  stage_completed: {get label() { return t('sdlc_event_stage_finished'); }, tone: 'green'},
+  stage_review_requested: {get label() { return t('sdlc_event_awaiting_reviewer'); }, tone: 'amber'},
+  stage_review_approve: {get label() { return t('sdlc_event_reviewer_approved'); }, tone: 'green'},
+  stage_review_revise: {get label() { return t('sdlc_event_reviewer_requested_changes'); }, tone: 'violet'},
+  stage_failed: {get label() { return t('sdlc_event_stage_failed'); }, tone: 'red'},
+  auto_retry: {get label() { return t('sdlc_event_auto_retry'); }, tone: 'amber'},
+  escalated: {get label() { return t('sdlc_event_escalated'); }, tone: 'orange'},
+  human_response: {get label() { return t('sdlc_event_human_comment'); }, tone: 'violet'},
+  all_stages_completed: {get label() { return t('sdlc_event_all_stages_finished'); }, tone: 'green'},
+  auto_approved: {get label() { return t('sdlc_event_auto_approved'); }, tone: 'jade'},
+  approved: {get label() { return t('sdlc_event_human_approved'); }, tone: 'violet'},
+  merged: {get label() { return t('sdlc_event_merged'); }, tone: 'green'},
 };
 
 // Statuses in which a human may write "this has a problem" and send the task back to the analyst: never while a
@@ -47,10 +50,10 @@ export function formatDuration(seconds, t) {
   
   // If no translation function, fallback to Persian (backward compatibility)
   if (!t) {
-    if (total < 60) return `${total} ثانیه`;
-    if (total < 3600) return `${Math.floor(total / 60)} دقیقه${total % 60 ? ` و ${total % 60} ثانیه` : ''}`;
+    if (total < 60) return tf('sdlc_duration_seconds', total);
+    if (total < 3600) return tf('sdlc_duration_minutes', Math.floor(total / 60), total % 60 ? tf('sdlc_duration_and_seconds', total % 60) : '');
     const hours = Math.floor(total / 3600), minutes = Math.floor((total % 3600) / 60);
-    return `${hours} ساعت${minutes ? ` و ${minutes} دقیقه` : ''}`;
+    return tf('sdlc_duration_hours', hours, minutes ? tf('sdlc_duration_and_minutes', minutes) : '');
   }
   
   // With translation
@@ -65,7 +68,7 @@ export function formatDuration(seconds, t) {
   return minutes ? `${hours} ${t('hours')} ${t('and')} ${minutes} ${t('minutes')}` : `${hours} ${t('hours')}`;
 }
 
-export const formatPercent = ratio => (ratio == null ? '—' : `${Math.round(ratio * 100)}٪`);
+export const formatPercent = ratio => (ratio == null ? '—' : tf('sdlc_duration_percent', Math.round(ratio * 100)));
 
 // Settings a project gets when the server did not send them (older project files).
 export const AUTONOMY_DEFAULTS = {
@@ -96,9 +99,9 @@ export function approvalModePatch(stage, mode) {
 export function autonomySummary(workflow) {
   const flow = withAutonomyDefaults(workflow);
   const parts = [];
-  if (flow.auto_analysis_approval) parts.push('تحلیل');
-  if (flow.auto_final_approval) parts.push(`تأیید نهایی (تا ریسک ${RISK_LABELS[flow.auto_approval_max_risk] || flow.auto_approval_max_risk})`);
-  if (flow.auto_retry_failed_stages > 0) parts.push(`${flow.auto_retry_failed_stages} تلاش مجدد`);
-  if (flow.auto_release) parts.push(`نسخه از ${flow.auto_release_min_tasks} تسک`);
-  return parts.length ? parts.join('، ') : 'هیچ — همهٔ تصمیم‌ها با انسان';
+  if (flow.auto_analysis_approval) parts.push(t('stage_name_analysis'));
+  if (flow.auto_final_approval) parts.push(tf('sdlc_autonomy_final_approval', RISK_LABELS[flow.auto_approval_max_risk] || flow.auto_approval_max_risk));
+  if (flow.auto_retry_failed_stages > 0) parts.push(tf('sdlc_autonomy_retries', flow.auto_retry_failed_stages));
+  if (flow.auto_release) parts.push(tf('sdlc_autonomy_release_tasks', flow.auto_release_min_tasks));
+  return parts.length ? parts.join(t('agent_suggest_separator')) : t('sdlc_autonomy_none');
 }

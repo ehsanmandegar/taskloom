@@ -25,6 +25,41 @@ from .runtime_adapter import (
 from .services import command, codex_account_status
 
 
+def _configured_codex_providers() -> set[str]:
+    """Provider ids defined by the user's Codex configuration.
+
+    Profiles (~/.codex/<name>.config.toml) select a model_provider, and
+    custom providers are declared under [model_providers.*] in
+    ~/.codex/config.toml. Codex runs those providers even though Taskloom
+    does not ship them as built-in providers.
+    """
+    providers: set[str] = set()
+    codex_home = Path.home() / ".codex"
+    if not codex_home.is_dir():
+        return providers
+    try:
+        import tomllib
+    except ImportError:  # Python < 3.11
+        return providers
+    profile_files = list(sorted(codex_home.glob("*.config.toml")))
+    base_config = codex_home / "config.toml"
+    if base_config.is_file():
+        profile_files.append(base_config)
+    for config_file in profile_files:
+        try:
+            data = tomllib.loads(config_file.read_text(encoding="utf-8-sig"))
+        except Exception:
+            continue
+        provider = str(data.get("model_provider", "")).strip().lower()
+        if provider:
+            providers.add(provider)
+        for name in (data.get("model_providers") or {}):
+            name = str(name).strip().lower()
+            if name:
+                providers.add(name)
+    return providers
+
+
 class CodexRuntimeAdapter(RuntimeAdapter):
     """
     Runtime adapter for Codex CLI.
@@ -163,7 +198,8 @@ class CodexRuntimeAdapter(RuntimeAdapter):
     def supported_providers(self) -> list[str]:
         """Codex runs OpenAI models by default and any OpenAI-compatible
         endpoint (Ollama, AvalAI, ...) through ~/.codex profiles."""
-        return ["openai", "ollama", "avalai", "codex"]
+        builtin = ["openai", "ollama", "avalai", "codex"]
+        return builtin + sorted(_configured_codex_providers() - set(builtin))
     
     # ========== Execution ==========
     
@@ -199,6 +235,7 @@ class CodexRuntimeAdapter(RuntimeAdapter):
         env.update({str(k): str(v) for k, v in extra_env.items()})
         
         # Execute
+        stdin_text = config.prompt or None
         try:
             if output_callback:
                 # Set output handler for streaming
@@ -210,6 +247,7 @@ class CodexRuntimeAdapter(RuntimeAdapter):
                         config.workdir,
                         timeout=config.timeout_seconds,
                         env=env,
+                        stdin_text=stdin_text,
                     )
                 finally:
                     _command_output_handler.reset(token)
@@ -219,6 +257,7 @@ class CodexRuntimeAdapter(RuntimeAdapter):
                     config.workdir,
                     timeout=config.timeout_seconds,
                     env=env,
+                    stdin_text=stdin_text,
                 )
             
             duration = time.time() - start_time
@@ -296,9 +335,17 @@ class CodexRuntimeAdapter(RuntimeAdapter):
         for directory in readable_dirs:
             args.extend(["-c", f'sandbox_workspace_read=[{{"read": "{directory}"}}]'])
         
-        # Prompt (positional, after -- so it is never parsed as a flag)
+        # JSONL event stream: lets callers read only the final agent message
+        # instead of the full human-readable CLI transcript.
+        if config.runtime_specific_options.get("codex_json"):
+            args.append("--json")
+        
+        # Prompt placeholder: the prompt itself travels over stdin so long or
+        # multi-line prompts never pass through the Windows command line
+        # (cmd.exe's 8191-character limit and the npm codex.cmd shim cut the
+        # argument at the first newline).
         if config.prompt:
-            args.extend(["--", config.prompt])
+            args.extend(["--", "-"])
         
         return args
     

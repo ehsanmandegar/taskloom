@@ -3,6 +3,8 @@
  * Provides methods to interact with runtime and profile endpoints
  */
 
+import { t } from './i18n.ts';
+
 const API_BASE = '/api/execution';
 
 /**
@@ -10,7 +12,7 @@ const API_BASE = '/api/execution';
  */
 async function handleResponse(response) {
   if (!response.ok) {
-    const error = await response.json().catch(() => ({ detail: 'Unknown error' }));
+    const error = await response.json().catch(() => ({ detail: t('api_unknown_error') }));
     throw new Error(error.detail || `HTTP ${response.status}`);
   }
   return await response.json();

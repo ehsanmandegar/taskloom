@@ -1,3 +1,4 @@
+import { t, tf } from './i18n';
 import React, { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { stageLabel } from './sdlc_automation.js';
@@ -8,7 +9,7 @@ export async function loadSharedStages(signal) {
   const response = await fetch(STAGES_URL, { signal });
   if (!response.ok) throw Error(`HTTP ${response.status}`);
   const stages = await response.json();
-  if (!Array.isArray(stages)) throw Error('Invalid stage catalog');
+  if (!Array.isArray(stages)) throw Error(t('workflow_stages_invalid_catalog'));
   return stages;
 }
 
@@ -24,29 +25,29 @@ export default function WorkflowStagePicker({ stages, catalog, onChange, onCreat
     onChange(updated);
   };
   return (
-    <section className="sdlc-workflow-stages" aria-label="مراحل اجرایی پروژه">
-      <label htmlFor="workflow-stage-select">مراحل اجرایی</label>
-      <small className="sdlc-form-hint">مراحل را از فهرست مشترک انتخاب کنید. با فلش‌ها ترتیب اجرای همین پروژه را تغییر دهید.</small>
+    <section className="sdlc-workflow-stages" aria-label={t('workflow_stages_title')}>
+      <label htmlFor="workflow-stage-select">{t('workflow_stages_heading')}</label>
+      <small className="sdlc-form-hint">{t('workflow_stages_hint')}</small>
       <ol className="sdlc-selected-stages">
         {stages.map((stage, index) => (
           <li key={stage}>
             <span className="sdlc-stage-position">{index + 1}</span><strong>{label(stage)}</strong>
             <div className="sdlc-stage-order-actions">
-              <button type="button" className="sdlc-action-btn" aria-label={`انتقال ${label(stage)} به قبل`} disabled={index === 0 || busy} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
-              <button type="button" className="sdlc-action-btn" aria-label={`انتقال ${label(stage)} به بعد`} disabled={index === stages.length - 1 || busy} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
-              <button type="button" className="sdlc-action-btn" aria-label={`حذف ${label(stage)} از این پروژه`} disabled={stages.length === 1 || busy} onClick={() => onChange(stages.filter(item => item !== stage))}><X size={14} /></button>
+              <button type="button" className="sdlc-action-btn" aria-label={tf('workflow_stages_move_before', label(stage))} disabled={index === 0 || busy} onClick={() => move(index, -1)}><ArrowUp size={14} /></button>
+              <button type="button" className="sdlc-action-btn" aria-label={tf('workflow_stages_move_after', label(stage))} disabled={index === stages.length - 1 || busy} onClick={() => move(index, 1)}><ArrowDown size={14} /></button>
+              <button type="button" className="sdlc-action-btn" aria-label={tf('workflow_stages_remove_from_project', label(stage))} disabled={stages.length === 1 || busy} onClick={() => onChange(stages.filter(item => item !== stage))}><X size={14} /></button>
             </div>
           </li>
         ))}
       </ol>
       <div className="sdlc-stage-select-row">
         <select id="workflow-stage-select" value={selected} onChange={event => setSelected(event.target.value)} disabled={busy}>
-          <option value="">انتخاب مرحله از فهرست مشترک…</option>
+          <option value="">{t('workflow_stages_select_from_shared')}</option>
           {available.map(stage => <option key={stage.id} value={stage.id}>{label(stage.id)}</option>)}
         </select>
-        <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={!selected || !available.some(row => row.id === selected) || busy} onClick={() => { onChange([...stages, selected]); setSelected(''); }}><Plus size={14} /> افزودن به پروژه</button>
+        <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={!selected || !available.some(row => row.id === selected) || busy} onClick={() => { onChange([...stages, selected]); setSelected(''); }}><Plus size={14} /> {t('workflow_stages_add_to_project')}</button>
       </div>
-      <button type="button" className="sdlc-action-btn" aria-expanded={creating} disabled={busy} onClick={() => setCreating(value => !value)}><Plus size={14} /> تعریف مرحلهٔ مشترک جدید</button>
+      <button type="button" className="sdlc-action-btn" aria-expanded={creating} disabled={busy} onClick={() => setCreating(value => !value)}><Plus size={14} /> {t('workflow_stages_define_new_shared')}</button>
       {creating && (
         <SharedStageEditor t={t} busy={busy} setBusy={setBusy}
           heading={t('shared_stage_heading')} submitLabel={t('shared_stage_save_and_add')}
@@ -56,7 +57,7 @@ export default function WorkflowStagePicker({ stages, catalog, onChange, onCreat
             setCreating(false);
           }} />
       )}
-      {loadError && <p className="sdlc-error" role="alert">{loadError} <button type="button" className="sdlc-action-btn" onClick={onRefresh}>تلاش مجدد</button></p>}
+      {loadError && <p className="sdlc-error" role="alert">{loadError} <button type="button" className="sdlc-action-btn" onClick={onRefresh}>{t('retry')}</button></p>}
     </section>
   );
 }

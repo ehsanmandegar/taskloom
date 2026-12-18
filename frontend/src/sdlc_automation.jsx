@@ -87,7 +87,7 @@ export function RiskBadge({risk}) {
 
 /** Audit trail of a task: what the pipeline did on its own and where a human decided. */
 export function Timeline({events}) {
-  const { t } = useTranslation();
+  const { t, language } = useTranslation();
   if (!events?.length) return null;
   return (
     <section className="sdlc-timeline" aria-label={t('timeline_aria_label')}>
@@ -102,7 +102,7 @@ export function Timeline({events}) {
               <small>
                 {event.actor === 'human' ? <User size={11} /> : <Bot size={11} />} {event.actor}
                 {event.duration_seconds != null && <> · <Timer size={11} /> {formatDuration(event.duration_seconds, t)}</>}
-                {' · '}{new Date(event.at).toLocaleTimeString('fa-IR-u-nu-latn')}
+                {' · '}{new Date(event.at).toLocaleTimeString(language === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US')}
               </small>
             </li>
           );

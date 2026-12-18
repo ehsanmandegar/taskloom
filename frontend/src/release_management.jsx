@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {AlertTriangle, CheckCircle2, GitBranch, GitMerge, Package, RefreshCw, Search, XCircle} from 'lucide-react';
 import './release_management.css';
 import {confirmDialog} from './ui.jsx';
-import { t } from './i18n';
+import { t, tf, getLanguage } from "./i18n";
 import {
   adminHeaders, createBlocker, filterTasks, gitIntegrationSummary, hasBusyRelease, pruneSelection, releaseActions,
   releaseStatusLabel, releaseStatusTone, shortSha, toggleSelection,
@@ -29,7 +29,7 @@ async function call(path, {method = 'GET', body, token, user} = {}) {
   return data;
 }
 
-const formatDate = value => (value ? new Date(value).toLocaleString('fa-IR-u-nu-latn') : '—');
+const formatDate = value => (value ? new Date(value).toLocaleString(getLanguage() === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US') : '—');
 const Badge = ({tone, children}) => <span className={`rm-badge rm-${tone}`}>{children}</span>;
 const Sha = ({value}) => <code className="rm-sha" dir="ltr" title={value}>{shortSha(value) || '—'}</code>;
 
@@ -53,7 +53,7 @@ export function GitPanel({taskId, repoPath = '', branch = '', baseBranch = 'sand
         <dt>{t('release_task_branch')}</dt><dd dir="ltr"><code>{branch || '—'}</code></dd>
         <dt>{t('release_base_branch')}</dt><dd dir="ltr"><code>{baseBranch}</code></dd>
         <dt>{t('release_last_commit')}</dt><dd><Sha value={integration?.merged_branch_head || commitSha} /></dd>
-        <dt>{t('release_merge_develop')}</dt><dd>{integration?.merged_into_develop ? <>{t('release_merge_yes').replace('{sha}', '').replace('{date}', '')} <Sha value={latest} />، {formatDate(integration.merged_at)}</> : t('release_merge_no')}</dd>
+        <dt>{t('release_merge_develop')}</dt><dd>{integration?.merged_into_develop ? <>{t('release_merge_yes').replace('{sha}', '').replace('{date}', '')} <Sha value={latest} />{t('separator_comma')} {formatDate(integration.merged_at)}</> : t('release_merge_no')}</dd>
         <dt>{t('release_versions')}</dt>
         <dd>{releases.length ? releases.map(item => <Badge key={item.id} tone={releaseStatusTone(item.status)}>{item.version} · {releaseStatusLabel(item.status)}</Badge>) : '—'}</dd>
       </dl>
@@ -150,7 +150,7 @@ export default function ReleaseManagement() {
   return (
     <main className="dashboard-page rm" aria-label={t('release_management_title')}>
       <div className="dashboard-heading">
-        <div><span className="dashboard-kicker">TASKLOOM / RELEASES</span><h1>{t('release_management_title')}</h1>
+        <div><span className="dashboard-kicker">{t('release_kicker')}</span><h1>{t('release_management_title')}</h1>
           <p>{t('release_management_description')}</p></div>
         <button type="button" className="dashboard-refresh" onClick={() => refresh()} disabled={loading}><RefreshCw size={16} className={loading ? 'spin' : ''} />{loading ? t('release_refreshing') : t('release_refresh')}</button>
       </div>
@@ -161,16 +161,16 @@ export default function ReleaseManagement() {
       <details className="rm-card rm-auth">
         <summary>{t('release_admin_identity')}</summary>
         <div className="rm-form-row">
-          <label>نام شما (ثبت در تاریخچه)<input value={user} onChange={event => saveUser(event.target.value)} placeholder="admin" autoComplete="off" /></label>
-          <label>{t('release_admin_token')}<small>فقط اگر سرور با TASKLOOM_ADMIN_TOKEN اجرا شده باشد</small><input type="password" dir="ltr" value={token} onChange={event => saveToken(event.target.value)} autoComplete="off" /></label>
+          <label>{t('release_admin_name')}<input value={user} onChange={event => saveUser(event.target.value)} placeholder="admin" autoComplete="off" /></label>
+          <label>{t('release_admin_token')}<small>{t('release_admin_token_hint')}</small><input type="password" dir="ltr" value={token} onChange={event => saveToken(event.target.value)} autoComplete="off" /></label>
         </div>
       </details>
 
       <section className="rm-card" aria-label={t('release_create_new')}>
-        <div className="rm-card-title"><Package size={17} /><h2>ساخت نسخهٔ جدید</h2></div>
+        <div className="rm-card-title"><Package size={17} /><h2>{t('release_create_new')}</h2></div>
         <div className="rm-form-row">
           <label>{t('repository')}<select value={repositoryId} onChange={event => { setRepositoryId(event.target.value); setSelected([]); }}>
-              {repositories.length === 0 && <option value="">مخزنی با تسک ادغام‌شده در develop نیست</option>}
+              {repositories.length === 0 && <option value="">{t('release_no_repository')}</option>}
               {repositories.map(repo => <option key={repo.id} value={repo.id}>{repo.name} ({repo.tasks})</option>)}
             </select>
           </label>
@@ -178,14 +178,14 @@ export default function ReleaseManagement() {
         </div>
 
         <div className="rm-filters" role="search">
-          <label className="rm-search"><Search size={14} /><input value={filters.q} onChange={event => setFilters({...filters, q: event.target.value})} placeholder="جستجوی شناسه یا عنوان تسک" aria-label="جستجوی تسک" /></label>
+          <label className="rm-search"><Search size={14} /><input value={filters.q} onChange={event => setFilters({...filters, q: event.target.value})} placeholder={t('release_search_placeholder')} aria-label={t('release_search_aria')} /></label>
           <select aria-label={t('workflow')} value={filters.workflow} onChange={event => setFilters({...filters, workflow: event.target.value})}>
-            <option value="">همهٔ گردش‌کارها</option>{workflows.map(name => <option key={name} value={name}>{name}</option>)}
+            <option value="">{t('release_all_workflows')}</option>{workflows.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
-          <select aria-label="وضعیت تسک" value={filters.status} onChange={event => setFilters({...filters, status: event.target.value})}>
-            <option value="">همهٔ وضعیت‌ها</option>{taskStatuses.map(name => <option key={name} value={name}>{name}</option>)}
+          <select aria-label={t('release_task_status')} value={filters.status} onChange={event => setFilters({...filters, status: event.target.value})}>
+            <option value="">{t('release_all_statuses')}</option>{taskStatuses.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
-          <label className="rm-check"><input type="checkbox" checked={filters.eligibleOnly} onChange={event => setFilters({...filters, eligibleOnly: event.target.checked})} />فقط قابل انتخاب</label>
+          <label className="rm-check"><input type="checkbox" checked={filters.eligibleOnly} onChange={event => setFilters({...filters, eligibleOnly: event.target.checked})} />{t('release_eligible_only')}</label>
         </div>
 
         <div className="rm-table-wrap">
@@ -194,34 +194,34 @@ export default function ReleaseManagement() {
             <tbody>
               {visibleRows.map(row => (
                 <tr key={`${row.repository_id}:${row.task_id}`} className={row.eligible ? '' : 'rm-disabled'}>
-                  <td><input type="checkbox" aria-label={`انتخاب ${row.task_id}`} checked={selected.includes(row.task_id)} disabled={!row.eligible} onChange={() => setSelected(toggleSelection(selected, row.task_id))} /></td>
+                  <td><input type="checkbox" aria-label={tf('release_select_named', row.task_id)} checked={selected.includes(row.task_id)} disabled={!row.eligible} onChange={() => setSelected(toggleSelection(selected, row.task_id))} /></td>
                   <td dir="ltr"><code>{row.task_id}</code></td>
                   <td>{row.workflow}</td>
                   <td dir="auto">{row.title}</td>
                   <td>{row.status}</td>
-                  <td>{row.eligible ? `${row.pending_merges.length} ادغام` : <span title={row.reason}>{row.reason || '—'}</span>}</td>
+                  <td>{row.eligible ? tf('release_merged_named', row.pending_merges.length) : <span title={row.reason}>{row.reason || '—'}</span>}</td>
                   <td>{row.releases.map(item => <Badge key={item.id} tone={releaseStatusTone(item.status)}>{item.version}</Badge>)}</td>
                 </tr>
               ))}
-              {visibleRows.length === 0 && <tr><td colSpan={7} className="rm-empty">{rows.length ? 'تسکی با این فیلترها پیدا نشد.' : 'هنوز تسکی با تأیید نهایی در develop ادغام نشده است.'}</td></tr>}
+              {visibleRows.length === 0 && <tr><td colSpan={7} className="rm-empty">{rows.length ? t('release_table_no_tasks_filter') : t('release_table_no_tasks')}</td></tr>}
             </tbody>
           </table>
         </div>
 
         <div className="rm-actions">
-          <span>{selected.length} تسک انتخاب شد</span>
-          <button type="button" className="rm-btn" disabled={!!blocker || !!busy} title={blocker} onClick={() => setReviewing(true)}>بازبینی انتخاب‌ها</button>
+          <span>{selected.length} {t('release_task_selected')}</span>
+          <button type="button" className="rm-btn" disabled={!!blocker || !!busy} title={blocker} onClick={() => setReviewing(true)}>{t('release_review_button')}</button>
         </div>
         {blocker && <p className="rm-hint">{blocker}</p>}
 
         {reviewing && !blocker && (
-          <div className="rm-review" role="region" aria-label="بازبینی نسخه">
-            <h3>بازبینی پیش از شروع</h3>
-            <p>نسخهٔ <b dir="ltr">{version.trim()}</b> از برنچ <code>sandbox</code> ساخته می‌شود و فقط تغییرات این تسک‌ها از <code>develop</code> در آن قرار می‌گیرد:</p>
-            <ul>{chosen.map(row => <li key={row.task_id}><code dir="ltr">{row.task_id}</code> — {row.title} ({row.pending_merges.length} ادغام)</li>)}</ul>
-            <p>سپس آزمون‌های پروژه اجرا می‌شوند و نسخه منتظر تأیید شما می‌ماند؛ تا آن زمان sandbox دست‌نخورده است.</p>
+          <div className="rm-review" role="region" aria-label={t('release_review_heading')}>
+            <h3>{t('release_review_title')}</h3>
+            <p>{t('release_version_prefix')} <b dir="ltr">{version.trim()}</b> {t('release_from_branch')} <code>sandbox</code> {t('release_created_from')} <code>develop</code> {t('release_into_branch')}</p>
+            <ul>{chosen.map(row => <li key={row.task_id}><code dir="ltr">{row.task_id}</code> — {row.title} ({row.pending_merges.length} {t('release_merged_paren')}</li>)}</ul>
+            <p>{t('release_review_note')}</p>
             <div className="rm-actions">
-              <button type="button" className="rm-btn rm-primary" disabled={!!busy} onClick={createRelease}>{busy === 'create' ? 'در حال شروع…' : 'شروع ساخت نسخه'}</button>
+              <button type="button" className="rm-btn rm-primary" disabled={!!busy} onClick={createRelease}>{busy === 'create' ? t('release_starting') : t('release_start_button')}</button>
               <button type="button" className="rm-btn" disabled={!!busy} onClick={() => setReviewing(false)}>{t('back')}</button>
             </div>
           </div>
@@ -232,7 +232,7 @@ export default function ReleaseManagement() {
         <div className="rm-card-title"><GitMerge size={17} /><h2>{t('release_history_title')}</h2></div>
         <div className="rm-table-wrap">
           <table className="rm-table">
-            <thead><tr><th>{t('version')}</th><th>{t('status')}</th><th>{t('tasks')}</th><th>{t('release_history_col_creator')}</th><th>{t('release_history_col_created')}</th><th>commit ادغام</th></tr></thead>
+            <thead><tr><th>{t('version')}</th><th>{t('status')}</th><th>{t('tasks')}</th><th>{t('release_history_col_creator')}</th><th>{t('release_history_col_created')}</th><th>{t('release_history_col_merge_commit')}</th></tr></thead>
             <tbody>
               {releases.map(release => (
                 <tr key={release.id} className={`rm-row ${release.id === openId ? 'rm-open' : ''}`} onClick={() => setOpenId(release.id === openId ? '' : release.id)}>
@@ -244,7 +244,7 @@ export default function ReleaseManagement() {
                   <td><Sha value={release.merge_commit_sha} /></td>
                 </tr>
               ))}
-              {releases.length === 0 && <tr><td colSpan={6} className="rm-empty">هنوز نسخه‌ای ساخته نشده است.</td></tr>}
+              {releases.length === 0 && <tr><td colSpan={6} className="rm-empty">{t('release_history_no_releases')}</td></tr>}
             </tbody>
           </table>
         </div>
@@ -259,55 +259,55 @@ export default function ReleaseManagement() {
 function ReleaseDetails({release, busy, onApprove, onAct}) {
   const actions = releaseActions(release);
   return (
-    <section className="rm-card rm-details" aria-label={`جزئیات نسخهٔ ${release.version}`}>
+    <section className="rm-card rm-details" aria-label={tf('release_details_named', release.version)}>
       <div className="rm-card-title">
         <Package size={17} /><h2 dir="ltr">{release.version}</h2><Badge tone={releaseStatusTone(release.status)}>{releaseStatusLabel(release.status)}</Badge>
         <div className="rm-title-actions">
-          {actions.approve && <button type="button" className="rm-btn rm-primary" disabled={!!busy} onClick={onApprove}><CheckCircle2 size={14} /> تأیید و ادغام در {release.target_branch}</button>}
-          {actions.start && <button type="button" className="rm-btn" disabled={!!busy} onClick={() => onAct('start', 'start', () => 'آماده‌سازی نسخه شروع شد.')}>{t('start')}</button>}
-          {actions.retry && <button type="button" className="rm-btn" disabled={!!busy} onClick={() => onAct('retry', 'retry', () => 'تلاش مجدد شروع شد.')}><RefreshCw size={14} />{t('retry')}</button>}
-          {actions.rebuild && <button type="button" className="rm-btn" disabled={!!busy} onClick={() => onAct('rebuild', 'rebuild', () => 'بازسازی برنچ از sandbox فعلی شروع شد.')}>بازسازی از sandbox</button>}
-          {actions.cancel && <button type="button" className="rm-btn rm-danger" disabled={!!busy} onClick={async () => (await confirmDialog(`نسخهٔ ${release.version} لغو شود؟ برنچ‌ها حذف نمی‌شوند.`, {danger: true, confirmText: 'لغو نسخه'})) && onAct('cancel', 'cancel', () => 'نسخه لغو شد.')}><XCircle size={14} />{t('cancel')}</button>}
+          {actions.approve && <button type="button" className="rm-btn rm-primary" disabled={!!busy} onClick={onApprove}><CheckCircle2 size={14} /> {t('release_confirm_merge_into')} {release.target_branch}</button>}
+          {actions.start && <button type="button" className="rm-btn" disabled={!!busy} onClick={() => onAct('start', 'start', () => t('release_started_message'))}>{t('start')}</button>}
+          {actions.retry && <button type="button" className="rm-btn" disabled={!!busy} onClick={() => onAct('retry', 'retry', () => t('release_retry_message'))}><RefreshCw size={14} />{t('retry')}</button>}
+          {actions.rebuild && <button type="button" className="rm-btn" disabled={!!busy} onClick={() => onAct('rebuild', 'rebuild', () => t('release_rebuild_message'))}>{t('release_rebuild')}</button>}
+          {actions.cancel && <button type="button" className="rm-btn rm-danger" disabled={!!busy} onClick={async () => (await confirmDialog(tf('release_cancel_release_confirm', release.version), {danger: true, confirmText: t('release_cancel_button')})) && onAct('cancel', 'cancel', () => t('release_cancelled_message'))}><XCircle size={14} />{t('cancel')}</button>}
         </div>
       </div>
 
-      {release.error && <p className="rm-error" role="alert"><AlertTriangle size={14} /> {release.error}{release.failed_phase ? ` (مرحله: ${release.failed_phase})` : ''}</p>}
+      {release.error && <p className="rm-error" role="alert"><AlertTriangle size={14} /> {release.error}{release.failed_phase ? tf('release_stage_suffix', release.failed_phase) : ''}</p>}
       {release.validation_warning && <p className="rm-warning"><AlertTriangle size={14} /> {release.validation_warning}</p>}
-      {release.status === 'waiting_approval' && <p className="rm-notice">آزمون‌ها پایان یافتند. تا پیش از تأیید شما چیزی در <code>{release.target_branch}</code> ادغام نمی‌شود.</p>}
+      {release.status === 'waiting_approval' && <p className="rm-notice">{t('release_tests_finished')} <code>{release.target_branch}</code> {t('release_before_approval')}</p>}
 
       <dl className="rm-meta">
         <dt>{t('repository')}</dt><dd dir="ltr">{release.repository_name || release.repository_path}</dd>
-        <dt>برنچ‌ها</dt><dd dir="ltr"><code>{release.source_branch}</code> → <code>{release.release_branch}</code> → <code>{release.target_branch}</code></dd>
-        <dt>پایه (sandbox)</dt><dd><Sha value={release.base_sha} /></dd>
-        <dt>commit نهایی release</dt><dd><Sha value={release.final_commit_sha} /></dd>
-        <dt>commit ادغام در sandbox</dt><dd><Sha value={release.merge_commit_sha} /></dd>
+        <dt>{t('release_meta_branches')}</dt><dd dir="ltr"><code>{release.source_branch}</code> → <code>{release.release_branch}</code> → <code>{release.target_branch}</code></dd>
+        <dt>{t('release_meta_base')}</dt><dd><Sha value={release.base_sha} /></dd>
+        <dt>{t('release_meta_final_commit')}</dt><dd><Sha value={release.final_commit_sha} /></dd>
+        <dt>{t('release_meta_merge_commit')}</dt><dd><Sha value={release.merge_commit_sha} /></dd>
         <dt>{t('release_history_col_creator')}</dt><dd>{release.created_by} — {formatDate(release.created_at)}</dd>
-        <dt>تأییدکننده</dt><dd>{release.approved_by ? `${release.approved_by} — ${formatDate(release.approved_at)}` : '—'}</dd>
-        <dt>منتشرشده</dt><dd>{formatDate(release.released_at)}</dd>
+        <dt>{t('release_meta_approver')}</dt><dd>{release.approved_by ? `${release.approved_by} — ${formatDate(release.approved_at)}` : '—'}</dd>
+        <dt>{t('release_meta_released')}</dt><dd>{formatDate(release.released_at)}</dd>
       </dl>
 
-      <h3>تسک‌های این نسخه</h3>
+      <h3>{t('release_tasks_title')}</h3>
       <ul className="rm-task-list">
         {release.tasks.map(task => (
           <li key={task.task_id}><code dir="ltr">{task.task_id}</code> <small>{task.workflow}</small> {task.title}
-            {task.picks.length > 0 && <small dir="ltr"> — {task.picks.reduce((sum, pick) => sum + pick.files.length, 0)} file(s)</small>}</li>
+            {task.picks.length > 0 && <small dir="auto"> — {tf('release_task_files_count', task.picks.reduce((sum, pick) => sum + pick.files.length, 0))}</small>}</li>
         ))}
       </ul>
 
-      <h3>نتیجهٔ اعتبارسنجی</h3>
-      {release.validation.length === 0 ? <p className="rm-hint">{release.status === 'testing' ? 'آزمون‌ها در حال اجرا هستند…' : 'هنوز نتیجه‌ای ثبت نشده است.'}</p> : (
+      <h3>{t('release_validation_title')}</h3>
+      {release.validation.length === 0 ? <p className="rm-hint">{release.status === 'testing' ? t('release_validation_running') : t('release_validation_no_results')}</p> : (
         <ul className="rm-validation">
           {release.validation.map((step, index) => (
             <li key={index} className={step.passed ? 'rm-pass' : 'rm-fail'}>
               <span>{step.passed ? <CheckCircle2 size={14} /> : <XCircle size={14} />} <code dir="ltr">{step.command}</code>
-                <small> {step.kind === 'setup' ? 'setup' : 'test'} · exit {step.exit_code ?? '—'} · {step.duration_seconds}s</small></span>
-              {step.output && <details><summary>خروجی</summary><pre dir="ltr">{step.output}</pre></details>}
+                <small> {step.kind === 'setup' ? t('release_step_setup') : t('release_step_test')} {tf('release_step_meta', step.exit_code ?? '—', step.duration_seconds)}</small></span>
+              {step.output && <details><summary>{t('release_validation_output')}</summary><pre dir="ltr">{step.output}</pre></details>}
             </li>
           ))}
         </ul>
       )}
 
-      {release.logs.length > 0 && <details className="rm-logs"><summary>گزارش عملیات Git ({release.logs.length})</summary><pre dir="ltr">{release.logs.join('\n')}</pre></details>}
+      {release.logs.length > 0 && <details className="rm-logs"><summary>{t('release_git_operations_report')}{release.logs.length})</summary><pre dir="ltr">{release.logs.join('\n')}</pre></details>}
     </section>
   );
 }

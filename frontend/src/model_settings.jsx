@@ -1,12 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, CheckCircle2, XCircle, Save, AlertCircle } from 'lucide-react';
-import { t } from './i18n';
+import { t, tf, getDirection } from './i18n';
 import RuntimeStatus from './runtime_status.jsx';
 import ComboSelector from './combo_selector.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
 
 export default function ModelSettings({ projectId, onClose }) {
+    const direction = getDirection();
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState('');
@@ -136,7 +137,7 @@ export default function ModelSettings({ projectId, onClose }) {
 
     if (loading) {
         return (
-            <div className="model-settings" dir="rtl">
+            <div className="model-settings" dir={direction}>
                 <header>
                     <h2>{t('model_settings_title')}</h2>
                     <button type="button" onClick={onClose}>×</button>
@@ -147,7 +148,7 @@ export default function ModelSettings({ projectId, onClose }) {
     }
 
     return (
-        <div className="model-settings" dir="rtl">
+        <div className="model-settings" dir={direction}>
             <header>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
                     <h2>{t('model_settings_title')}</h2>
@@ -277,15 +278,14 @@ export default function ModelSettings({ projectId, onClose }) {
                 </section>
 
                 <section className="combo-selector-section">
-                    <h3>🚀 Quick Model Selection (Runtime + Model)</h3>
+                    <h3>{t('model_settings_quick_selection_title')}</h3>
                     <p className="section-description">
-                        Choose who writes the code: select a runtime (codex, claude, opencode) 
-                        combined with a model (OpenAI, local Ollama, AvalAI gateway).
+                        {t('model_settings_quick_selection_description')}
                     </p>
                     <ComboSelector 
-                        project={{ id: projectId, name: 'Current Project' }}
+                        project={{ id: projectId, name: t('model_settings_current_project') }}
                         onApply={(result) => {
-                            setSuccess(`Applied combo: ${result.combo.label}`);
+                            setSuccess(tf('model_settings_applied_combo', result.combo.label));
                             setTimeout(() => {
                                 setSuccess('');
                                 loadData(); // Refresh settings

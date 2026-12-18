@@ -32,7 +32,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
   const loadConversation = async () => {
     try {
       const response = await fetch(`${API}/api/project-creation/conversations/${sessionId}`);
-      if (!response.ok) throw new Error('Failed to load conversation');
+      if (!response.ok) throw new Error(t('conversation_load_failed'));
       
       const data = await response.json();
       setMessages(data.messages || []);
@@ -65,7 +65,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
       });
       
       if (!response.ok) {
-        throw new Error('Failed to send message');
+        throw new Error(t('conversation_send_failed'));
       }
       
       const data = await response.json();
@@ -78,9 +78,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
       // Add error message to UI
       setMessages(prev => [...prev, {
         role: 'assistant',
-        content: isRTL 
-          ? 'متأسفانه خطایی رخ داد. لطفاً دوباره تلاش کنید.'
-          : 'Sorry, an error occurred. Please try again.',
+        content: t('project_conversation_error'),
         timestamp: new Date().toISOString()
       }]);
     } finally {
@@ -102,7 +100,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
       <div className="conversation-header">
         <MessageSquare size={20} />
         <h3>
-          {isRTL ? 'گفتگو با دستیار هوش مصنوعی' : 'AI Assistant Conversation'}
+          {t('project_conversation_title')}
         </h3>
       </div>
       
@@ -134,7 +132,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
             <div className="message-content">
               <div className="message-loading">
                 <Loader2 size={16} className="spinning" />
-                <span>{isRTL ? 'در حال فکر کردن...' : 'Thinking...'}</span>
+                <span>{t('project_conversation_thinking')}</span>
               </div>
             </div>
           </div>
@@ -148,9 +146,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
           value={inputValue}
           onChange={(e) => setInputValue(e.target.value)}
           onKeyPress={handleKeyPress}
-          placeholder={isRTL 
-            ? 'پیام خود را اینجا بنویسید...'
-            : 'Type your message here...'
+          placeholder={t('project_conversation_input_placeholder')
           }
           disabled={isLoading}
           rows={2}
@@ -175,7 +171,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
             onClick={() => onSpecificationComplete(specification)}
             className="btn-primary"
           >
-            {isRTL ? 'ادامه به انتخاب تکنولوژی' : 'Continue to Technology Selection'}
+            {t('project_conversation_continue_technology')}
             <ChevronRight size={16} />
           </button>
         </div>

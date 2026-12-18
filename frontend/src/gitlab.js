@@ -1,3 +1,4 @@
+import { t, tf } from './i18n.ts';
 import { storedAdminHeaders } from './releases.js';
 
 const API = import.meta.env?.VITE_API_URL || '';
@@ -7,7 +8,7 @@ async function integrationRequest(provider, name, path, options) {
     ...options, headers: { ...storedAdminHeaders(), ...options.headers },
   });
   const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : `خطای اتصال ${name} (${response.status})`);
+  if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : tf('gitlab_connection_error', name, response.status));
   return data;
 }
 

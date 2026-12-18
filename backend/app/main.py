@@ -30,7 +30,20 @@ from .models import AgentType, BranchSwitchRequest, ChatMessage, ChatRequest, Co
 from .models import SDLCStatus, SDLCProjectConfig, AgentConfig, ProjectWorkflowConfig, SDLCTask, SDLCTaskRequest, AgentResult, HumanIntervention, RevisionRequest, SDLCTaskContext, StageTransitionRequest, HumanInterventionResponse, StageProviderConfig, RepositoryMode
 from .services import agent_account_status, codex_account_status, continue_task, create_merge_request, execute_task, generate_commit_message, git_branches, git_commit, git_push, repository, run_test_setup, switch_git_branch, task_branch_preflight, workspace_changes, workspace_diff, workspace_file, workspace_preview_path, workspace_tree
 from .services import SDLCProjectManager, SDLCTaskManager, TaskConflictError, command, OllamaDiscoveryService, ModelResolutionService, ProviderResolutionService, _ollama_coding_agent
-from . import agent_settings_suggestions, db, github_integration, paths, project_builder, run_guides, run_processes, gitlab_integration, workspace_launcher
+from . import accounts, agent_settings_suggestions, db, github_integration, jira_integration, paths, project_builder, run_guides, run_processes, gitlab_integration, task_discovery, workspace_launcher
+from .task_discovery import (
+    CreateDiscoverySessionRequest,
+    DiscoveryConflict,
+    DiscoveryDraftRequest,
+    DiscoveryError,
+    DiscoveryMessageRequest,
+    DiscoveryNotFound,
+    JiraConnectRequest,
+    JiraSelectRequest,
+    NewJiraRequest,
+    RunnerSelectionRequest,
+    TaskDiscoverySession,
+)
 from .stage_catalog import StageCatalog, StageDefinition, StageConflictError
 from .services import agent_executable
 from .sdlc_git import (
@@ -50,6 +63,10 @@ scheduler_worker: asyncio.Task | None = None
 async def lifespan(_: FastAPI):
     """Keep scheduled Todos moving while the Taskloom server is running."""
     global scheduler_worker
+    try:
+        accounts.ensure_bootstrap()
+    except Exception as exc:
+        print(f"[AUTH] Could not bootstrap the system administrator: {exc}", flush=True)
     scheduler_worker = asyncio.create_task(todo_scheduler())
     manager = sdlc_task_manager
     if manager.claim_data_dir():
@@ -72,6 +89,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="Taskloom", version="0.1.0", lifespan=lifespan)
+app.include_router(accounts.router)
 
 
 @app.exception_handler(TaskConflictError)
@@ -1089,6 +1107,9 @@ async def merge_request(run_id: str):
 # Initialize SDLC managers
 sdlc_project_manager = SDLCProjectManager()
 sdlc_task_manager = SDLCTaskManager()
+task_discovery_service = task_discovery.TaskDiscoveryService(
+    sdlc_project_manager, sdlc_task_manager, Path("data/task-discovery"), sdlc_project_manager.secrets
+)
 
 
 @app.get("/api/sdlc/stages")
@@ -1516,7 +1537,9 @@ def require_admin(request: Request) -> str:
 
 
 def review_members() -> ReviewMembers:
-    return ReviewMembers(sdlc_project_manager.data_dir.parent / "review-members.json")
+    configured = os.getenv("TASKLOOM_REVIEW_MEMBERS_PATH")
+    path = Path(configured).expanduser() if configured else sdlc_project_manager.data_dir.parent / "review-members.json"
+    return ReviewMembers(path)
 
 
 def validate_review_settings(project: SDLCProjectConfig, request: Request,
@@ -1550,22 +1573,51 @@ async def create_review_member(body: ReviewMemberName, _: str = Depends(require_
         raise HTTPException(422, str(exc)) from exc
 
 
+def _token_reviewer(request: Request) -> dict | None:
+    reviewer_token = request.headers.get("X-Taskloom-Reviewer-Token", "")
+    return review_members().authenticate(reviewer_token) if reviewer_token else None
+
+
+def _session_review_member(session: dict) -> dict:
+    return accounts.review_member_for_user(session["user"]["id"]) or accounts.ensure_review_identity(session["user"])
+
+
+def _can_answer_review(session: dict | None, project_id: str, stage_id: str) -> bool:
+    return bool(session and accounts.has_permission(
+        session["user"], "human_review.respond", project_id=project_id, stage_id=stage_id,
+    ))
+
+
 def require_reviewer(request: Request) -> dict:
-    member = review_members().authenticate(request.headers.get("X-Taskloom-Reviewer-Token", ""))
-    if not member:
-        raise HTTPException(401, "A valid reviewer key is required")
-    return member
+    session = accounts.current_session(request)
+    if session and accounts.has_permission(session["user"], "human_review.respond", any_scope=True):
+        return _session_review_member(session)
+    member = _token_reviewer(request)
+    if member:
+        return member
+    if session:
+        raise HTTPException(403, "شما مجوز پاسخ به بازبینی مراحل را ندارید.")
+    raise HTTPException(401, "برای مشاهدهٔ بازبینی‌ها باید وارد شوید یا کلید بازبینی معتبر وارد کنید.")
 
 
 @app.get("/api/sdlc/reviews")
-async def list_stage_reviews(member: dict = Depends(require_reviewer)):
+async def list_stage_reviews(request: Request, member: dict = Depends(require_reviewer)):
+    session = accounts.current_session(request)
+    token_member = _token_reviewer(request)
     tasks = await sdlc_task_manager.list_tasks("human_review")
-    return {"member": member, "tasks": [
-        {"id": task.base_task.task_id, "project_id": task.project_config_id, "title": task.title,
-         "review": task.stage_review}
-        for task in tasks if task.stage_review and task.stage_review.decision == "pending"
-        and task.stage_review.member_id == member["id"]
-    ]}
+    rows = []
+    for task in tasks:
+        review = task.stage_review
+        if not review or review.decision != "pending":
+            continue
+        assigned_to_token = token_member is not None and review.member_id == token_member["id"]
+        if not assigned_to_token and not _can_answer_review(session, task.project_config_id, review.stage):
+            continue
+        rows.append({
+            "id": task.base_task.task_id, "project_id": task.project_config_id, "title": task.title,
+            "review": review,
+        })
+    return {"member": member, "tasks": rows}
 
 
 class StageReviewDecision(BaseModel):
@@ -1575,13 +1627,30 @@ class StageReviewDecision(BaseModel):
 
 @app.post("/api/sdlc/tasks/{task_id}/reviews/{review_id}", response_model=SDLCTask)
 async def decide_stage_review(task_id: str, review_id: str, body: StageReviewDecision,
-                              member: dict = Depends(require_reviewer)):
+                              request: Request, member: dict = Depends(require_reviewer)):
     feedback = body.feedback.strip()
+    session = accounts.current_session(request)
+    token_member = _token_reviewer(request)
+    latest = await sdlc_task_manager.load_task(task_id)
+    if not latest:
+        raise HTTPException(404, "Task not found")
+    review = latest.stage_review
+    pending = bool(review and review.id == review_id and review.decision == "pending")
+    identity_allowed = bool(pending and token_member is not None and review.member_id == token_member["id"])
+    session_allowed = bool(pending and _can_answer_review(session, latest.project_config_id, review.stage))
+    if pending and not identity_allowed and not session_allowed:
+        raise HTTPException(403, "شما به بازبینی این مرحله دسترسی ندارید.")
+    decision_member = token_member if identity_allowed else member
+    actor = decision_member["name"]
+    if session_allowed and session:
+        actor = session["user"].get("display_name") or session["user"].get("username") or actor
     if len(feedback) > sdlc_task_manager.MAX_FEEDBACK_CHARS or (body.decision == "revise" and not feedback):
         raise HTTPException(422, "A request for changes requires feedback of 1–4000 characters")
     try:
-        task = await sdlc_task_manager.decide_stage_review(task_id, review_id, member["id"], member["name"],
-                                                         body.decision, feedback)
+        task = await sdlc_task_manager.decide_stage_review(
+            task_id, review_id, decision_member["id"], actor, body.decision, feedback,
+            allow_any_member=session_allowed,
+        )
     except PermissionError as exc:
         raise HTTPException(403, str(exc)) from exc
     except ValueError as exc:
@@ -1650,6 +1719,167 @@ async def gitlab_branches(project_id: int, search: str = Query("", max_length=20
     if project_id < 1:
         raise HTTPException(400, "Invalid GitLab project ID")
     return await gitlab_integration.branches(sdlc_project_manager.secrets, project_id, search, page)
+
+
+def discovery_http_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, DiscoveryNotFound):
+        return HTTPException(404, str(exc))
+    if isinstance(exc, DiscoveryConflict):
+        return HTTPException(409, str(exc))
+    return HTTPException(400, str(exc))
+
+
+@app.get("/api/integrations/jira")
+async def jira_connection_status():
+    return task_discovery_service.jira_status()
+
+
+@app.put("/api/integrations/jira")
+async def save_jira_connection(body: JiraConnectRequest, _: str = Depends(require_admin)):
+    try:
+        username = body.username or body.email
+        secret = body.secret or body.token
+        return await task_discovery_service.save_jira_connection(body.url, username, secret, body.auth_mode)
+    except jira_integration.JiraError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/integrations/jira")
+async def delete_jira_connection(_: str = Depends(require_admin)):
+    return task_discovery_service.clear_jira_connection()
+
+
+@app.get("/api/integrations/jira/projects")
+async def jira_projects(search: str = Query("", max_length=200)):
+    try:
+        return await task_discovery_service.jira_projects(search)
+    except jira_integration.JiraError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/integrations/jira/projects/{project_key}/issue-types")
+async def jira_issue_types(project_key: str):
+    try:
+        return await task_discovery_service.jira_issue_types(project_key)
+    except jira_integration.JiraError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/integrations/jira/issues")
+async def jira_issues(
+    query: str = Query("", max_length=500),
+    jql: str = Query("", max_length=4000),
+    start_at: int = Query(0, ge=0),
+    max_results: int = Query(25, ge=1, le=50),
+):
+    try:
+        return await task_discovery_service.jira_search(query, jql, start_at, max_results)
+    except jira_integration.JiraError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/integrations/jira/issues/{key}")
+async def jira_issue(key: str):
+    try:
+        return await task_discovery_service.jira_issue(key)
+    except jira_integration.JiraError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.post("/api/task-discovery/sessions", response_model=TaskDiscoverySession, status_code=201)
+async def create_discovery_session(body: CreateDiscoverySessionRequest):
+    try:
+        return task_discovery_service.create_session(body)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.get("/api/task-discovery/projects/{project_id}/sources")
+async def get_discovery_project_sources(project_id: str):
+    try:
+        return task_discovery_service.project_sources(project_id)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.get("/api/task-discovery/sessions/{session_id}", response_model=TaskDiscoverySession)
+async def get_discovery_session(session_id: str):
+    try:
+        return task_discovery_service.load(session_id)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/jira/select", response_model=TaskDiscoverySession)
+async def select_discovery_jira_issue(session_id: str, body: JiraSelectRequest, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.select_jira_issue(session_id, body.key)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict, jira_integration.JiraError) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/jira/new", response_model=TaskDiscoverySession)
+async def create_discovery_jira_issue(session_id: str, body: NewJiraRequest, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.use_new_jira_issue(session_id, body)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/jira/skip", response_model=TaskDiscoverySession)
+async def skip_discovery_jira(session_id: str, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.skip_jira(session_id)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/runner", response_model=TaskDiscoverySession)
+async def select_discovery_runner(session_id: str, body: RunnerSelectionRequest, _: str = Depends(require_admin)):
+    try:
+        return task_discovery_service.select_runner(session_id, body)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/chat/start", response_model=TaskDiscoverySession)
+async def start_discovery_chat(session_id: str, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.start_chat(session_id)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/chat", response_model=TaskDiscoverySession)
+async def chat_with_discovery_analyst(session_id: str, body: DiscoveryMessageRequest, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.chat(session_id, body.message)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/final", response_model=TaskDiscoverySession)
+async def finalize_discovery_task(session_id: str, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.finalize(session_id)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.put("/api/task-discovery/sessions/{session_id}/draft", response_model=TaskDiscoverySession)
+async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _: str = Depends(require_admin)):
+    try:
+        return task_discovery_service.update_draft(session_id, body)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/approve", response_model=TaskDiscoverySession)
+async def approve_discovery_task(session_id: str, _: str = Depends(require_admin)):
+    try:
+        return await task_discovery_service.approve(session_id)
+    except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict, jira_integration.JiraError) as exc:
+        raise discovery_http_error(exc) from exc
 
 
 _integrating: set[str] = set()  # task ids whose final approval is running right now (no duplicate merges)
@@ -2065,11 +2295,33 @@ async def create_human_intervention_request(
 @app.post("/api/sdlc/human-intervention/{intervention_id}/respond", response_model=dict)
 async def respond_to_human_intervention(
     intervention_id: str,
+    request: Request,
     response: HumanInterventionResponse
 ):
     """Submit response to human intervention"""
     if intervention_id != response.intervention_id:
         raise HTTPException(422, "Intervention ID in URL and body must match")
+    session = accounts.current_session(request)
+    if session:
+        project_id, stage_id = None, None
+        pending_file = sdlc_task_manager.inbox_dir / "pending" / f"{intervention_id}.json"
+        try:
+            pending = json.loads(pending_file.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            pending = None
+        if isinstance(pending, dict):
+            stage_id = (pending.get("context") or {}).get("stage") or pending.get("requesting_agent")
+            task = await sdlc_task_manager.load_task(str(pending.get("task_id") or ""))
+            if task:
+                project_id = task.project_config_id
+        allowed = (
+            accounts.has_permission(session["user"], "human_intervention.respond",
+                                    project_id=project_id, stage_id=stage_id)
+            if project_id
+            else accounts.has_permission(session["user"], "human_intervention.respond", any_scope=True)
+        )
+        if not allowed:
+            raise HTTPException(403, "You do not have permission to answer human interventions")
     if sdlc_task_manager.read_only and not sdlc_task_manager.claim_data_dir():
         raise HTTPException(503, "Another Taskloom server owns data/tasks; answer from the server that owns this data directory")
 

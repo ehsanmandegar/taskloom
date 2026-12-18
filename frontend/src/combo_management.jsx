@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, AlertCircle, CheckCircle, Database } from 'lucide-react';
 import ComboSelector from './combo_selector.jsx';
+import { t, tf } from './i18n';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -25,7 +26,7 @@ export default function ComboManagement() {
       }
     } catch (err) {
       console.error('Failed to load projects:', err);
-      setError(`Failed to load projects: ${err.message}`);
+      setError(tf('combo_load_projects_failed', err.message));
     }
   }
 
@@ -37,11 +38,11 @@ export default function ComboManagement() {
         const data = await response.json();
         setCombos(data.combos || []);
       } else {
-        throw new Error('Failed to load combos');
+        throw new Error(t('combo_load_failed'));
       }
     } catch (err) {
       console.error('Failed to load combos:', err);
-      setError(`Failed to load combos: ${err.message}`);
+      setError(tf('combo_load_failed_detail', err.message));
     } finally {
       setLoading(false);
     }
@@ -67,11 +68,11 @@ export default function ComboManagement() {
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '8px' }}>
           <Database size={28} />
           <h1 style={{ fontSize: '24px', fontWeight: 700, margin: 0 }}>
-            Execution Combo Management
+            {t('combo_management_title')}
           </h1>
         </div>
         <p style={{ color: '#6b7280', fontSize: '14px', margin: 0 }}>
-          Manage runtime and model combinations for your projects
+          {t('combo_management_subtitle')}
         </p>
       </div>
 
@@ -97,7 +98,7 @@ export default function ComboManagement() {
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
             <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>
-              Available Combinations
+              {t('combo_available_combinations')}
             </h2>
             <button
               type="button"
@@ -116,7 +117,7 @@ export default function ComboManagement() {
               }}
             >
               <RefreshCw size={14} />
-              Refresh
+              {t('refresh')}
             </button>
           </div>
 
@@ -139,28 +140,28 @@ export default function ComboManagement() {
                 <div style={{ fontSize: '20px', fontWeight: 700, color: '#3b82f6' }}>
                   {combos.length}
                 </div>
-                <div style={{ fontSize: '11px', color: '#6b7280' }}>Total</div>
+                <div style={{ fontSize: '11px', color: '#6b7280' }}>{t('combo_total')}</div>
               </div>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: '20px', fontWeight: 700, color: '#16a34a' }}>
                   {availableCount}
                 </div>
-                <div style={{ fontSize: '11px', color: '#6b7280' }}>Available</div>
+                <div style={{ fontSize: '11px', color: '#6b7280' }}>{t('combo_available')}</div>
               </div>
               <div style={{ textAlign: 'center' }}>
                 <div style={{ fontSize: '20px', fontWeight: 700, color: '#dc2626' }}>
                   {unavailableCount}
                 </div>
-                <div style={{ fontSize: '11px', color: '#6b7280' }}>Needs Config</div>
+                <div style={{ fontSize: '11px', color: '#6b7280' }}>{t('combo_needs_config')}</div>
               </div>
             </div>
             {loading ? (
               <div style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
-                Loading combos...
+                {t('combo_loading')}
               </div>
             ) : combos.length === 0 ? (
               <div style={{ textAlign: 'center', padding: '24px', color: '#6b7280' }}>
-                No combos found
+                {t('combo_none_found')}
               </div>
             ) : (
               <div style={{ maxHeight: '500px', overflowY: 'auto' }}>
@@ -191,7 +192,7 @@ export default function ComboManagement() {
                     </div>
                     {combo.requires && (
                       <div style={{ fontSize: '10px', color: '#dc2626', paddingLeft: '24px', marginTop: '4px' }}>
-                        Missing: {combo.requires}
+                        {t('combo_missing')} {combo.requires}
                       </div>
                     )}
                   </div>
@@ -202,8 +203,8 @@ export default function ComboManagement() {
         </div>
 
         <div>
-          <h2 style={{ fontSize: '16px', fontWeight: 600', marginBottom: '12px' }}>
-            Apply to Project
+          <h2 style={{ fontSize: '16px', fontWeight: 600, marginBottom: '12px' }}>
+            {t('combo_apply_to_project')}
           </h2>
           
           <select
@@ -223,7 +224,7 @@ export default function ComboManagement() {
               cursor: 'pointer',
             }}
           >
-            <option value="">انتخاب پروژه...</option>
+            <option value="">{t('combo_select_project')}</option>
             {projects.map(proj => (
               <option key={proj.id} value={proj.id}>
                 {proj.name || proj.id}
@@ -235,7 +236,7 @@ export default function ComboManagement() {
             <ComboSelector
               project={selectedProject}
               onApply={(result) => {
-                alert(`✅ Applied ${result.combo.label} to ${selectedProject.name || selectedProject.id}`);
+                alert(tf('combo_applied_alert', result.combo.label, selectedProject.name || selectedProject.id));
               }}
             />
           ) : (
@@ -249,7 +250,7 @@ export default function ComboManagement() {
             }}>
               <Database size={48} style={{ margin: '0 auto 12px', opacity: 0.3 }} />
               <p style={{ margin: 0, fontSize: '13px' }}>
-                Select a project to apply a combo
+                {t('combo_select_project_hint')}
               </p>
             </div>
           )}

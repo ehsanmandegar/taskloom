@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React, { useState, useEffect } from 'react';
 import { ExecutionAPI } from './api_client.js';
 
@@ -84,16 +85,13 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
 
   if (loading) {
     return (
-      <div style={{ padding: '12px', textAlign: 'center', color: '#6b7280' }}>
-        در حال بارگذاری پروفایل‌ها...
-      </div>
+      <div style={{ padding: '12px', textAlign: 'center', color: '#6b7280' }}>{t('profile_loading_profiles')}</div>
     );
   }
 
   if (error && profiles.length === 0) {
     return (
-      <div style={{ padding: '12px', color: '#dc2626', fontSize: '12px' }}>
-        خطا در بارگذاری پروفایل‌ها: {error}
+      <div style={{ padding: '12px', color: '#dc2626', fontSize: '12px' }}>{t('profile_load_error')} {error}
         <button
           type="button"
           onClick={loadProfiles}
@@ -107,30 +105,20 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
             borderRadius: '4px',
             cursor: 'pointer'
           }}
-        >
-          تلاش مجدد
-        </button>
+        >{t('retry')}</button>
       </div>
     );
   }
 
   return (
     <div style={{ padding: '12px', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
-      <div style={{ marginBottom: '12px', fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-        الگوی آمادهٔ تنظیمات هوش مصنوعی
-      </div>
+      <div style={{ marginBottom: '12px', fontSize: '13px', fontWeight: 600, color: '#374151' }}>{t('profile_preset_hint')}</div>
 
       {draftOnly && (
-        <p style={{ fontSize: '12px', color: '#4b5563' }}>
-          الگو، مدل پیش‌فرض، مدل‌های اختصاصی مراحل و زمان اجرای عامل‌ها را جایگزین می‌کند.
-          سپس می‌توانید تنظیمات زیر را شخصی‌سازی کنید. تغییرات فقط با ذخیرهٔ پروژه ثبت می‌شوند.
-          مدل انتخاب‌شده باید روی سیستم شما قابل استفاده باشد.
-        </p>
+        <p style={{ fontSize: '12px', color: '#4b5563' }}>{t('profile_preset_consequences')}</p>
       )}
       {profiles.length === 0 ? (
-        <div style={{ color: '#6b7280', fontSize: '12px' }}>
-          هیچ پروفایلی موجود نیست
-        </div>
+        <div style={{ color: '#6b7280', fontSize: '12px' }}>{t('profile_none_available')}</div>
       ) : (
         <>
           {/* Profile Dropdown */}
@@ -177,24 +165,21 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
               {/* Provider/Model Info */}
               <div style={{ marginBottom: '8px' }}>
                 <div style={{ fontSize: '11px', color: '#374151', marginBottom: '2px' }}>
-                  <strong>ارائه‌دهنده:</strong> {selectedProfile.provider}
+                  <strong>{t('provider_colon')}</strong> {selectedProfile.provider}
                 </div>
                 <div style={{ fontSize: '11px', color: '#374151' }}>
-                  <strong>مدل:</strong> {selectedProfile.model}
+                  <strong>{t('model_colon')}</strong> {selectedProfile.model}
                 </div>
               </div>
 
               {/* Stage Configuration (if available) */}
               {selectedProfile.timeout_seconds && (
                 <div style={{ fontSize: '11px', color: '#374151' }}>
-                  <strong>مهلت اجرای هر مرحله:</strong> {selectedProfile.timeout_seconds} ثانیه
-                </div>
+                  <strong>{t('profile_stage_timeout_label')}</strong> {selectedProfile.timeout_seconds} {t('second')}</div>
               )}
               {selectedProfile.stages && Object.keys(selectedProfile.stages).length > 0 && (
                 <div style={{ marginTop: '8px', paddingTop: '8px', borderTop: '1px solid #e5e7eb' }}>
-                  <div style={{ fontSize: '11px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
-                    پیکربندی مراحل:
-                  </div>
+                  <div style={{ fontSize: '11px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>{t('profile_stage_config_label')}</div>
                   {Object.entries(selectedProfile.stages).map(([stage, config]) => (
                     <div key={stage} style={{ fontSize: '10px', color: '#6b7280', marginBottom: '2px' }}>
                       • {stage}: {config.provider} ({config.model})
@@ -217,7 +202,7 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
               fontSize: '11px',
               textAlign: 'center'
             }}>
-              {draftOnly ? 'الگو روی فرم اعمال شد؛ برای ثبت، پروژه را ذخیره کنید.' : '✓ پروفایل با موفقیت اعمال شد'}
+              {draftOnly ? t('profile_applied_save_hint') : t('profile_applied_success')}
             </div>
           )}
 
@@ -232,8 +217,7 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
               color: '#dc2626',
               fontSize: '11px',
               textAlign: 'center'
-            }}>
-              خطا: {error}
+            }}>{t('error_colon')} {error}
             </div>
           )}
 
@@ -256,7 +240,7 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
               opacity: disabled || applying ? 0.6 : 1
             }}
           >
-            {applying ? 'در حال اعمال...' : 'اعمال پروفایل'}
+            {applying ? t('combo_applying') : t('profile_apply')}
           </button>
         </>
       )}

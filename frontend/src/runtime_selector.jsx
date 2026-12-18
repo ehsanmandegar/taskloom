@@ -1,3 +1,4 @@
+import { t } from './i18n';
 import React, { useState, useEffect } from 'react';
 import { ExecutionAPI } from './api_client.js';
 
@@ -62,7 +63,7 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
         color: '#fff',
         fontWeight: 600
       }}>
-        {runtime.status === 'available' ? 'موجود' : runtime.status === 'not_installed' ? 'نصب نشده' : 'در دسترس نیست'}
+        {runtime.status === 'available' ? t('runtime_available') : runtime.status === 'not_installed' ? t('runtime_not_installed') : t('runtime_unavailable')}
       </span>
     );
   }
@@ -80,23 +81,18 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
         border: '1px solid #bae6fd',
         fontSize: '12px'
       }}>
-        <div style={{ marginBottom: '4px', fontWeight: 600, color: '#0369a1' }}>
-          ℹ️ انتخاب شده: {runtime.name}
+        <div style={{ marginBottom: '4px', fontWeight: 600, color: '#0369a1' }}>{t('runtime_selected_label')} {runtime.name}
         </div>
-        <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>
-          وضعیت: {runtime.status === 'available' ? 'موجود' : 'در دسترس نیست'}
+        <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>{t('status_colon')} {runtime.status === 'available' ? t('runtime_available') : t('runtime_unavailable')}
         </div>
-        <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>
-          ارائه‌دهنده: {runtime.supported_providers?.join(', ')}
+        <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>{t('provider_colon')} {runtime.supported_providers?.join(', ')}
         </div>
         {runtime.version && (
-          <div style={{ color: '#0c4a6e' }}>
-            نسخه: {runtime.version}
+          <div style={{ color: '#0c4a6e' }}>{t('version_colon')} {runtime.version}
           </div>
         )}
         {runtime.error && (
-          <div style={{ color: '#dc2626', marginTop: '4px', fontSize: '11px' }}>
-            خطا: {runtime.error}
+          <div style={{ color: '#dc2626', marginTop: '4px', fontSize: '11px' }}>{t('error_colon')} {runtime.error}
           </div>
         )}
       </div>
@@ -105,16 +101,13 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
 
   if (loading) {
     return (
-      <div style={{ padding: '12px', textAlign: 'center', color: '#6b7280' }}>
-        در حال بارگذاری...
-      </div>
+      <div style={{ padding: '12px', textAlign: 'center', color: '#6b7280' }}>{t('loading')}</div>
     );
   }
 
   if (error) {
     return (
-      <div style={{ padding: '12px', color: '#dc2626', fontSize: '12px' }}>
-        خطا در بارگذاری: {error}
+      <div style={{ padding: '12px', color: '#dc2626', fontSize: '12px' }}>{t('runtime_load_error')} {error}
         <button
           onClick={loadRuntimes}
           style={{
@@ -127,9 +120,7 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
             borderRadius: '4px',
             cursor: 'pointer'
           }}
-        >
-          تلاش مجدد
-        </button>
+        >{t('retry')}</button>
       </div>
     );
   }
@@ -137,13 +128,11 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
   return (
     <div style={{ padding: '12px', border: '1px solid #e5e7eb', borderRadius: '8px' }}>
       <div style={{ marginBottom: '12px', fontSize: '13px', fontWeight: 600, color: '#374151' }}>
-        AI Runtime / Provider
+        {t('runtime_selector_title')}
       </div>
 
       {runtimes.length === 0 ? (
-        <div style={{ color: '#6b7280', fontSize: '12px' }}>
-          هیچ runtime موجود نیست
-        </div>
+        <div style={{ color: '#6b7280', fontSize: '12px' }}>{t('runtime_none_available')}</div>
       ) : (
         <div>
           {runtimes.map(runtime => (

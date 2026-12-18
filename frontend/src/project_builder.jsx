@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {AlertTriangle, CheckCircle2, Eye, FolderTree, Rocket, Sparkles, X, MessageSquare} from 'lucide-react';
 import {ModalShell} from './ui.jsx';
 import { t } from './i18n';
+import { useTranslation } from './translation_context';
 import {
   AUTONOMY_OPTIONS, EMPTY_FORM, MAX_IDEA, STACK_OPTIONS, buildRequestBody, ideaProblem, stageSummary,
 } from './project_builder.js';
@@ -43,7 +44,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
   const [enhancedStep, setEnhancedStep] = useState('initial'); // initial, conversation, technologies, repository, ai, review, creating
   const [sessionId, setSessionId] = useState(null);
   const [specification, setSpecification] = useState(null);
-  const [language, setLanguage] = useState('en');
+  const { language, formatNumber } = useTranslation();
   
   const set = patch => { setForm(current => ({...current, ...patch})); setPlan(null); };
   const problem = ideaProblem(form.idea);
@@ -97,7 +98,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
         body: JSON.stringify({ initial_idea: idea, language })
       });
       
-      if (!response.ok) throw new Error('Failed to start conversation');
+      if (!response.ok) throw new Error(t('project_builder_start_failed'));
       
       const data = await response.json();
       setSessionId(data.session_id);
@@ -134,7 +135,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
         })
       });
       
-      if (!response.ok) throw new Error('Failed to create project');
+      if (!response.ok) throw new Error(t('project_builder_create_failed'));
       
       const data = await response.json();
       // Store session ID for progress tracking
@@ -175,19 +176,19 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
             {mode === 'choice' && (
               <div className="sdlc-form-body">
                 <div className="mode-selection">
-                  <h4>How would you like to create your project?</h4>
+                  <h4>{t('project_builder_mode_question')}</h4>
                   <div className="mode-options">
                     <button className="mode-option" onClick={openEnhanced}>
                       <MessageSquare size={32} />
-                      <strong>AI-Assisted Creation</strong>
-                      <p>Have a conversation with AI to design your project</p>
-                      <span className="mode-badge new">New</span>
+                      <strong>{t('project_builder_ai_assisted')}</strong>
+                      <p>{t('project_builder_ai_assisted_hint')}</p>
+                      <span className="mode-badge new">{t('project_builder_badge_new')}</span>
                     </button>
                     <button className="mode-option" onClick={openClassic}>
                       <Rocket size={32} />
-                      <strong>Quick Create</strong>
-                      <p>Fill a simple form and create project immediately</p>
-                      <span className="mode-badge">Classic</span>
+                      <strong>{t('project_builder_quick_create')}</strong>
+                      <p>{t('project_builder_quick_create_hint')}</p>
+                      <span className="mode-badge">{t('project_builder_badge_classic')}</span>
                     </button>
                   </div>
                 </div>
@@ -197,19 +198,19 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
             {mode === 'enhanced' && enhancedStep === 'initial' && (
               <div className="sdlc-form-body">
                 <div className="enhanced-initial">
-                  <h4>Tell me about your project idea</h4>
+                  <h4>{t('project_builder_idea_heading')}</h4>
                   <textarea
                     rows={5}
                     dir="auto"
                     maxLength={MAX_IDEA}
-                    placeholder="Describe your project in a few sentences..."
+                    placeholder={t('project_builder_idea_placeholder')}
                     onChange={(e) => setForm({...form, idea: e.target.value})}
                   />
                   {problem && <small className="sdlc-builder-hint">{problem}</small>}
                   {error && <p className="sdlc-builder-error" role="alert"><AlertTriangle size={14} /> {error}</p>}
                   <div className="sdlc-form-actions">
                     <button type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => setMode('choice')}>
-                      Back
+                      {t('back')}
                     </button>
                     <button 
                       type="button" 
@@ -217,7 +218,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
                       disabled={!!problem || !!busy}
                       onClick={() => startEnhancedConversation(form.idea)}
                     >
-                      {busy ? 'Starting...' : 'Start Conversation'}
+                      {busy ? t('project_builder_starting') : t('project_builder_start_conversation')}
                     </button>
                   </div>
                 </div>
@@ -303,12 +304,12 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
                     <div>
                       <strong>{t('project_builder_done_title').replace('{name}', result.project.name)}</strong>
                       <p>{t('project_builder_done_description')
-                        .replace('{filesCount}', result.files_written.toLocaleString('fa-IR'))
-                        .replace('{foldersCount}', Object.keys(result.folders).length.toLocaleString('fa-IR'))}</p>
+                        .replace('{filesCount}', formatNumber(result.files_written))
+                        .replace('{foldersCount}', formatNumber(Object.keys(result.folders).length))}</p>
                     </div>
                     <p className="sdlc-builder-root" dir="ltr"><FolderTree size={14} /> {result.root}</p>
                     <div className="sdlc-form-actions">
-                      <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={close}>Close</button>
+                      <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={close}>{t('project_builder_close')}</button>
                     </div>
                   </div>
                 )}
@@ -320,8 +321,8 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
                   <div>
                     <strong>{t('project_builder_done_title').replace('{name}', result.project.name)}</strong>
                     <p>{t('project_builder_done_description')
-                      .replace('{filesCount}', result.files_written.toLocaleString('fa-IR'))
-                      .replace('{foldersCount}', Object.keys(result.folders).length.toLocaleString('fa-IR'))}</p>
+                      .replace('{filesCount}', formatNumber(result.files_written))
+                      .replace('{foldersCount}', formatNumber(Object.keys(result.folders).length))}</p>
                   </div>
                 </div>
                 <p className="sdlc-builder-root" dir="ltr"><FolderTree size={14} /> {result.root}</p>
@@ -362,7 +363,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
                       onChange={(e) => setShowAdvanced(e.target.checked)}
                       style={{ marginLeft: '6px' }}
                     />
-                    <span>{t('show_advanced_options')} (تنظیمات پیشرفته)</span>
+                    <span>{t('show_advanced_options')} {t('project_builder_advanced_settings')}</span>
                   </label>
                 </div>
                 

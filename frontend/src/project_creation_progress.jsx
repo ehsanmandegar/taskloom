@@ -74,9 +74,9 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
       await fetch(`${API}/api/project-creation/cancel/${sessionId}`, {
         method: 'POST'
       });
-      setError(isRTL ? 'درخواست لغو ارسال شد' : 'Cancellation requested');
+      setError(t('project_creation_cancel_requested'));
     } catch (err) {
-      setError(isRTL ? 'خطا در لغو ساخت' : 'Failed to cancel');
+      setError(t('project_creation_cancel_failed'));
     }
   };
   
@@ -100,11 +100,11 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
   const getStatusLabel = (status) => {
     if (isRTL) {
       return {
-        'completed': 'انجام شد',
-        'running': 'در حال اجرا',
-        'failed': 'ناموفق',
-        'pending': 'در انتظار',
-        'skipped': 'رد شد'
+        'completed': t('project_creation_done'),
+        'running': t('running'),
+        'failed': t('failed_count'),
+        'pending': t('pending'),
+        'skipped': t('project_creation_rejected')
       }[status] || status;
     }
     return {
@@ -120,7 +120,7 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
     return (
       <div className="creation-progress loading" dir={isRTL ? 'rtl' : 'ltr'}>
         <Loader2 size={32} className="spinning" />
-        <p>{isRTL ? 'در حال بارگذاری...' : 'Loading...'}</p>
+        <p>{t('loading')}</p>
       </div>
     );
   }
@@ -136,25 +136,25 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
         {isInProgress && (
           <>
             <Loader2 size={24} className="spinning" />
-            <h3>{isRTL ? 'در حال ساخت پروژه...' : 'Creating Your Project...'}</h3>
+            <h3>{t('project_creation_creating')}</h3>
           </>
         )}
         {isCompleted && (
           <>
             <CheckCircle2 size={24} className="success-icon" />
-            <h3>{isRTL ? 'پروژه با موفقیت ساخته شد!' : 'Project Created Successfully!'}</h3>
+            <h3>{t('project_creation_success')}</h3>
           </>
         )}
         {isFailed && (
           <>
             <XCircle size={24} className="error-icon" />
-            <h3>{isRTL ? 'خطا در ساخت پروژه' : 'Project Creation Failed'}</h3>
+            <h3>{t('project_creation_failed')}</h3>
           </>
         )}
         {isCancelled && (
           <>
             <AlertTriangle size={24} className="warning-icon" />
-            <h3>{isRTL ? 'ساخت پروژه لغو شد' : 'Project Creation Cancelled'}</h3>
+            <h3>{t('project_creation_cancelled')}</h3>
           </>
         )}
       </div>
@@ -220,13 +220,13 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
       {isCompleted && (
         <div className="completion-info">
           <div className="info-section">
-            <h4>{isRTL ? '📁 مسیر پروژه' : '📁 Project Location'}</h4>
+            <h4>{t('project_creation_project_location')}</h4>
             <code dir="ltr">{progress.created_root_path}</code>
           </div>
           
           {progress.created_repositories && Object.keys(progress.created_repositories).length > 0 && (
             <div className="info-section">
-              <h4>{isRTL ? '📦 مخازن ایجادشده' : '📦 Created Repositories'}</h4>
+              <h4>{t('project_creation_created_repos')}</h4>
               <ul className="repositories-list">
                 {Object.entries(progress.created_repositories).map(([stage, path]) => (
                   <li key={stage}>
@@ -243,12 +243,12 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
       <div className="progress-actions">
         {isInProgress && (
           <button onClick={cancelCreation} className="btn-danger">
-            {isRTL ? 'لغو' : 'Cancel'}
+            {t('cancel')}
           </button>
         )}
         {(isCompleted || isFailed || isCancelled) && (
           <button onClick={() => window.location.reload()} className="btn-primary">
-            {isRTL ? 'بستن' : 'Close'}
+            {t('agent_suggest_dismiss')}
           </button>
         )}
       </div>

@@ -1,3 +1,4 @@
+import { t, tf } from './i18n';
 import React, { useState, useEffect } from 'react';
 import { RefreshCw, AlertTriangle, CheckCircle } from 'lucide-react';
 
@@ -36,7 +37,7 @@ export default function ComboSelector({ project, onApply }) {
         setSelectedComboId(firstAvailable.id);
       }
     } catch (err) {
-      setError(`Failed to load combos: ${err.message}`);
+      setError(tf('combo_load_failed_detail', err.message));
     } finally {
       setLoading(false);
     }
@@ -56,14 +57,14 @@ export default function ComboSelector({ project, onApply }) {
       
       if (!response.ok) {
         const errorData = await response.json();
-        throw new Error(errorData.detail || 'Failed to apply combo');
+        throw new Error(errorData.detail || t('combo_apply_failed'));
       }
       
       const result = await response.json();
       if (onApply) onApply(result);
       
     } catch (err) {
-      setError(`Failed to apply: ${err.message}`);
+      setError(tf('combo_apply_failed_detail', err.message));
     } finally {
       setApplying(false);
     }
@@ -82,22 +83,20 @@ export default function ComboSelector({ project, onApply }) {
 
   function getSourceBadge(combo) {
     const labels = {
-      codex_profile: 'Profile',
+      codex_profile: t('combo_source_profile'),
       codex_app_server: 'OpenAI',
       claude_builtin: 'Anthropic',
       claude_avalai: 'AvalAI',
-      opencode_models: 'Provider',
-      hermes_ollama: 'Local',
-      native_ollama: 'Local',
+      opencode_models: t('provider'),
+      hermes_ollama: t('combo_source_local'),
+      native_ollama: t('combo_source_local'),
     };
     return labels[combo.source] || combo.source;
   }
 
   if (loading) {
     return (
-      <div style={{ padding: '16px', textAlign: 'center', color: '#6b7280' }}>
-        در حال بارگذاری...
-      </div>
+      <div style={{ padding: '16px', textAlign: 'center', color: '#6b7280' }}>{t('loading')}</div>
     );
   }
 
@@ -111,7 +110,7 @@ export default function ComboSelector({ project, onApply }) {
         marginBottom: '16px' 
       }}>
         <h3 style={{ margin: 0, fontSize: '14px', fontWeight: 600, color: '#374151' }}>
-          Runtime + Model Selection
+          {t('combo_selection_title')}
         </h3>
         <button
           type="button"
@@ -130,15 +129,13 @@ export default function ComboSelector({ project, onApply }) {
           }}
         >
           <RefreshCw size={12} />
-          Refresh
+          {t('refresh')}
         </button>
       </div>
 
       {/* Combo List */}
       {combos.length === 0 ? (
-        <div style={{ color: '#6b7280', fontSize: '12px', padding: '12px', textAlign: 'center' }}>
-          هیچ combination موجود نیست
-        </div>
+        <div style={{ color: '#6b7280', fontSize: '12px', padding: '12px', textAlign: 'center' }}>{t('combo_none_available')}</div>
       ) : (
         <div style={{ maxHeight: '300px', overflowY: 'auto', marginBottom: '12px' }}>
           {combos.map(combo => (
@@ -185,7 +182,7 @@ export default function ComboSelector({ project, onApply }) {
                     gap: '4px',
                   }}>
                     <AlertTriangle size={10} />
-                    Missing: {combo.requires}
+                    {t('combo_missing')} {combo.requires}
                   </div>
                 )}
               </div>
@@ -248,14 +245,10 @@ export default function ComboSelector({ project, onApply }) {
       >
         {applying ? (
           <>
-            <RefreshCw size={14} className="spin" />
-            در حال اعمال...
-          </>
+            <RefreshCw size={14} className="spin" />{t('combo_applying')}</>
         ) : (
           <>
-            <CheckCircle size={14} />
-            اعمال روی تمام Agent های پروژه
-          </>
+            <CheckCircle size={14} />{t('combo_apply_all_agents')}</>
         )}
       </button>
     </div>

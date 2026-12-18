@@ -49,7 +49,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
       setListError('');
     } catch (err) {
       console.error('Error loading providers:', err);
-      setListError('به‌روزرسانی فهرست ارائه‌دهنده‌ها ناموفق بود.');
+      setListError(t('ai_provider_refresh_providers_error'));
     }
   }
 
@@ -66,7 +66,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
       setListError('');
     } catch (err) {
       console.error(`Error loading models for ${providerId}:`, err);
-      setListError('به‌روزرسانی فهرست مدل‌ها ناموفق بود.');
+      setListError(t('ai_provider_refresh_models_error'));
     }
   }
 
@@ -81,7 +81,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
       await loadProviderModels(providerId);
     } catch (err) {
       console.error(`Error refreshing models for ${providerId}:`, err);
-      setListError('به‌روزرسانی فهرست مدل‌ها ناموفق بود.');
+      setListError(t('ai_provider_refresh_models_error'));
     }
   }
 
@@ -214,7 +214,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
                   </option>
                 ))}
               </select>
-              <button type="button" className="ai-refresh-btn" onClick={loadProviders} title="به‌روزرسانی فهرست ارائه‌دهنده‌ها" aria-label="به‌روزرسانی فهرست ارائه‌دهنده‌ها"><RefreshCw size={14}/></button>
+              <button type="button" className="ai-refresh-btn" onClick={loadProviders} title={t('ai_provider_refresh_providers')} aria-label={t('ai_provider_refresh_providers')}><RefreshCw size={14}/></button>
             </div>
             <div className="ai-provider-status">
               {providers.find(p => p.id === aiSettings.default_provider)?.available ? (
@@ -372,7 +372,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
                                   </option>
                                 ))}
                               </select>
-                              <button type="button" className="ai-refresh-btn" onClick={loadProviders} title="به‌روزرسانی فهرست ارائه‌دهنده‌ها" aria-label="به‌روزرسانی فهرست ارائه‌دهنده‌ها"><RefreshCw size={14}/></button>
+                              <button type="button" className="ai-refresh-btn" onClick={loadProviders} title={t('ai_provider_refresh_providers')} aria-label={t('ai_provider_refresh_providers')}><RefreshCw size={14}/></button>
                             </div>
                           </div>
 

@@ -15,7 +15,7 @@ export default function SDLCPipelineView({
   onStageCursorChange,
   onTaskClick 
 }) {
-  const { t, direction } = useTranslation();
+  const { t, direction, language, formatNumber } = useTranslation();
   
   // Group tasks by stage
   const tasksByStage = {};
@@ -55,7 +55,7 @@ export default function SDLCPipelineView({
                 </div>
                 <div className="pipeline-stage-title">
                   <h3>{stage.label}</h3>
-                  <span className="pipeline-stage-count">{stageTasks.length.toLocaleString('fa-IR')}</span>
+                  <span className="pipeline-stage-count">{formatNumber(stageTasks.length)}</span>
                 </div>
               </div>
               
@@ -80,7 +80,7 @@ export default function SDLCPipelineView({
                         </div>
                       )}
                       <div className="pipeline-task-time">
-                        {new Date(visibleTask.created_at).toLocaleString('fa-IR-u-nu-latn', {
+                        {new Date(visibleTask.created_at).toLocaleString(language === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US', {
                           year: 'numeric',
                           month: '2-digit',
                           day: '2-digit',
@@ -101,7 +101,7 @@ export default function SDLCPipelineView({
                           {direction === 'rtl' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
                         </button>
                         <span className="pipeline-nav-indicator">
-                          {(taskIndex + 1).toLocaleString('fa-IR')} / {stageTasks.length.toLocaleString('fa-IR')}
+                          {formatNumber(taskIndex + 1)} / {formatNumber(stageTasks.length)}
                         </span>
                         <button
                           type="button"

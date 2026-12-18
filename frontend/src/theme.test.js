@@ -7,9 +7,9 @@ test('uses a saved valid theme before the system preference', () => {
   assert.equal(getInitialTheme({getItem: () => 'light'}, true), 'light');
 });
 
-test('falls back to the system preference when no theme is saved', () => {
-  assert.equal(getInitialTheme({getItem: () => null}, true), 'dark');
-  assert.equal(getInitialTheme({getItem: () => null}, false), 'light');
+test('defaults to light mode when no theme is saved', () => {
+  assert.equal(getInitialTheme({getItem: () => null}), 'light');
+  assert.equal(getInitialTheme(undefined), 'light');
 });
 
 test('toggles between light and dark themes', () => {
@@ -25,7 +25,7 @@ test('light and dark both come from the Radix Themes tokens, not hand-written pe
   assert.match(styles, /var\(--gray-6\)/);                           // colours are theme tokens
   assert.match(main, /<Theme [^>]*appearance=\{theme\}/);            // the saved theme drives the Radix appearance
   assert.match(main, /@radix-ui\/themes\/styles\.css/);
-  assert.match(main, /<DirectionProvider dir="rtl">/);                // Radix primitives follow the RTL layout
+  assert.match(main, /<DirectionProvider dir=\{direction\}>/);                // Radix primitives follow the RTL layout
 });
 
 test('modals and confirmations use the shared accessible dialogs instead of window.confirm/prompt', () => {

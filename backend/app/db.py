@@ -122,6 +122,18 @@ _SCHEMA_STATEMENTS = [
         sort_order integer NOT NULL DEFAULT 0,
         created_at timestamptz NOT NULL DEFAULT now(),
         updated_at timestamptz NOT NULL DEFAULT now())""",
+    """CREATE TABLE IF NOT EXISTS app_users (
+        id uuid PRIMARY KEY,
+        username varchar(80) NOT NULL UNIQUE,
+        display_name varchar(200) NOT NULL DEFAULT '',
+        password_hash text NOT NULL,
+        is_active boolean NOT NULL DEFAULT true,
+        is_super_admin boolean NOT NULL DEFAULT false,
+        must_change_password boolean NOT NULL DEFAULT true,
+        created_by uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        last_login_at timestamptz,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now())""",
     """CREATE TABLE IF NOT EXISTS review_members (
         id varchar(32) PRIMARY KEY,
         name varchar(200) NOT NULL,
@@ -147,6 +159,77 @@ _SCHEMA_STATEMENTS = [
         payload jsonb NOT NULL DEFAULT '{}'::jsonb,
         created_at timestamptz NOT NULL DEFAULT now(),
         updated_at timestamptz NOT NULL DEFAULT now())""",
+    """CREATE TABLE IF NOT EXISTS teams (
+        id uuid PRIMARY KEY,
+        name varchar(200) NOT NULL,
+        slug varchar(80) NOT NULL UNIQUE,
+        description text NOT NULL DEFAULT '',
+        owner_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        is_active boolean NOT NULL DEFAULT true,
+        created_by uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now())""",
+    """CREATE TABLE IF NOT EXISTS team_members (
+        team_id uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+        membership_role varchar(20) NOT NULL DEFAULT 'member'
+            CHECK (membership_role IN ('team_admin', 'member')),
+        created_by uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (team_id, user_id))""",
+    """CREATE TABLE IF NOT EXISTS team_projects (
+        team_id uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        project_id varchar(100) NOT NULL UNIQUE REFERENCES projects(id) ON DELETE CASCADE,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (team_id, project_id))""",
+    """CREATE TABLE IF NOT EXISTS access_roles (
+        id uuid PRIMARY KEY,
+        team_id uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        name varchar(80) NOT NULL,
+        description text NOT NULL DEFAULT '',
+        is_system boolean NOT NULL DEFAULT false,
+        created_by uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        UNIQUE (team_id, name))""",
+    """CREATE TABLE IF NOT EXISTS permissions (
+        key varchar(80) PRIMARY KEY,
+        label varchar(200) NOT NULL,
+        description text NOT NULL DEFAULT '',
+        category varchar(40) NOT NULL DEFAULT 'general')""",
+    """CREATE TABLE IF NOT EXISTS role_permissions (
+        role_id uuid NOT NULL REFERENCES access_roles(id) ON DELETE CASCADE,
+        permission_key varchar(80) NOT NULL REFERENCES permissions(key) ON DELETE CASCADE,
+        PRIMARY KEY (role_id, permission_key))""",
+    """CREATE TABLE IF NOT EXISTS user_role_assignments (
+        id uuid PRIMARY KEY,
+        team_id uuid NOT NULL REFERENCES teams(id) ON DELETE CASCADE,
+        user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+        role_id uuid NOT NULL REFERENCES access_roles(id) ON DELETE CASCADE,
+        project_id varchar(100) REFERENCES projects(id) ON DELETE CASCADE,
+        stage_id varchar(50),
+        granted_by uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        created_at timestamptz NOT NULL DEFAULT now())""",
+    """CREATE TABLE IF NOT EXISTS auth_sessions (
+        id uuid PRIMARY KEY,
+        user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+        token_hash varchar(64) NOT NULL UNIQUE,
+        expires_at timestamptz NOT NULL,
+        created_at timestamptz NOT NULL DEFAULT now(),
+        last_seen_at timestamptz,
+        revoked_at timestamptz,
+        user_agent text NOT NULL DEFAULT '',
+        ip_address varchar(64) NOT NULL DEFAULT '')""",
+    """CREATE TABLE IF NOT EXISTS auth_audit_log (
+        id bigserial PRIMARY KEY,
+        actor_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        team_id uuid REFERENCES teams(id) ON DELETE SET NULL,
+        action varchar(80) NOT NULL,
+        target_type varchar(40) NOT NULL DEFAULT '',
+        target_id varchar(200) NOT NULL DEFAULT '',
+        detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+        created_at timestamptz NOT NULL DEFAULT now())""",
     """CREATE TABLE IF NOT EXISTS tasks (
         id text PRIMARY KEY,
         task_id varchar(200) NOT NULL,
@@ -188,6 +271,12 @@ _SCHEMA_STATEMENTS = [
     "CREATE INDEX IF NOT EXISTS sdlc_tasks_project_idx ON sdlc_tasks (project_id)",
     "CREATE INDEX IF NOT EXISTS sdlc_tasks_status_idx ON sdlc_tasks (sdlc_status)",
     "CREATE INDEX IF NOT EXISTS sdlc_tasks_stage_idx ON sdlc_tasks (current_stage)",
+    "CREATE INDEX IF NOT EXISTS team_members_user_idx ON team_members (user_id)",
+    "CREATE INDEX IF NOT EXISTS user_role_assignments_user_idx ON user_role_assignments (user_id, team_id)",
+    "CREATE UNIQUE INDEX IF NOT EXISTS user_role_assignment_scope_idx ON user_role_assignments (team_id, user_id, role_id, COALESCE(project_id, ''), COALESCE(stage_id, ''))",
+    "CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON auth_sessions (user_id)",
+    "ALTER TABLE review_members ADD COLUMN IF NOT EXISTS user_id uuid REFERENCES app_users(id) ON DELETE SET NULL",
+    "CREATE UNIQUE INDEX IF NOT EXISTS review_members_user_id_idx ON review_members (user_id) WHERE user_id IS NOT NULL",
     """CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger
        LANGUAGE plpgsql AS $fn$ BEGIN NEW.updated_at := now(); RETURN NEW; END $fn$;""",
     """CREATE OR REPLACE TRIGGER projects_touch_updated_at BEFORE UPDATE ON projects
@@ -209,6 +298,19 @@ _SCHEMA_STATEMENTS = [
         ('product_owner', 'Final review and approval')
        ON CONFLICT (name) DO NOTHING""",
     "INSERT INTO role_knowledge (role, knowledge_path) SELECT name, '' FROM roles ON CONFLICT (role) DO NOTHING",
+    """INSERT INTO permissions (key, label, description, category) VALUES
+        ('sdlc.view', 'مشاهده پنل SDLC', 'دیدن پروژه‌ها و تسک‌های SDLC', 'sdlc'),
+        ('sdlc.create_tasks', 'ایجاد تسک SDLC', 'ساخت تسک جدید در پروژه', 'sdlc'),
+        ('sdlc.transition_tasks', 'تغییر مرحله تسک', 'انتقال تسک بین مراحل SDLC', 'sdlc'),
+        ('sdlc.manage_projects', 'مدیریت پروژه', 'ایجاد و ویرایش تنظیمات پروژه SDLC', 'sdlc'),
+        ('human_review.respond', 'پاسخ به بازبینی مرحله', 'تأیید یا درخواست اصلاح بازبینی مرحله', 'review'),
+        ('human_intervention.respond', 'پاسخ به درخواست انسانی', 'پاسخ به سؤال یا توقف عامل', 'review'),
+        ('team.members.manage', 'مدیریت اعضا', 'افزودن و ویرایش اعضای تیم', 'team'),
+        ('team.roles.manage', 'مدیریت نقش‌ها', 'تعریف نقش و دسترسی‌های تیم', 'team'),
+        ('team.projects.manage', 'مدیریت پروژه‌های تیم', 'اتصال پروژه به تیم', 'team'),
+        ('team.settings.manage', 'مدیریت تنظیمات تیم', 'ویرایش مشخصات تیم', 'team'),
+        ('release.manage', 'مدیریت انتشار', 'تأیید و انتشار نسخه', 'release')
+       ON CONFLICT (key) DO NOTHING""",
 ]
 
 
@@ -448,20 +550,24 @@ def create_stage(stage: dict[str, Any]) -> None:
 
 # --------------------------------------------------------------------------- review members
 
-def load_review_members() -> dict[str, dict[str, str]]:
+def load_review_members() -> dict[str, dict[str, Any]]:
     ensure_schema()
     with _cursor(write=False) as cur:
-        cur.execute("SELECT id, name, digest FROM review_members")
-        return {row["id"]: {"name": row["name"], "digest": row["digest"]} for row in cur.fetchall()}
+        cur.execute("SELECT id, name, digest, user_id FROM review_members")
+        return {
+            row["id"]: {"name": row["name"], "digest": row["digest"], "user_id": str(row["user_id"]) if row["user_id"] else None}
+            for row in cur.fetchall()
+        }
 
 
-def create_review_member(member_id: str, name: str, digest: str) -> None:
+def create_review_member(member_id: str, name: str, digest: str, user_id: str | None = None) -> None:
     ensure_schema()
     with _cursor() as cur:
         cur.execute(
-            "INSERT INTO review_members (id, name, digest) VALUES (%s, %s, %s) "
-            "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, digest = EXCLUDED.digest, updated_at = now()",
-            (member_id, name, digest),
+            "INSERT INTO review_members (id, name, digest, user_id) VALUES (%s, %s, %s, %s) "
+            "ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, digest = EXCLUDED.digest, "
+            "user_id = EXCLUDED.user_id, updated_at = now()",
+            (member_id, name, digest, user_id),
         )
 
 
@@ -483,6 +589,30 @@ def save_role_knowledge(values: dict[str, str]) -> None:
                 "ON CONFLICT (role) DO UPDATE SET knowledge_path = EXCLUDED.knowledge_path, updated_at = now()",
                 (role, path or ""),
             )
+
+
+def query_all(sql: str, params: tuple[Any, ...] = (), *, write: bool = False) -> list[dict[str, Any]]:
+    """Run a statement and return every row as a plain dict.
+
+    Account management owns its SQL (see ``accounts.py``), but still uses the
+    same connection pool, schema bootstrap and transaction handling as the rest
+    of Taskloom.
+    """
+    ensure_schema()
+    with _cursor(write=write) as cur:
+        cur.execute(sql, params)
+        return [dict(row) for row in cur.fetchall()] if cur.description else []
+
+
+def query_one(sql: str, params: tuple[Any, ...] = (), *, write: bool = False) -> dict[str, Any] | None:
+    rows = query_all(sql, params, write=write)
+    return rows[0] if rows else None
+
+
+def execute(sql: str, params: tuple[Any, ...] = ()) -> None:
+    ensure_schema()
+    with _cursor() as cur:
+        cur.execute(sql, params)
 
 
 def close() -> None:

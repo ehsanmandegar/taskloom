@@ -175,6 +175,114 @@ def test_project_role_queues_and_stage_review_decisions(setup, monkeypatch):
     assert integration_attempts == ["t1", "t1"]
 
 
+def test_member_answers_stage_review_only_within_project_and_stage_scope(setup, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.app import accounts, main, services
+
+    manager, project, launched = setup
+    projects = services.SDLCProjectManager(manager.data_dir.parent / "projects")
+    monkeypatch.setattr(main, "sdlc_project_manager", projects)
+    monkeypatch.setattr(main, "sdlc_task_manager", manager)
+    monkeypatch.setenv("TASKLOOM_AUTH_PATH", str(tmp_path / "auth.json"))
+    monkeypatch.setenv("TASKLOOM_REVIEW_MEMBERS_PATH", str(tmp_path / "review-members.json"))
+    monkeypatch.setenv("TASKLOOM_PROJECTS_PATH", str(tmp_path / "projects"))
+    monkeypatch.setenv("TASKLOOM_SUPERADMIN_USERNAME", "root")
+    monkeypatch.setenv("TASKLOOM_SUPERADMIN_PASSWORD", "rootpass123")
+    monkeypatch.setenv("TASKLOOM_ADMIN_TOKEN", "test-admin")
+    client = TestClient(main.app)
+
+    legacy = client.post(
+        "/api/sdlc/review-members",
+        headers={"X-Taskloom-Admin-Token": "test-admin"},
+        json={"name": "Legacy reviewer"},
+    )
+    assert legacy.status_code == 201, legacy.text
+    legacy_id = legacy.json()["id"]
+    reviewed_project = project.model_copy(deep=True)
+    reviewed_project.workflow.stages = ["backend"]
+    reviewed_project.workflow.stage_review_roles = {"backend": "backend"}
+    reviewed_project.workflow.review_role_members = {"backend": legacy_id}
+    reviewed_project.workflow.require_final_human_approval = False
+    projects.save_project(reviewed_project)
+
+    task = make_task("backend")
+    task.base_task.id = "t1"
+    task.base_task.task_id = "t1"
+    task.project_config_id = "p"
+    result = AgentResult(agent="backend", status="completed", summary="API ready")
+    run(manager.save_task(task))
+    run(manager._route_result(task, "backend", result, reviewed_project))
+    pending = run(manager.load_task("t1"))
+    assert pending.stage_review and pending.stage_review.decision == "pending"
+    assert pending.stage_review.member_id == legacy_id
+    review_id = pending.stage_review.id
+
+    root = client.post("/api/auth/login", json={"username": "root", "password": "rootpass123"}).json()
+    root_headers = {"Authorization": f"Bearer {root['token']}"}
+    team = client.post(
+        "/api/admin/teams", headers=root_headers,
+        json={"name": "Delivery", "slug": "delivery", "owner_username": "lead", "owner_password": "leadpass123"},
+    ).json()
+    lead = client.post("/api/auth/login", json={"username": "lead", "password": "leadpass123"}).json()
+    lead_headers = {"Authorization": f"Bearer {lead['token']}"}
+    assert client.post(
+        f"/api/team/{team['id']}/projects", headers=lead_headers, json={"project_id": "p"}
+    ).status_code == 201
+    role = client.post(
+        f"/api/team/{team['id']}/roles", headers=lead_headers,
+        json={"name": "backend_reviewer", "description": "Backend stage reviews"},
+    ).json()
+    assert client.put(
+        f"/api/team/{team['id']}/roles/{role['id']}/permissions", headers=lead_headers,
+        json={"permissions": ["sdlc.view", "human_review.respond"]},
+    ).status_code == 200
+    allowed_user = client.post(
+        f"/api/team/{team['id']}/members", headers=lead_headers,
+        json={"username": "backendreviewer", "password": "reviewpass123", "grant_default_role": False},
+    ).json()
+    assert client.post(
+        f"/api/team/{team['id']}/assignments", headers=lead_headers,
+        json={"user_id": allowed_user["id"], "role_id": role["id"], "project_id": "p", "stage_id": "backend"},
+    ).status_code == 201
+    denied_user = client.post(
+        f"/api/team/{team['id']}/members", headers=lead_headers,
+        json={"username": "qareviewer", "password": "reviewpass123", "grant_default_role": False},
+    ).json()
+    assert client.post(
+        f"/api/team/{team['id']}/assignments", headers=lead_headers,
+        json={"user_id": denied_user["id"], "role_id": role["id"], "project_id": "p", "stage_id": "qa"},
+    ).status_code == 201
+
+    allowed = client.post("/api/auth/login", json={"username": "backendreviewer", "password": "reviewpass123"}).json()
+    allowed_headers = {"Authorization": f"Bearer {allowed['token']}"}
+    session = client.get("/api/auth/me", headers=allowed_headers).json()
+    assert any(row["project_id"] == "p" and row["stage_id"] == "backend" for row in session["access"])
+    assert session["team_admin_projects"] == []
+    queue = client.get("/api/sdlc/reviews", headers=allowed_headers)
+    assert queue.status_code == 200, queue.text
+    assert [row["id"] for row in queue.json()["tasks"]] == ["t1"]
+
+    denied = client.post("/api/auth/login", json={"username": "qareviewer", "password": "reviewpass123"}).json()
+    denied_headers = {"Authorization": f"Bearer {denied['token']}"}
+    denied_queue = client.get("/api/sdlc/reviews", headers=denied_headers)
+    assert denied_queue.status_code == 200, denied_queue.text
+    assert denied_queue.json()["tasks"] == []
+    forbidden = client.post(
+        f"/api/sdlc/tasks/t1/reviews/{review_id}", headers=denied_headers, json={"decision": "approve"},
+    )
+    assert forbidden.status_code == 403
+
+    assert accounts.has_permission(allowed["user"], "human_review.respond", project_id="p", stage_id="backend")
+    response = client.post(
+        f"/api/sdlc/tasks/t1/reviews/{review_id}", headers=allowed_headers, json={"decision": "approve"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["sdlc_status"] == "done"
+    assert response.json()["stage_review"] is None
+    assert launched == []
+
+
 def test_analysis_feedback_reruns_analysis_with_the_feedback_in_its_prompt(setup):
     manager, project, launched = setup
     finish_analysis(manager, project)

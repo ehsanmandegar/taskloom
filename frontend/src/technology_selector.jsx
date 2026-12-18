@@ -64,11 +64,11 @@ export default function TechnologySelector({ specification, onUpdate, language =
   );
   
   const stageLabels = {
-    'analysis': { en: 'Analysis', fa: 'تحلیل' },
-    'backend': { en: 'Backend', fa: 'بک‌اند' },
-    'frontend': { en: 'Frontend', fa: 'فرانت‌اند' },
-    'qa': { en: 'QA', fa: 'تست و کیفیت' },
-    'n8n': { en: 'Workflow', fa: 'گردش کار' }
+    'analysis': { en: 'Analysis', fa: t('stage_name_analysis') },
+    'backend': { en: 'Backend', fa: t('stage_name_backend') },
+    'frontend': { en: 'Frontend', fa: t('stage_name_frontend') },
+    'qa': { en: 'QA', fa: t('ai_stage_qa') },
+    'n8n': { en: 'Workflow', fa: t('release_table_col_workflow') }
   };
   
   const getStageLabel = (stage) => {
@@ -79,7 +79,7 @@ export default function TechnologySelector({ specification, onUpdate, language =
     return (
       <div className="technology-selector loading" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="loading-message">
-          {isRTL ? 'در حال بارگذاری تکنولوژی‌ها...' : 'Loading technologies...'}
+          {t('technology_loading')}
         </div>
       </div>
     );
@@ -90,14 +90,12 @@ export default function TechnologySelector({ specification, onUpdate, language =
       <div className="selector-header">
         <Wrench size={20} />
         <h3>
-          {isRTL ? 'انتخاب تکنولوژی برای هر مرحله' : 'Select Technologies for Each Stage'}
+          {t('technology_title')}
         </h3>
       </div>
       
       <div className="selector-description">
-        {isRTL 
-          ? 'برای هر مرحله از پروژه، تکنولوژی مناسب را انتخاب کنید.'
-          : 'Choose the appropriate technology for each project stage.'
+        {t('technology_intro')
         }
       </div>
       
@@ -119,7 +117,7 @@ export default function TechnologySelector({ specification, onUpdate, language =
                 className="technology-select"
               >
                 <option value="">
-                  {isRTL ? 'انتخاب کنید...' : 'Choose a technology...'}
+                  {t('technology_select_placeholder')}
                 </option>
                 
                 {technologies.map(tech => (
@@ -142,9 +140,7 @@ export default function TechnologySelector({ specification, onUpdate, language =
       
       {!allStagesConfigured && (
         <div className="warning-message">
-          {isRTL 
-            ? '⚠️ لطفاً برای همه مراحل تکنولوژی انتخاب کنید'
-            : '⚠️ Please select technology for all stages'
+          {t('technology_select_all_warning')
           }
         </div>
       )}
@@ -155,7 +151,7 @@ export default function TechnologySelector({ specification, onUpdate, language =
           disabled={!allStagesConfigured}
           className="btn-primary"
         >
-          {isRTL ? 'ادامه به استراتژی مخزن' : 'Continue to Repository Strategy'}
+          {t('technology_continue_repository')}
           <ChevronRight size={16} />
         </button>
       </div>

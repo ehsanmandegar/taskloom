@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from starlette.requests import Request
 
 from backend.app import file_lock, main as main_module, sdlc_runner, services
 from backend.app.file_lock import FileLock, LockTimeout, replace_with_retry
@@ -268,9 +269,11 @@ def test_read_only_server_does_not_consume_a_human_answer(tmp_path, monkeypatch)
         with pytest.raises(ValueError, match="Another Taskloom server"):
             run(other.submit_human_response("INT-TEST", "approve"))
         monkeypatch.setattr(main_module, "sdlc_task_manager", other)
+        request = Request({"type": "http", "method": "POST", "path": "/", "headers": [], "query_string": b""})
         with pytest.raises(HTTPException) as error:
             run(main_module.respond_to_human_intervention(
-                "INT-TEST", HumanInterventionResponse(intervention_id="INT-TEST", response="approve")
+                    "INT-TEST", request,
+                    HumanInterventionResponse(intervention_id="INT-TEST", response="approve"),
             ))
         assert error.value.status_code == 503
         assert pending.exists()

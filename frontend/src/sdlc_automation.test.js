@@ -39,7 +39,7 @@ test('a task can be sent back to analysis unless it is running or already merged
 test('the task dialog posts the opinion to the send-back endpoint from the Status section', () => {
   const source = readFileSync(new URL('./sdlc_dashboard.jsx', import.meta.url), 'utf8');
   assert.match(source, /\/send-back/);
-  assert.match(source, /ارجاع به تحلیل/);
+  assert.match(source, /t\('sdlc_refer_to_analysis'\)/);
   assert.match(source, /canSendBack\(selectedTask\)/);
 });
 

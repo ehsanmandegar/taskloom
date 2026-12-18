@@ -1,9 +1,11 @@
+import { t } from './i18n.ts';
+// Names are getters so the current language is resolved when the catalog is read, not at import time.
 export const DEFAULT_STAGE_CATALOG = [
-  { id: 'analysis', name: 'تحلیل', builtin: true, report_only: true },
-  { id: 'backend', name: 'بک‌اند', builtin: true, report_only: false },
+  { id: 'analysis', get name() { return t('stage_name_analysis'); }, builtin: true, report_only: true },
+  { id: 'backend', get name() { return t('stage_name_backend'); }, builtin: true, report_only: false },
   { id: 'n8n', name: 'n8n', builtin: true, report_only: false },
-  { id: 'frontend', name: 'فرانت‌اند', builtin: true, report_only: false },
-  { id: 'qa', name: 'کنترل کیفیت', builtin: true, report_only: true },
+  { id: 'frontend', get name() { return t('stage_name_frontend'); }, builtin: true, report_only: false },
+  { id: 'qa', get name() { return t('workflow_stages_quality_control'); }, builtin: true, report_only: true },
 ];
 export const EXECUTION_STATUS = { analysis: 'analyzing', backend: 'backend_running', n8n: 'n8n_running', frontend: 'frontend_running', qa: 'testing' };
 export const pipelineStatus = task => task.sdlc_status === 'stage_running' ? `stage:${task.current_stage}` : task.sdlc_status;

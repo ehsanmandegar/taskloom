@@ -70,13 +70,13 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
   };
   
   const providerLabels = {
-    'ollama': { en: 'Ollama (Local)', fa: 'اولاما (محلی)' },
-    'codex': { en: 'Codex CLI', fa: 'کدکس CLI' },
-    'claude': { en: 'Claude CLI', fa: 'کلود CLI' }
+    'ollama': t('ai_config_provider_ollama', language),
+    'codex': t('ai_config_provider_codex', language),
+    'claude': t('ai_config_provider_claude', language)
   };
   
   const getProviderLabel = (providerId) => {
-    return providerLabels[providerId]?.[language] || providerId;
+    return providerLabels[providerId] || providerId;
   };
   
   const isConfigValid = discoveryProvider && discoveryModel && initProvider && initModel;
@@ -85,7 +85,7 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
     return (
       <div className="ai-configuration loading" dir={isRTL ? 'rtl' : 'ltr'}>
         <div className="loading-message">
-          {isRTL ? 'در حال بررسی ارائه‌دهندگان...' : 'Checking providers...'}
+          {t('ai_config_checking_providers')}
         </div>
       </div>
     );
@@ -96,14 +96,12 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
       <div className="config-header">
         <Brain size={20} />
         <h3>
-          {isRTL ? 'پیکربندی عامل‌های هوش مصنوعی' : 'Configure AI Agents'}
+          {t('ai_config_configure_agents')}
         </h3>
       </div>
       
       <div className="config-description">
-        {isRTL 
-          ? 'دو عامل AI مختلف را برای گفتگو و ساخت پروژه انتخاب کنید.'
-          : 'Choose different AI agents for conversation and project creation.'
+        {t('ai_config_agents_intro')
         }
       </div>
       
@@ -111,13 +109,13 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
         {/* Discovery AI */}
         <div className="ai-role-section">
           <div className="role-header">
-            <h4>{isRTL ? '🔍 هوش مصنوعی کاوش (Discovery AI)' : '🔍 Discovery AI'}</h4>
-            <p>{isRTL ? 'برای جمع‌آوری نیازمندی‌ها و گفتگو' : 'For requirements gathering and conversation'}</p>
+            <h4>{t('ai_config_discovery_title')}</h4>
+            <p>{t('ai_config_discovery_hint')}</p>
           </div>
           
           <div className="role-config">
             <div className="config-field">
-              <label>{isRTL ? 'ارائه‌دهنده' : 'Provider'}</label>
+              <label>{t('provider')}</label>
               <div className="provider-select-wrapper">
                 <select
                   value={discoveryProvider}
@@ -140,12 +138,12 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
             </div>
             
             <div className="config-field">
-              <label>{isRTL ? 'مدل' : 'Model'}</label>
+              <label>{t('model')}</label>
               <input
                 type="text"
                 value={discoveryModel}
                 onChange={(e) => setDiscoveryModel(e.target.value)}
-                placeholder={isRTL ? 'نام مدل' : 'Model name'}
+                placeholder={t('ai_config_model_name')}
                 className="config-input"
               />
             </div>
@@ -155,13 +153,13 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
         {/* Initialization AI */}
         <div className="ai-role-section">
           <div className="role-header">
-            <h4>{isRTL ? '⚡ هوش مصنوعی سازنده (Initialization AI)' : '⚡ Initialization AI'}</h4>
-            <p>{isRTL ? 'برای ساخت پروژه و فایل‌ها' : 'For project creation and scaffolding'}</p>
+            <h4>{t('ai_config_initialization_title')}</h4>
+            <p>{t('ai_config_initialization_hint')}</p>
           </div>
           
           <div className="role-config">
             <div className="config-field">
-              <label>{isRTL ? 'ارائه‌دهنده' : 'Provider'}</label>
+              <label>{t('provider')}</label>
               <div className="provider-select-wrapper">
                 <select
                   value={initProvider}
@@ -184,12 +182,12 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
             </div>
             
             <div className="config-field">
-              <label>{isRTL ? 'مدل' : 'Model'}</label>
+              <label>{t('model')}</label>
               <input
                 type="text"
                 value={initModel}
                 onChange={(e) => setInitModel(e.target.value)}
-                placeholder={isRTL ? 'نام مدل' : 'Model name'}
+                placeholder={t('ai_config_model_name')}
                 className="config-input"
               />
             </div>
@@ -201,9 +199,7 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
         <div className="warning-message">
           <AlertCircle size={16} />
           <span>
-            {isRTL 
-              ? 'یک یا چند ارائه‌دهنده انتخاب شده در دسترس نیست. لطفاً قبل از ادامه، آن‌ها را راه‌اندازی کنید.'
-              : 'One or more selected providers are unavailable. Please start them before continuing.'
+            {t('ai_config_providers_unavailable')
             }
           </span>
         </div>
@@ -215,7 +211,7 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
           disabled={!isConfigValid}
           className="btn-primary"
         >
-          {isRTL ? 'ادامه به بازبینی نهایی' : 'Continue to Review'}
+          {t('ai_config_continue_review')}
           <ChevronRight size={16} />
         </button>
       </div>

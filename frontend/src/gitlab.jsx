@@ -1,3 +1,4 @@
+import { t, tf } from './i18n';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import { Check, ChevronDown, GitBranch, Link, RefreshCw, Search } from 'lucide-react';
 import { githubRequest, gitlabRequest, gitlabRepositorySelection } from './gitlab.js';
@@ -76,15 +77,15 @@ function RepositoryConnection({ state, name, request, hasServer }) {
     finally { setBusy(false); }
   };
   return (
-    <section className="sdlc-gitlab-connection" aria-label={`اتصال ${name}`}>
+    <section className="sdlc-gitlab-connection" aria-label={tf('gitlab_connection_named', name)}>
       <button type="button" className="sdlc-gitlab-heading" ref={toggleButton}
         aria-expanded={isExpanded} aria-controls={panelId} onClick={() => setExpanded(!isExpanded)}>
         <GitBranch size={18} aria-hidden="true" />
-        <strong>اتصال به {name}</strong>
+        <strong>{t('gitlab_connect_to')} {name}</strong>
         {connection.token_saved && (
           <span className="sdlc-gitlab-connected">
             <Check size={16} aria-hidden="true" />
-            <span>متصل</span>
+            <span>{t('gitlab_connected')}</span>
             {connection.username && <bdi>{connection.username}</bdi>}
           </span>
         )}
@@ -92,28 +93,28 @@ function RepositoryConnection({ state, name, request, hasServer }) {
       </button>
       <div id={panelId} className="sdlc-gitlab-panel" hidden={!isExpanded}>
         <p className="sdlc-form-hint">{hasServer
-          ? 'یک‌بار متصل شوید، سپس ریپوی هر مرحله را از فهرست پروژه‌های خود انتخاب کنید. این اتصال بین پروژه‌های برنامه مشترک است.'
-          : 'مرحله‌های GitHub که توکن اختصاصی ندارند از این اتصال مشترک استفاده می‌کنند.'}</p>
+          ? t('gitlab_connection_intro')
+          : t('gitlab_github_shared_connection')}</p>
         <div className="sdlc-form-row">
           {hasServer && (
             <div className="sdlc-form-group">
-              <label htmlFor={`${panelId}-server`}>آدرس سرور GitLab</label>
+              <label htmlFor={`${panelId}-server`}>{t('gitlab_server_url')}</label>
               <input id={`${panelId}-server`} dir="ltr" value={url} onChange={event => setUrl(event.target.value)} placeholder="https://gitlab.com" disabled={busy} />
             </div>
           )}
           <div className="sdlc-form-group">
-            <label htmlFor={`${panelId}-token`}>توکن دسترسی شخصی (PAT)</label>
+            <label htmlFor={`${panelId}-token`}>{t('gitlab_personal_access_token')}</label>
             <input id={`${panelId}-token`} type="password" dir="ltr" autoComplete="new-password" value={token}
               onChange={event => setToken(event.target.value)} disabled={busy}
-              placeholder={connection.token_saved ? 'ذخیره شده؛ برای تعویض توکن وارد کنید' : hasServer ? 'glpat-…' : 'ghp_… یا github_pat_…'} />
+              placeholder={connection.token_saved ? t('gitlab_token_saved_hint') : hasServer ? 'glpat-…' : t('gitlab_token_placeholder')} />
           </div>
         </div>
-        {hasServer && <small className="sdlc-form-hint">برای فهرست و کلون: read_api و read_repository؛ برای Push: write_repository. برای Merge Request دسترسی api لازم است. توکن جدا از فایل پروژه نگهداری می‌شود و بین مراحل مشترک است.</small>}
+        {hasServer && <small className="sdlc-form-hint">{t('gitlab_token_permissions_hint')}</small>}
         <div className="sdlc-gitlab-actions">
           <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={busy || !canSave} onClick={save}>
-            <Link size={14} />{busy ? 'در حال اتصال…' : 'ذخیره و بررسی اتصال'}
+            <Link size={14} />{busy ? t('gitlab_connecting') : t('gitlab_save_and_test')}
           </button>
-          {connection.token_saved && <button type="button" className="sdlc-action-btn" disabled={busy} onClick={disconnect}>حذف اتصال</button>}
+          {connection.token_saved && <button type="button" className="sdlc-action-btn" disabled={busy} onClick={disconnect}>{t('gitlab_remove_connection')}</button>}
         </div>
       </div>
       {(error || state.error) && <p className="sdlc-error" role="alert">{error || state.error}</p>}
@@ -174,12 +175,12 @@ export function GitLabProjectPicker({ state, repo, stage, onChange, reportOnly =
   const openProjects = () => { setOpen(true); setActiveIndex(0); };
   return (
     <div className="sdlc-gitlab-picker">
-      {!connection.token_saved && <p className="sdlc-form-hint">ابتدا توکن را در بخش «اتصال به GitLab» بالای تب‌های مراحل ثبت کنید.</p>}
-      {repo.url && !matchingHost && <p className="sdlc-error">این ریپو متعلق به اتصال قبلی است؛ به سرور مربوط متصل شوید یا ریپوی جدید انتخاب کنید.</p>}
+      {!connection.token_saved && <p className="sdlc-form-hint">{t('gitlab_register_token_first')}</p>}
+      {repo.url && !matchingHost && <p className="sdlc-error">{t('gitlab_repo_other_connection')}</p>}
       <div className="sdlc-form-group gitlab-project-combobox" onBlur={event => {
         if (!event.currentTarget.contains(event.relatedTarget)) { setOpen(false); setSearch(''); }
       }}>
-        <label htmlFor={`gitlab-project-${stage}`}>ریپوی GitLab برای این مرحله</label>
+        <label htmlFor={`gitlab-project-${stage}`}>{t('gitlab_stage_repo_label')}</label>
         <div className="gitlab-project-input">
           <Search size={16} aria-hidden="true" />
           <input id={`gitlab-project-${stage}`} role="combobox" dir="ltr" autoComplete="off"
@@ -187,7 +188,7 @@ export function GitLabProjectPicker({ state, repo, stage, onChange, reportOnly =
             aria-controls={`gitlab-project-list-${stage}`}
             aria-activedescendant={open && !busy && projects[activeIndex] ? `gitlab-project-option-${stage}-${projects[activeIndex].id}` : undefined}
             value={open ? search : selectedName} disabled={!connection.token_saved}
-            placeholder="انتخاب یا جست‌وجوی پروژه‌های GitLab…"
+            placeholder={t('gitlab_select_or_search_projects')}
             onFocus={openProjects} onClick={() => { if (!open) openProjects(); }}
             onChange={event => { setSearch(event.target.value); setOpen(true); setActiveIndex(0); }}
             onKeyDown={event => {
@@ -202,31 +203,31 @@ export function GitLabProjectPicker({ state, repo, stage, onChange, reportOnly =
           <ChevronDown size={16} aria-hidden="true" />
         </div>
         {open && <div className="gitlab-project-dropdown">
-          <div className="gitlab-project-dropdown-heading">پروژه‌های حساب {connection.username || 'GitLab'} — برای جست‌وجو تایپ کنید</div>
-          {busy && <p role="status">در حال دریافت پروژه‌ها…</p>}
-          {!busy && !projects.length && !error && <p role="status">پروژه‌ای یافت نشد؛ نام پروژه یا گروه را جست‌وجو کنید.</p>}
-          <div ref={projectList} id={`gitlab-project-list-${stage}`} role="listbox" aria-label="پروژه‌های GitLab" aria-busy={busy}>
+          <div className="gitlab-project-dropdown-heading">{t('gitlab_account_projects')} {connection.username || 'GitLab'} {t('gitlab_type_to_search')}</div>
+          {busy && <p role="status">{t('gitlab_loading_projects')}</p>}
+          {!busy && !projects.length && !error && <p role="status">{t('gitlab_no_projects_found')}</p>}
+          <div ref={projectList} id={`gitlab-project-list-${stage}`} role="listbox" aria-label={t('gitlab_gitlab_projects')} aria-busy={busy}>
             {!busy && projects.map((project, index) => <button key={project.id} type="button" role="option" tabIndex={-1}
               id={`gitlab-project-option-${stage}-${project.id}`} aria-selected={String(project.id) === selected}
               className={`gitlab-project-option ${index === activeIndex ? 'active' : ''}`}
               onMouseDown={event => event.preventDefault()} onMouseEnter={() => setActiveIndex(index)} onClick={() => chooseProject(project)}>
               <GitBranch size={16} aria-hidden="true" />
               <span><strong dir="ltr">{project.path_with_namespace}</strong><small dir="ltr">{project.default_branch}</small></span>
-              {String(project.id) === selected && <ShieldCheck size={16} aria-label="انتخاب شده" />}
+              {String(project.id) === selected && <ShieldCheck size={16} aria-label={t('gitlab_selected')} />}
             </button>)}
           </div>
           {error && <p className="sdlc-error">{error}</p>}
-          {nextPage && !busy && <button type="button" className="sdlc-action-btn gitlab-project-more" disabled={loadingMore} onClick={() => loadMore()}> {loadingMore ? 'در حال دریافت…' : 'پروژه‌های بیشتر'} </button>}
+          {nextPage && !busy && <button type="button" className="sdlc-action-btn gitlab-project-more" disabled={loadingMore} onClick={() => loadMore()}> {loadingMore ? t('release_refreshing') : t('gitlab_more_projects')} </button>}
         </div>}
-        <small className="sdlc-form-hint">پروژه‌های قابل‌دسترسی از اتصال GitLab خوانده می‌شوند. انتخاب فقط برای همین مرحله ذخیره می‌شود.</small>
+        <small className="sdlc-form-hint">{t('gitlab_projects_connection_hint')}</small>
       </div>
       {selected && <div className="gitlab-project-selected">
-        <strong>مخزن انتخاب‌شده</strong>
+        <strong>{t('gitlab_selected_repo')}</strong>
         <a href={repo.url?.replace(/\.git$/, '')} target="_blank" rel="noreferrer" dir="ltr">{repo.url}</a>
-        {stage === 'analysis' && <small>پس از ذخیره و آماده‌سازی، عامل تحلیل فایل‌های این مخزن را در پوشهٔ محلی آن بررسی می‌کند.</small>}
+        {stage === 'analysis' && <small>{t('gitlab_analysis_repo_hint')}</small>}
       </div>}
       <div className="sdlc-gitlab-actions">
-        <button type="button" className="sdlc-action-btn" disabled={!connection.token_saved || busy} onClick={() => setReload(value => value + 1)}><RefreshCw size={13} /> تازه‌سازی</button>
+        <button type="button" className="sdlc-action-btn" disabled={!connection.token_saved || busy} onClick={() => setReload(value => value + 1)}><RefreshCw size={13} /> {t('gitlab_refresh')}</button>
       </div>
       <GitLabBranchPicker connection={connection} revision={revision} repo={repo} stage={stage} onChange={onChange} />
       {error && <p className="sdlc-error" role="alert">{error}</p>}

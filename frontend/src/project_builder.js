@@ -1,19 +1,21 @@
+import { t, tf, formatNumber } from './i18n.ts';
 // Pure helpers of the project builder form (no React, so `node --test` can cover them).
 
 export const MIN_IDEA = 10;
 export const MAX_IDEA = 4000;
 
+// Labels are evaluated on access so the current language is applied at render time, not at import time.
 export const STACK_OPTIONS = [
-  {value: 'auto', label: 'تشخیص خودکار از توضیح'},
+  {value: 'auto', get label() { return t('project_builder_stack_auto'); }},
   {value: 'python', label: 'Python (pytest)'},
   {value: 'node', label: 'Node.js (node:test)'},
-  {value: 'web', label: 'سایت ایستا (HTML/CSS/JS)'},
+  {value: 'web', get label() { return t('project_builder_stack_static_site'); }},
 ];
 
 export const AUTONOMY_OPTIONS = [
-  {value: 'manual', label: 'دستی', hint: 'همهٔ تصمیم‌ها با شماست؛ فقط مراحل خودکار اجرا می‌شوند.'},
-  {value: 'balanced', label: 'متعادل (پیشنهادی)', hint: 'تسک‌های کم‌ریسک و آزمون‌شده خودکار تأیید می‌شوند و مرحلهٔ ناموفق یک بار خودکار تکرار می‌شود. تأیید تحلیل و نسخه با شماست.'},
-  {value: 'autopilot', label: 'خودکار', hint: 'تحلیل بی‌ایراد و تسک کم‌ریسک خودکار تأیید می‌شود و پیش‌نویس نسخه ساخته می‌شود. ورود به sandbox همیشه با تأیید شماست.'},
+  {value: 'manual', get label() { return t('project_builder_autonomy_manual'); }, get hint() { return t('project_builder_autonomy_manual_hint'); }},
+  {value: 'balanced', get label() { return t('project_builder_autonomy_balanced'); }, get hint() { return t('project_builder_autonomy_balanced_hint'); }},
+  {value: 'autopilot', get label() { return t('project_builder_autonomy_auto'); }, get hint() { return t('project_builder_autonomy_auto_hint'); }},
 ];
 
 export const EMPTY_FORM = {idea: '', name: '', stack: 'auto', autonomy: 'balanced', useAi: true, baseDir: ''};
@@ -21,8 +23,8 @@ export const EMPTY_FORM = {idea: '', name: '', stack: 'auto', autonomy: 'balance
 /** '' when the description is acceptable, else the message to show. */
 export function ideaProblem(idea) {
   const length = (idea || '').trim().length;
-  if (length < MIN_IDEA) return `توضیح پروژه را کمی کامل‌تر بنویسید (حداقل ${MIN_IDEA} نویسه).`;
-  if (length > MAX_IDEA) return `توضیح پروژه بیش از حد طولانی است (حداکثر ${MAX_IDEA} نویسه).`;
+  if (length < MIN_IDEA) return tf('project_builder_idea_too_short', MIN_IDEA);
+  if (length > MAX_IDEA) return tf('project_builder_idea_too_long', MAX_IDEA);
   return '';
 }
 
@@ -36,5 +38,5 @@ export function buildRequestBody(form, preview) {
 
 /** One line per stage of a preview: "backend — 7 فایل". */
 export function stageSummary(stage) {
-  return `${stage.stage} — ${stage.files.length.toLocaleString('fa-IR')} فایل`;
+  return tf('project_builder_stack_files_named', stage.stage, formatNumber(stage.files.length));
 }
