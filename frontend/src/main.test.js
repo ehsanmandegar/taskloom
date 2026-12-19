@@ -20,7 +20,7 @@ test('offers merge request creation only after push and links the result', () =>
 test('restores a saved agent session and lets the user switch recent conversations', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
-  assert.match(source, /taskloom-active-session/);
+  assert.match(source, /\$\{workspaceStorageKey\(\)\}-\$\{workspaceId\}-active-session/);
   assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`,\{headers:authHeaders\(\)\}\)/);
   assert.match(source, /session-picker/);
 });
@@ -132,8 +132,8 @@ test('keeps multiple browser-style workspaces mounted with independent persisted
   const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
 
   assert.match(source, /function TaskWorkspace\(\{workspaceId,onIdentityChange,active\}\)/);
-  assert.match(source, /taskloom-workspaces-v1/);
-  assert.match(source, /taskloom-workspace-\$\{workspaceId\}-state/);
+  assert.match(source, /taskloom-workspaces-v2-.*loadSession\(\)\?\.user\?\.id/);
+  assert.match(source, /\$\{workspaceStorageKey\(\)\}-\$\{workspaceId\}-state/);
   assert.match(source, /workspaces\.map\(item=><div className="workspace-pane"/);
   assert.match(source, /className="tasks-shell" hidden=\{view!=='tasks'\}/);
   assert.match(source, /hidden=\{activeWorkspace!==item\.id\}/);

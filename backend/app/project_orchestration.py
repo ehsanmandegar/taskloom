@@ -23,7 +23,7 @@ from .project_creation_models import (
 )
 from .project_builder import BuildRequest, build, preview
 from .scaffolding import Scaffolder
-from . import paths
+from . import paths, db
 
 
 def _base_dir(config: ProjectCreationConfig) -> Path:
@@ -39,18 +39,19 @@ class OrchestrationError(Exception):
 class ProjectOrchestrationService:
     """Service for orchestrating project creation with progress tracking"""
     
-    def __init__(self, storage_path: Path):
+    def __init__(self, storage_path: Path, register_project=None):
         """Initialize orchestration service
         
         Args:
             storage_path: Directory to store orchestration state
         """
+        self.register_project = register_project
         self.storage_path = storage_path
         self.storage_path.mkdir(parents=True, exist_ok=True)
         self._running_orchestrations: dict[str, bool] = {}
         self.scaffolder = Scaffolder()
     
-    def create_orchestration(self, config: ProjectCreationConfig) -> ProjectCreationOrchestration:
+    def create_orchestration(self, config: ProjectCreationConfig, *, owner: str = "", team_id: str = "") -> ProjectCreationOrchestration:
         """Create a new orchestration
         
         Args:
@@ -61,7 +62,7 @@ class ProjectOrchestrationService:
         """
         session_id = str(uuid.uuid4())
         orchestration = ProjectCreationOrchestration(
-            session_id=session_id,
+            session_id=session_id, owner_user_id=owner, team_id=team_id,
             config=config,
             status="planning"
         )
@@ -233,6 +234,8 @@ class ProjectOrchestrationService:
             else:
                 result = {"status": "skipped"}
             
+            if result.get("status") == "failed":
+                raise OrchestrationError(result.get("error") or "Creation step failed")
             orchestration.mark_step_completed(step.step_id, result)
             
         except Exception as exc:
@@ -258,8 +261,9 @@ class ProjectOrchestrationService:
         if not spec.project_name:
             errors.append("Project name is required")
         
-        if not spec.project_id:
-            errors.append("Project ID is required")
+        for value in [spec.project_id, *spec.enabled_stages]:
+            if not value or value in {".", ".."} or Path(value).name != value or "/" in value or chr(92) in value:
+                errors.append("Invalid project or stage identifier")
         
         if not spec.enabled_stages:
             errors.append("At least one stage must be enabled")
@@ -331,6 +335,11 @@ class ProjectOrchestrationService:
                 stage_dir.mkdir(exist_ok=True)
                 created_dirs.append(str(stage_dir))
         
+        else:
+            for stage in spec.enabled_stages:
+                stage_dir = base_dir / f"{spec.project_id}-{stage}"
+                stage_dir.mkdir(exist_ok=False)
+                created_dirs.append(str(stage_dir))
         return {
             "project_dir": str(project_dir),
             "created_dirs": created_dirs
@@ -371,7 +380,7 @@ class ProjectOrchestrationService:
         # Use scaffolder to generate project structure
         try:
             result = self.scaffolder.scaffold_stage(
-                project_dir=project_dir,
+                project_dir=project_dir if spec.repository_strategy == "monorepo" else base_dir / f"{spec.project_id}-{stage}",
                 stage=stage,
                 technologies=technologies,
                 variables=variables,
@@ -417,12 +426,16 @@ class ProjectOrchestrationService:
         code, output = await command(["git", "add", "."], repo_dir)
         if code == 0:
             code, output = await command(
-                ["git", "commit", "-m", "Initial commit"],
+                ["git", "commit", "--allow-empty", "-m", "Initial commit"],
                 repo_dir
             )
         
-        # Create sandbox branch
-        code, output = await command(["git", "branch", "sandbox"], repo_dir)
+        if code != 0:
+            raise OrchestrationError(f"Initial commit failed: {output}")
+        for branch in ("sandbox", "develop"):
+            code, output = await command(["git", "branch", branch], repo_dir)
+            if code != 0:
+                raise OrchestrationError(f"Could not create {branch}: {output}")
         
         return {
             "repository": str(repo_dir),
@@ -442,7 +455,6 @@ class ProjectOrchestrationService:
         spec = orchestration.config.specification
         
         # Store results
-        orchestration.created_project_id = spec.project_id
         
         # Find root path from directory creation step
         for step in orchestration.steps:
@@ -456,6 +468,10 @@ class ProjectOrchestrationService:
                 stage = step.stage or "root"
                 orchestration.created_repositories[stage] = step.result.get("repository", "")
         
+        if not self.register_project:
+            raise OrchestrationError("Project registration is not configured.")
+        self.register_project(orchestration)
+        orchestration.created_project_id = spec.project_id
         return {
             "project_id": spec.project_id,
             "registered": True
@@ -487,6 +503,11 @@ class ProjectOrchestrationService:
         Raises:
             OrchestrationError: If orchestration not found
         """
+        if db.is_enabled():
+            data = db.load_draft("creation", session_id)
+            if data is None:
+                raise OrchestrationError("Creation not found.")
+            return ProjectCreationOrchestration.model_validate(data)
         path = self._orchestration_path(session_id)
         if not path.exists():
             raise OrchestrationError(f"Orchestration {session_id} not found")
@@ -601,6 +622,9 @@ class ProjectOrchestrationService:
         Args:
             orchestration: Orchestration to save
         """
+        if db.is_enabled():
+            db.save_draft("creation", orchestration.session_id, orchestration.model_dump(mode="json"))
+            return
         path = self._orchestration_path(orchestration.session_id)
         path.write_text(
             orchestration.model_dump_json(indent=2),

@@ -745,11 +745,13 @@ def _link_project(team_id: str, project_id: str) -> dict[str, Any]:
         return {"team_id": team_id, "project_id": project_id}
     now = _now()
     if db.is_enabled():
-        db.execute(
+        inserted = db.query_one(
             "INSERT INTO team_projects (team_id, project_id, created_at) VALUES (%s, %s, %s) "
-            "ON CONFLICT (project_id) DO NOTHING",
-            (team_id, project_id, now),
+            "ON CONFLICT (project_id) DO NOTHING RETURNING project_id",
+            (team_id, project_id, now), write=True,
         )
+        if not inserted and _project_team(project_id) != team_id:
+            raise HTTPException(409, "Project already assigned.")
         return {"team_id": team_id, "project_id": project_id}
     def write(state):
         if any(link.get("project_id") == project_id for link in state["team_projects"]):
@@ -1790,6 +1792,13 @@ def delete_team_assignment(team_id: str, assignment_id: str, request: Request) -
 def team_projects(team_id: str, request: Request) -> list[dict[str, Any]]:
     _require_team_admin(require_session(request), team_id)
     return _list_team_projects(team_id)
+
+
+@router.get("/admin/project-teams")
+def project_teams(_: dict = Depends(require_super_admin)):
+    if db.is_enabled():
+        return _db_rows("SELECT project_id, team_id FROM team_projects")
+    return _file_read(lambda state: deepcopy(state["team_projects"]))
 
 
 @router.post("/team/{team_id}/projects", status_code=201)

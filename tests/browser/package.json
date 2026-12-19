@@ -1,0 +1,36 @@
+{
+  "name": "taskloomtest",
+  "version": "1.0.0",
+  "type": "module",
+  "main": "index.js",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --ui",
+    "test:headed": "playwright test --headed",
+    "test:debug": "playwright test --debug",
+    "test:report": "playwright show-report",
+    "test:summary": "node generate-report.js",
+    "test:app": "playwright test tests/app.spec.js",
+    "test:api": "playwright test tests/api.spec.js",
+    "test:interaction": "playwright test tests/ui-interaction.spec.js",
+    "test:performance": "playwright test tests/performance.spec.js",
+    "test:workflow": "playwright test tests/complete-workflow.spec.js",
+    "test:workflow:ui": "playwright test tests/complete-workflow.spec.js --ui",
+    "test:workflow:headed": "playwright test tests/complete-workflow.spec.js --headed",
+    "test:workflow:debug": "playwright test tests/complete-workflow.spec.js --debug",
+    "test:real": "playwright test tests/real-user-test.spec.js --headed --workers=1",
+    "test:real:slow": "playwright test tests/real-user-test.spec.js --headed --workers=1 --timeout=120000",
+    "test:sdlc": "playwright test tests/sdlc-platform-test.spec.js --headed --workers=1",
+    "test:sdlc:all": "playwright test tests/sdlc-platform-test.spec.js",
+    "test:sdlc:flow": "playwright test tests/sdlc-complete-flow.spec.js --headed --workers=1 --timeout=600000",
+    "test:sdlc:flow:full": "playwright test tests/sdlc-complete-flow.spec.js --headed --workers=1 --timeout=600000 --retries=0"
+  },
+  "keywords": ["playwright", "testing", "taskloom", "e2e"],
+  "author": "",
+  "license": "ISC",
+  "description": "End-to-end tests for TaskLoom application using Playwright",
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "playwright": "^1.65.2"
+  }
+}

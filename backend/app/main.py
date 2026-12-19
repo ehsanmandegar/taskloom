@@ -527,12 +527,38 @@ async def list_tasks(http_request: Request = None):
     ]
 
 
+def _workspace_access(request: Request, project_path: str):
+    """Keep standalone repositories usable, protect folders registered with SDLC."""
+    session = _task_session(request)
+    if not session or session["user"].get("is_super_admin"):
+        return
+    target = Path(paths.resolve(project_path)).expanduser().resolve()
+    for project in sdlc_project_manager.list_projects():
+        for stage in set(project.agents) | set(project.workflow.stages):
+            folder = project.stage_path(stage)
+            if not folder:
+                continue
+            root = Path(paths.resolve(folder)).expanduser().resolve()
+            if target == root or root in target.parents or target in root.parents:
+                if not accounts.can_access_project(session["user"], project.id):
+                    raise HTTPException(403, "Workspace outside your project scope.")
+                break
+
+
 @app.get("/api/profiles", response_model=list[ProjectProfile])
-async def list_profiles():
+async def list_profiles(request: Request):
+    session = _task_session(request)
+    if session and db.is_enabled():
+        rows = db.query_all("SELECT payload FROM workspace_profiles WHERE owner_id=%s ORDER BY lower(name)",
+                            (session["user"]["id"],))
+        profiles = [ProjectProfile.model_validate(row["payload"]) for row in rows]
+        for profile in profiles:
+            profile.project_path = paths.resolve(profile.project_path)
+        return profiles
     return sorted(load_profiles().values(), key=lambda profile: profile.name.casefold())
 
 
-@app.get("/api/branches")
+@app.get("/api/branches", dependencies=[Depends(_workspace_access)])
 async def list_branches(project_path: str):
     try:
         return await git_branches(repository(project_path))
@@ -540,7 +566,7 @@ async def list_branches(project_path: str):
         raise HTTPException(409, str(exc)) from exc
 
 
-@app.get("/api/workspace/tree")
+@app.get("/api/workspace/tree", dependencies=[Depends(_workspace_access)])
 async def project_file_tree(project_path: str):
     try:
         repo = repository(project_path)
@@ -549,7 +575,7 @@ async def project_file_tree(project_path: str):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.get("/api/workspace/file")
+@app.get("/api/workspace/file", dependencies=[Depends(_workspace_access)])
 async def project_file(project_path: str, path: str):
     try:
         return await workspace_file(repository(project_path), path)
@@ -557,7 +583,7 @@ async def project_file(project_path: str, path: str):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.get("/api/workspace/raw")
+@app.get("/api/workspace/raw", dependencies=[Depends(_workspace_access)])
 async def project_raw_file(project_path: str, path: str):
     try:
         file_path, media_type = workspace_preview_path(repository(project_path), path)
@@ -569,7 +595,7 @@ async def project_raw_file(project_path: str, path: str):
         raise HTTPException(422, str(exc)) from exc
 
 
-@app.get("/api/workspace/changes")
+@app.get("/api/workspace/changes", dependencies=[Depends(_workspace_access)])
 async def project_git_changes(project_path: str):
     try:
         return {"changes": await workspace_changes(repository(project_path))}
@@ -579,7 +605,7 @@ async def project_git_changes(project_path: str):
         raise HTTPException(409, str(exc)) from exc
 
 
-@app.get("/api/workspace/diff")
+@app.get("/api/workspace/diff", dependencies=[Depends(_workspace_access)])
 async def project_file_diff(project_path: str, path: str, previous_path: str | None = None):
     try:
         return await workspace_diff(repository(project_path), path, previous_path)
@@ -588,7 +614,8 @@ async def project_file_diff(project_path: str, path: str, previous_path: str | N
 
 
 @app.post("/api/branches/switch")
-async def switch_branch(request: BranchSwitchRequest):
+async def switch_branch(request: BranchSwitchRequest, http_request: Request):
+    _workspace_access(http_request, request.project_path)
     try:
         repo = repository(request.project_path)
     except ValueError as exc:
@@ -616,9 +643,18 @@ async def switch_branch(request: BranchSwitchRequest):
 
 
 @app.put("/api/profiles/{name}", response_model=ProjectProfile)
-async def put_profile(name: str, profile: ProjectProfile):
+async def put_profile(name: str, profile: ProjectProfile, request: Request):
+    session = _task_session(request)
     if name != profile.name:
         raise HTTPException(422, "Profile name in URL and body must match")
+    if session and db.is_enabled():
+        _workspace_access(request, profile.project_path)
+        payload = profile.model_dump(mode="json")
+        payload["project_path"] = paths.portable(profile.project_path)
+        db.execute("""INSERT INTO workspace_profiles(owner_id,name,payload) VALUES (%s,%s,%s)
+                      ON CONFLICT (owner_id,name) DO UPDATE SET payload=EXCLUDED.payload""",
+                   (session["user"]["id"], name, db.Json(payload)))
+        return profile
     profiles = load_profiles()
     profiles[name] = profile
     save_profiles(profiles)
@@ -626,7 +662,13 @@ async def put_profile(name: str, profile: ProjectProfile):
 
 
 @app.delete("/api/profiles/{name}", status_code=204)
-async def delete_profile(name: str):
+async def delete_profile(name: str, request: Request):
+    session = _task_session(request)
+    if session and db.is_enabled():
+        if not db.query_one("DELETE FROM workspace_profiles WHERE owner_id=%s AND name=%s RETURNING name",
+                            (session["user"]["id"], name), write=True):
+            raise HTTPException(404, "Project profile not found")
+        return
     profiles = load_profiles()
     if name not in profiles:
         raise HTTPException(404, "Project profile not found")
@@ -637,6 +679,8 @@ async def delete_profile(name: str):
 @app.post("/api/tasks", response_model=TaskState, status_code=202)
 async def create_task(request: TaskRequest, http_request: Request = None):
     session = _task_session(http_request)
+    if session:
+        _workspace_access(http_request, request.project_path)
     try:
         repo = repository(request.project_path)
     except ValueError as exc:
@@ -698,7 +742,8 @@ async def create_task(request: TaskRequest, http_request: Request = None):
 
 
 @app.post("/api/test-setup")
-async def run_manual_test_setup(request: TestSetupRequest):
+async def run_manual_test_setup(request: TestSetupRequest, http_request: Request):
+    _workspace_access(http_request, request.project_path)
     if not request.confirm_test_database:
         raise HTTPException(422, "Confirm that this is a disposable local test database before running setup")
     try:
@@ -1267,6 +1312,11 @@ def _creation_team(request: Request) -> str | None:
 
 
 def _save_new_project(project: SDLCProjectConfig, team_id: str | None):
+    if sdlc_project_manager.get_project(project.id):
+        raise HTTPException(409, "Project already exists.")
+    if team_id and db.is_enabled():
+        sdlc_project_manager.save_project(project, new_team=team_id)
+        return
     sdlc_project_manager.save_project(project)
     if team_id:
         accounts._link_project(team_id, project.id)
@@ -2610,16 +2660,14 @@ async def respond_to_human_intervention(
     session = _require_sdlc_session(request)
     if session:
         project_id, stage_id = None, None
-        pending_file = sdlc_task_manager.inbox_dir / "pending" / f"{intervention_id}.json"
-        try:
-            pending = json.loads(pending_file.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            pending = None
-        if isinstance(pending, dict):
-            stage_id = (pending.get("context") or {}).get("stage") or pending.get("requesting_agent")
-            task = await sdlc_task_manager.load_task(str(pending.get("task_id") or ""))
-            if task:
-                project_id = task.project_config_id
+        pending = next((item for item in sdlc_task_manager.list_pending_interventions()
+                        if item.id == intervention_id), None)
+        if not pending:
+            raise HTTPException(404, "Intervention not found or already answered.")
+        stage_id = pending.context.get("stage") or pending.requesting_agent
+        task = await sdlc_task_manager.load_task(pending.task_id)
+        if task:
+            project_id = task.project_config_id
         allowed = (
             accounts.has_permission(session["user"], "human_intervention.respond",
                                     project_id=project_id, stage_id=stage_id)
@@ -3547,12 +3595,49 @@ def get_conversation_service() -> ConversationService:
         _conversation_service = ConversationService(storage_path)
     return _conversation_service
 
+def _register_created_project(job):
+    spec = job.config.specification
+    root = Path(job.created_root_path)
+    if job.team_id:
+        user = accounts.get_user(job.owner_user_id)
+        if not user or not user.get("is_active") or not any(
+            row["team_id"] == job.team_id and row["membership_role"] == "team_admin"
+            for row in accounts.list_team_memberships(job.owner_user_id)
+        ):
+            raise RuntimeError("Project administrator no longer active.")
+    mono = spec.repository_strategy == "monorepo"
+    project = SDLCProjectConfig(
+        id=spec.project_id, name=spec.project_name, description=spec.description,
+        repository_strategy="monorepo" if mono else "multi_repository",
+        workflow=ProjectWorkflowConfig(stages=spec.enabled_stages),
+        agents={stage: AgentConfig(enabled=True, project_path=str(
+            root / stage if mono else root.parent / f"{spec.project_id}-{stage}"
+        )) for stage in spec.enabled_stages},
+    )
+    if mono:
+        project.monorepo.workspace_root = str(root)
+    _save_new_project(project, job.team_id or None)
+
+
+def _check_creation(request: Request, session_id: str):
+    session = _require_team_admin(request)
+    if session:
+        try:
+            job = get_orchestration_service().get_orchestration(session_id)
+        except OrchestrationError as exc:
+            raise HTTPException(404, "Creation not found.") from exc
+        if job.owner_user_id != session["user"]["id"] or not any(
+            m["team_id"] == job.team_id and m["membership_role"] == "team_admin" for m in session["memberships"]
+        ):
+            raise HTTPException(403, "Private creation.")
+
+
 def get_orchestration_service() -> ProjectOrchestrationService:
     """Get or create orchestration service"""
     global _orchestration_service
     if _orchestration_service is None:
         storage_path = Path("data/orchestrations")
-        _orchestration_service = ProjectOrchestrationService(storage_path)
+        _orchestration_service = ProjectOrchestrationService(storage_path, _register_created_project)
     return _orchestration_service
 
 
@@ -3707,7 +3792,8 @@ async def get_stage_technologies(stage: str):
 @app.post("/api/project-creation/create")
 async def create_project_from_conversation(body: FinalizeConfigurationRequest, request: Request):
     """Create project from finalized configuration with orchestration"""
-    _require_team_admin(request)
+    session = _require_team_admin(request)
+    team_id = _creation_team(request)
     try:
         config = body.config
         spec = config.specification
@@ -3720,7 +3806,12 @@ async def create_project_from_conversation(body: FinalizeConfigurationRequest, r
         
         # Create orchestration
         service = get_orchestration_service()
-        orchestration = service.create_orchestration(config)
+        await get_orchestration_service()._validate(config)
+        if sdlc_project_manager.get_project(spec.project_id):
+            raise HTTPException(409, "Project already exists.")
+        orchestration = service.create_orchestration(
+            config, owner=session["user"]["id"] if session else "", team_id=team_id or ""
+        )
         
         # Start execution in background
         asyncio.create_task(service.execute_orchestration(orchestration.session_id))
@@ -3734,6 +3825,8 @@ async def create_project_from_conversation(body: FinalizeConfigurationRequest, r
         
     except HTTPException:
         raise
+    except OrchestrationError as exc:
+        raise HTTPException(422, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(500, f"Failed to create project: {exc}")
 
@@ -3741,7 +3834,7 @@ async def create_project_from_conversation(body: FinalizeConfigurationRequest, r
 @app.get("/api/project-creation/progress/{session_id}")
 async def get_creation_progress(session_id: str, request: Request):
     """Get project creation progress"""
-    _require_team_admin(request)
+    _check_creation(request, session_id)
     try:
         service = get_orchestration_service()
         orchestration = service.get_orchestration(session_id)
@@ -3789,7 +3882,7 @@ async def get_creation_progress(session_id: str, request: Request):
 @app.get("/api/project-creation/progress/{session_id}/stream")
 async def stream_creation_progress(session_id: str, request: Request):
     """Stream project creation progress via SSE"""
-    _require_team_admin(request)
+    _check_creation(request, session_id)
     try:
         service = get_orchestration_service()
         
@@ -3812,7 +3905,7 @@ async def stream_creation_progress(session_id: str, request: Request):
 @app.post("/api/project-creation/cancel/{session_id}")
 async def cancel_creation(session_id: str, request: Request):
     """Cancel an ongoing project creation"""
-    _require_team_admin(request)
+    _check_creation(request, session_id)
     try:
         service = get_orchestration_service()
         cancelled = service.cancel_orchestration(session_id)

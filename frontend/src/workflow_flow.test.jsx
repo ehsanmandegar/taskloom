@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from './i18n';
 import { afterEach, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import WorkflowFlow from './workflow_flow.jsx';
@@ -17,7 +18,7 @@ it('updates the chart when the approval settings and selected stages change', ()
 });
 
 it('lets mouse and keyboard users inspect each decision', () => {
-  render(<WorkflowFlow workflow={workflow} t={key => key} />);
+  render(<WorkflowFlow workflow={workflow} t={key => key.startsWith('workflow_flow_') ? t(key, 'fa') : key} />);
   const finalReview = screen.getByRole('button', { name: 'تأیید نهایی انسانی' });
   fireEvent.keyDown(finalReview, { key: 'Enter' });
   expect(finalReview.getAttribute('aria-pressed')).toBe('true');

@@ -1,4 +1,5 @@
 import React from 'react';
+import { t as translate } from './i18n';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectStageReviews, ReviewQueue, StageReviewDecision } from './stage_reviews.jsx';
@@ -9,7 +10,7 @@ const catalog = [
   { id: 'backend', name: 'Backend' },
   { id: 'pm', name: 'PM' },
 ];
-const t = key => ({ stage_name_n8n: 'n8n', stage_name_backend: 'Backend' })[key] || key;
+const t = key => ({ stage_name_n8n: 'n8n', stage_name_backend: 'Backend' })[key] || translate(key, 'fa');
 
 afterEach(() => {
   cleanup();

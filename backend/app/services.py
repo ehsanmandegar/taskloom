@@ -2009,11 +2009,11 @@ class SDLCProjectManager:
             return token_for(self.secrets)
         return token
 
-    def _write_project(self, project: SDLCProjectConfig) -> None:
+    def _write_project(self, project: SDLCProjectConfig, *, new_team: str | None = None) -> None:
         project = _portable_project_paths(project)
         if db.is_enabled():
             try:
-                db.upsert_project(project.model_dump(mode="json"))
+                db.upsert_project(project.model_dump(mode="json"), new_team=new_team)
             except Exception as e:
                 raise RuntimeError(f"Could not save project {project.id}: {e}") from e
             return
@@ -2079,11 +2079,11 @@ class SDLCProjectManager:
                 print(f"[SDLC] Moved GitHub token(s) of project {project.id} into the secret store", flush=True)
             self.projects[project.id] = project
 
-    def save_project(self, project: SDLCProjectConfig) -> None:
+    def save_project(self, project: SDLCProjectConfig, *, new_team: str | None = None) -> None:
         """Save project configuration to disk (tokens go to the secret store, not the file)."""
         self._apply_stage_catalog(project)
         self._move_tokens_to_store(project)
-        self._write_project(project)
+        self._write_project(project, new_team=new_team)
         self.projects[project.id] = project
 
     def get_project(self, project_id: str) -> Optional[SDLCProjectConfig]:
@@ -2862,6 +2862,8 @@ class SDLCTaskManager:
         task.updated_at = datetime.now(timezone.utc)
         # Save first: if this conflicts, the caller retries and no orphan inbox item is left behind.
         await self.save_task(task)
+        if db.is_enabled():
+            return intervention.id
         pending = self.inbox_dir / "pending"
         pending.mkdir(parents=True, exist_ok=True)
         (pending / f"{intervention.id}.json").write_text(
@@ -2917,7 +2919,7 @@ class SDLCTaskManager:
             item.response = feedback
             item.responded_at = datetime.now(timezone.utc)
             source = pending / f"{item.id}.json"
-            if source.exists():
+            if not db.is_enabled() and source.exists():
                 resolved.mkdir(parents=True, exist_ok=True)
                 (resolved / f"{item.id}.json").write_text(
                     json.dumps(item.model_dump(), indent=2, ensure_ascii=False, default=str), encoding="utf-8")
@@ -2944,7 +2946,7 @@ class SDLCTaskManager:
                 return False
         elif not (task_dir / "task.json").exists():
             return False
-        for folder in ("pending", "resolved"):
+        for folder in (() if db.is_enabled() else ("pending", "resolved")):
             for item in (self.inbox_dir / folder).glob("*.json"):
                 try:
                     if json.loads(item.read_text(encoding="utf-8")).get("task_id") == task_id:
@@ -3005,34 +3007,48 @@ class SDLCTaskManager:
         """Record a human answer and resume the workflow accordingly."""
         if self.read_only and not self.claim_data_dir():
             raise ValueError(f"Another Taskloom server owns {self.data_dir}; answer from that server")
-        pending_file = self.inbox_dir / "pending" / f"{intervention_id}.json"
-        # Claim the item atomically so a double click (or a second server) cannot answer it twice.
-        claimed = pending_file.with_name(f"{intervention_id}.{uuid.uuid4().hex}.claimed")
-        try:
-            os.rename(pending_file, claimed)
-        except OSError:
-            return False
-        try:
-            intervention = HumanIntervention(**json.loads(claimed.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError, ValueError) as exc:
-            print(f"Error reading intervention {intervention_id}: {exc}")
-            os.rename(claimed, pending_file)
-            return False
+        if db.is_enabled():
+            # The version check in save_task wins before any workflow side effects run.
+            pending = next((i for i in self.list_pending_interventions() if i.id == intervention_id), None)
+            if not pending:
+                return False
+            task = await self.load_task(pending.task_id)
+            if not task or task.stage_review:
+                return False
+            intervention = next((i for i in task.human_interventions
+                                 if i.id == intervention_id and i.status == "pending"), None)
+            if not intervention:
+                return False
+        else:
+            pending_file = self.inbox_dir / "pending" / f"{intervention_id}.json"
+            # Claim the item atomically so a double click (or a second server) cannot answer it twice.
+            claimed = pending_file.with_name(f"{intervention_id}.{uuid.uuid4().hex}.claimed")
+            try:
+                os.rename(pending_file, claimed)
+            except OSError:
+                return False
+            try:
+                intervention = HumanIntervention(**json.loads(claimed.read_text(encoding="utf-8")))
+            except (OSError, json.JSONDecodeError, ValueError) as exc:
+                print(f"Error reading intervention {intervention_id}: {exc}")
+                os.rename(claimed, pending_file)
+                return False
 
-        task = await self.load_task(intervention.task_id)
-        if task and task.stage_review:
-            os.rename(claimed, pending_file)
-            return False
+            task = await self.load_task(intervention.task_id)
+            if task and task.stage_review:
+                os.rename(claimed, pending_file)
+                return False
 
         intervention.response = response.strip()
         intervention.responded_at = datetime.now(timezone.utc)
         intervention.status = "responded"
-        resolved = self.inbox_dir / "resolved"
-        resolved.mkdir(parents=True, exist_ok=True)
-        (resolved / f"{intervention_id}.json").write_text(
-            json.dumps(intervention.model_dump(), indent=2, ensure_ascii=False, default=str), encoding="utf-8"
-        )
-        claimed.unlink()
+        if not db.is_enabled():
+            resolved = self.inbox_dir / "resolved"
+            resolved.mkdir(parents=True, exist_ok=True)
+            (resolved / f"{intervention_id}.json").write_text(
+                json.dumps(intervention.model_dump(), indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+            )
+            claimed.unlink()
 
         if not task:
             return True

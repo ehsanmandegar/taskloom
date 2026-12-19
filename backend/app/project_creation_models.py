@@ -227,6 +227,8 @@ class ProjectCreationOrchestration(BaseModel):
     updated_at: datetime = Field(default_factory=lambda: datetime.now())
     
     # Results
+    owner_user_id: str = ""
+    team_id: str = ""
     created_project_id: str = ""
     created_root_path: str = ""
     created_repositories: dict[str, str] = Field(default_factory=dict)  # stage -> path

@@ -301,6 +301,10 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
     () => projects.filter(project => !linkedProjects.some(link => link.project_id === project.id)),
     [projects, linkedProjects],
   );
+  const [projectTeams, setProjectTeams] = useState(null);
+  const [unowned, setUnowned] = useState([]);
+  const [draftId, setDraftId] = useState('');
+  const [newOwner, setNewOwner] = useState('');
   const managerOptions = useMemo(() => {
     if (!managerEdit) return adminUsers;
     if (!managerEdit.owner_user_id || adminUsers.some(user => user.id === managerEdit.owner_user_id)) return adminUsers;
@@ -340,6 +344,37 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
     if (preferredId) setTeamId(preferredId);
     else if (rows.length && !rows.some(row => row.id === teamId)) setTeamId(rows[0].id);
     return rows;
+  }
+
+  useEffect(() => {
+    if (!superAdmin || tab !== 'users') return;
+    let active = true;
+    authJson('/api/admin/unowned-conversations')
+      .then(rows => { if (active) setUnowned(rows); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [superAdmin, tab]);
+
+  useEffect(() => {
+    if (!superAdmin || tab !== 'projects') return;
+    let active = true;
+    authJson('/api/admin/project-teams').then(rows => { if (active) setProjectTeams(rows); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [superAdmin, tab, projects]);
+
+  async function assignConversation(event) {
+    event.preventDefault();
+    const user = adminUsers.find(u => u.id === newOwner);
+    const item = unowned.find(row => row.id === draftId);
+    if (!user || !item || !await confirmDialog(tf('assign_chat_confirm', item.title, user.username))) return;
+    try {
+      await authJson('/api/admin/unowned-conversations/' + encodeURIComponent(draftId) + '/' + newOwner, {method: 'PUT'});
+      setUnowned(rows => rows.filter(row => row.id !== draftId));
+      setDraftId('');
+      setNewOwner('');
+      setNotice(t('assign_chat_done'));
+    } catch (err) { setError(err.message); }
   }
 
   function refreshAdminUsers() {
@@ -636,7 +671,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       await authJson(`/api/team/${teamId}/projects`, json({ project_id: projectToLink }));
       setProjectToLink('');
       setNotice(t('team_project_connected'));
-      await reload();
+      if (superAdmin) setProjectTeams(await authJson('/api/admin/project-teams'));
+      else await reload();
     } catch (err) {
       setError(err.message);
     }
@@ -754,6 +790,23 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
 
       {superAdmin && tab === 'users' && (
         <section className="team-admin-grid">
+          {unowned.length > 0 && <form className="team-admin-card team-admin-wide" onSubmit={assignConversation}>
+            <h2>{t('assign_chat')} ({unowned.length})</h2>
+            <label>{t('assign_chat_select')}
+              <select required value={draftId} onChange={event => setDraftId(event.target.value)}>
+                <option value="">—</option>
+                {unowned.map(row => <option key={row.id} value={row.id}>{row.title} · {row.id}</option>)}
+              </select>
+            </label>
+            <label>{t('team_user')}
+              <select required value={newOwner} onChange={event => setNewOwner(event.target.value)}>
+                <option value="">—</option>
+                {adminUsers.filter(user => user.is_active && !user.is_super_admin).map(user =>
+                  <option value={user.id} key={user.id}>{user.username}</option>)}
+              </select>
+            </label>
+            <button className="sdlc-btn sdlc-btn-primary" disabled={!draftId || !newOwner}>{t('assign_chat')}</button>
+          </form>}
           <div className="team-admin-card team-admin-wide">
             <h2><UserRound size={17}/>{t('team_users_title')}<InfoHint className="team-admin-title-hint" label={t('team_users_title')}>{t('team_users_unique_note')}</InfoHint></h2>
             <div className="team-admin-table">
@@ -913,13 +966,29 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
 
       {superAdmin && tab === 'projects' && (
         <section className="team-admin-grid">
+          {projectTeams && projects.some(p => !projectTeams.some(row => row.project_id === p.id)) &&
+            <form className="team-admin-card" onSubmit={linkProject}>
+              <h2>{t('team_connect_project')}</h2>
+              <label>{t('project')}<select required value={projectToLink} onChange={event => setProjectToLink(event.target.value)}>
+                <option value="">—</option>
+                {projects.filter(p => !projectTeams.some(row => row.project_id === p.id)).map(p =>
+                  <option value={p.id} key={p.id}>{p.name}</option>)}
+              </select></label>
+              <label>{t('team_team_name')}<select required value={teamId} onChange={event => setTeamId(event.target.value)}>
+                <option value="">—</option>
+                {teams.filter(row => row.is_active).map(row => <option value={row.id} key={row.id}>{row.name}</option>)}
+              </select></label>
+              <button className="sdlc-btn sdlc-btn-primary" disabled={!teamId || !projectToLink}>{t('team_connect_to_team')}</button>
+            </form>}
           <div className="team-admin-card team-admin-wide">
             <h2><Folder size={17}/>{t('team_system_projects')}</h2>
             <div className="team-admin-table">
               <div className="team-admin-row team-admin-row-projects-readonly team-admin-row-head"><span>{t('create_task_step_project')}</span><span>{t('release_table_col_id')}</span></div>
               {projects.map(project => (
                 <div className="team-admin-row team-admin-row-projects-readonly" key={project.id}>
-                  <span>{project.name || project.id}</span>
+                  <span>{project.name || project.id}
+                    <small>{teams.find(team => team.id === projectTeams?.find(row => row.project_id === project.id)?.team_id)?.name || '—'}</small>
+                  </span>
                   <span dir="ltr">{project.id}</span>
                 </div>
               ))}
@@ -931,11 +1000,11 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
 
       {!superAdmin && team && tab === 'projects' && (
         <section className="team-admin-grid">
-          <form className="team-admin-card" onSubmit={linkProject}>
+          {availableProjects.length > 0 && <form className="team-admin-card" onSubmit={linkProject}>
             <h2><Plus size={17}/>{t('team_connect_project')}<InfoHint className="team-admin-title-hint" label={t('team_connect_project')}>{t('team_single_team_only')}</InfoHint></h2>
             <label>{t('create_task_step_project')}<select value={projectToLink} onChange={event => setProjectToLink(event.target.value)}><option value="">{t('select_project')}</option>{availableProjects.map(project => <option key={project.id} value={project.id}>{project.name || project.id}</option>)}</select></label>
             <button className="sdlc-btn sdlc-btn-primary" disabled={!projectToLink || loading}><Link2 size={15}/>{t('team_connect_to_team')}</button>
-          </form>
+          </form>}
           <div className="team-admin-card">
             <h2><Folder size={17}/>{t('team_team_projects')}</h2>
             <div className="team-admin-table">

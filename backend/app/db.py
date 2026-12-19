@@ -317,6 +317,13 @@ _SCHEMA_STATEMENTS = [
         ('team.settings.manage', 'مدیریت تنظیمات تیم', 'ویرایش مشخصات تیم', 'team'),
         ('release.manage', 'مدیریت انتشار', 'تأیید و انتشار نسخه', 'release')
        ON CONFLICT (key) DO NOTHING""",
+    """CREATE TABLE IF NOT EXISTS releases (
+        id text PRIMARY KEY, payload jsonb NOT NULL, created_at timestamptz NOT NULL
+    )""",
+    """CREATE TABLE IF NOT EXISTS workspace_profiles (
+        owner_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+        name text NOT NULL, payload jsonb NOT NULL, PRIMARY KEY(owner_id,name)
+    )""",
     """CREATE TABLE IF NOT EXISTS conversation_drafts (
         kind text NOT NULL, id text NOT NULL, owner_id text NOT NULL,
         project_id text NOT NULL, payload jsonb NOT NULL,
@@ -368,10 +375,11 @@ def load_projects() -> list[dict[str, Any]]:
         return [dict(row["payload"]) for row in cur.fetchall()]
 
 
-def upsert_project(payload: dict[str, Any]) -> None:
+def upsert_project(payload: dict[str, Any], *, new_team: str | None = None) -> None:
     ensure_schema()
     with _cursor() as cur:
-        cur.execute(_PROJECT_UPSERT, (
+        sql = _PROJECT_UPSERT.split("ON CONFLICT")[0] if new_team else _PROJECT_UPSERT
+        cur.execute(sql, (
             payload["id"], payload.get("name") or payload["id"], payload.get("description") or "",
             bool(payload.get("enabled", True)), bool(payload.get("sdlc_enabled", True)),
             payload.get("repository_strategy") or "multi_repository",
@@ -379,6 +387,8 @@ def upsert_project(payload: dict[str, Any]) -> None:
             Json(payload.get("monorepo") or {}), Json(payload.get("ai_settings") or {}),
             Json(payload.get("model_settings") or {}), Json(payload),
         ))
+        if new_team:
+            cur.execute("INSERT INTO team_projects (team_id, project_id) VALUES (%s, %s)", (new_team, payload["id"]))
 
 
 def delete_project(project_id: str) -> None:

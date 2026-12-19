@@ -59,6 +59,7 @@ describe('shared workflow stages', () => {
 
 describe('SDLC roles page', () => {
   it('creates a shared role and displays it after reopening the page', async () => {
+    const english = key => t(key, 'en');
     const saved = [...DEFAULT_STAGE_CATALOG];
     fetch.mockImplementation(async (url, options) => {
       expect(url).toBe('/api/sdlc/stages');
@@ -70,8 +71,8 @@ describe('SDLC roles page', () => {
       return { ok: true, json: async () => [...saved] };
     });
 
-    const page = render(<SdlcRoles t={t} />);
-    await screen.findByRole('heading', { name: t('stage_name_analysis') });
+    const page = render(<SdlcRoles t={english} />);
+    await screen.findByRole('heading', { name: english('stage_name_analysis') });
     fireEvent.click(screen.getByRole('button', { name: 'Add role' }));
     fireEvent.change(screen.getByLabelText('Display name'), { target: { value: 'Design Review' } });
     fireEvent.change(screen.getByLabelText('English identifier'), { target: { value: 'design-review' } });
@@ -87,7 +88,7 @@ describe('SDLC roles page', () => {
     });
     expect(screen.getByRole('status').textContent).toContain('Design Review');
     page.unmount();
-    render(<SdlcRoles t={t} />);
+    render(<SdlcRoles t={english} />);
     await screen.findByRole('heading', { name: 'Design Review' });
   });
 });

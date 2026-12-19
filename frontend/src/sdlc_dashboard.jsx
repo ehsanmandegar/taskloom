@@ -1145,7 +1145,7 @@ export default function SDLCDashboard() {
         </button>
         <button className={`sdlc-tab ${activeTab === 'reviews' ? 'active' : ''}`} onClick={() => setActiveTab('reviews')}>
           <Eye size={16} /> {t('stage_reviews_title')}</button>
-        {canManageProjects && (
+        {!hasSession && canManageProjects && (
           <button className={`sdlc-tab ${activeTab === 'review-members' ? 'active' : ''}`} onClick={() => setActiveTab('review-members')}>
             <Users size={16} /> {t('team_members_and_roles')}</button>
         )}

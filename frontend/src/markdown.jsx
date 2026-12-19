@@ -1,4 +1,5 @@
-import React from 'react';
+import React, {useEffect, useState} from 'react';
+import {authHeaders} from './auth.js';
 import {resolveMarkdownAsset} from './preview.js';
 
 const inlineToken=/(!?\[[^\]]*\]\([^)]+\)|`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|~~[^~\n]+~~|\*[^*\n]+\*|_[^_\n]+_)/g;
@@ -10,6 +11,24 @@ function safeExternalUrl(value,image=false){
   return '';
 }
 
+export function PrivateAsset({src, pdf, ...props}) {
+  const [asset, setAsset] = useState(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    let url;
+    fetch(src, {headers: authHeaders(), signal: controller.signal})
+      .then(response => response.ok ? response.blob() : null)
+      .then(blob => {
+        if (!blob || controller.signal.aborted) return;
+        url = URL.createObjectURL(blob);
+        setAsset({src, url});
+      }).catch(() => setAsset(null));
+    return () => { controller.abort(); if (url) URL.revokeObjectURL(url); };
+  }, [src]);
+  if (asset?.src !== src) return null;
+  return pdf ? <iframe sandbox="" {...props} src={asset.url}/> : <img {...props} src={asset.url}/>;
+}
+
 function inlineMarkdown(text,keyPrefix,assetUrlFor){
   const nodes=[],matches=[...String(text).matchAll(inlineToken)];let cursor=0;
   matches.forEach((match,index)=>{
@@ -17,7 +36,8 @@ function inlineMarkdown(text,keyPrefix,assetUrlFor){
     const token=match[0],key=`${keyPrefix}-${index}`;
     if(token.startsWith('![')){
       const parsed=token.match(/^!\[([^\]]*)\]\(([^)]+)\)$/),src=parsed&&(safeExternalUrl(parsed[2],true)||assetUrlFor?.(parsed[2]));
-      nodes.push(src?<img className="markdown-inline-image" src={src} alt={parsed[1]} loading="lazy" key={key}/>:<span key={key}>{parsed?.[1]||token}</span>);
+      const Image = safeExternalUrl(parsed?.[2] || '', true) ? 'img' : PrivateAsset;
+      nodes.push(src?<Image className="markdown-inline-image" src={src} alt={parsed[1]} loading="lazy" key={key}/>:<span key={key}>{parsed?.[1]||token}</span>);
     }else if(token.startsWith('[')){
       const parsed=token.match(/^\[([^\]]*)\]\(([^)]+)\)$/),href=parsed&&safeExternalUrl(parsed[2]);
       nodes.push(href?<a href={href} target={/^https?:/i.test(href)?'_blank':undefined} rel="noreferrer" key={key}>{parsed[1]}</a>:<span key={key}>{parsed?.[1]||token}</span>);
