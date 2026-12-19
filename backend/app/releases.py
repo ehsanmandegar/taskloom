@@ -11,7 +11,7 @@ merge commit with `-m 1` replays exactly the diff the task contributed to develo
 to be in develop. After the picks the release branch is compared to `sandbox`; any file that is not part of a
 selected task's own merge aborts the release instead of shipping unrelated changes.
 
-Releases are stored one JSON file per release (data/releases/<id>.json), written atomically under a file lock.
+PostgreSQL transactions or standalone file locks serialize release changes.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ from typing import Awaitable, Callable
 
 from pydantic import BaseModel, Field
 
-from . import services
+from . import db, services
 from .file_lock import FileLock, replace_with_retry
 from .git_flow import (
     DEVELOP, SANDBOX, GitFlowError, GitRepo, MergeConflictError, branch_workspace, ensure_develop, ensure_sandbox,
@@ -150,7 +150,7 @@ class Release(BaseModel):
 # ------------------------------------------------------------------------------------------------ store
 
 class ReleaseStore:
-    """One JSON file per release; every write is atomic and serialised by a cross-process lock."""
+    """Shared PostgreSQL releases or atomic files in standalone mode."""
 
     def __init__(self, directory: Path):
         self.directory = Path(directory)
@@ -179,9 +179,15 @@ class ReleaseStore:
         replace_with_retry(temporary, path)
 
     def get(self, release_id: str) -> Release | None:
+        if db.is_enabled():
+            row = db.query_one("SELECT payload FROM releases WHERE id=%s", (release_id,))
+            return Release.model_validate(row["payload"]) if row else None
         return self._read(release_id)
 
     def list(self) -> list[Release]:
+        if db.is_enabled():
+            return [Release.model_validate(row["payload"]) for row in
+                    db.query_all("SELECT payload FROM releases ORDER BY created_at DESC")]
         found = []
         for path in self.directory.glob("*.json"):
             try:
@@ -192,6 +198,15 @@ class ReleaseStore:
 
     def add(self, release: Release, check: Callable[[list[Release]], None]) -> Release:
         """Insert a release if `check(all releases)` accepts it; the check and the insert are one atomic step."""
+        if db.is_enabled():
+            db.ensure_schema()
+            with db._cursor() as cur:
+                cur.execute("LOCK TABLE releases IN SHARE ROW EXCLUSIVE MODE")
+                cur.execute("SELECT payload FROM releases")
+                check([Release.model_validate(row["payload"]) for row in cur.fetchall()])
+                cur.execute("INSERT INTO releases(id,payload,created_at) VALUES (%s,%s,%s)",
+                            (release.id, db.Json(release.model_dump(mode="json")), release.created_at))
+            return release
         with self._lock():
             check(self.list())
             self._write(release)
@@ -199,6 +214,19 @@ class ReleaseStore:
 
     def update(self, release_id: str, mutate: Callable[[Release], None]) -> Release:
         """Re-read, mutate and write one release atomically. `mutate` may raise to refuse (nothing is written)."""
+        if db.is_enabled():
+            db.ensure_schema()
+            with db._cursor() as cur:
+                cur.execute("SELECT payload FROM releases WHERE id=%s FOR UPDATE", (release_id,))
+                row = cur.fetchone()
+                if not row:
+                    raise ReleaseError(f"Release {release_id} not found")
+                release = Release.model_validate(row["payload"])
+                mutate(release)
+                release.updated_at = now()
+                cur.execute("UPDATE releases SET payload=%s WHERE id=%s",
+                            (db.Json(release.model_dump(mode="json")), release_id))
+            return release
         with self._lock():
             release = self._read(release_id)
             if release is None:

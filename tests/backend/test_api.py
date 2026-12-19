@@ -467,7 +467,7 @@ def test_defaults_point_to_taskloom_and_its_contract(monkeypatch):
 
     assert response.status_code == 200
     assert response.json()["project_path"] == str(project_root)
-    assert response.json()["guide_paths"] == [str(project_root / "04-taskloom-project-contract.md")]
+    assert response.json()["guide_paths"] == [str(project_root / "docs" / "guides" / "04-taskloom-project-contract.md")]
     assert response.json()["test_command"] in {
         r".venv\Scripts\python.exe -m pytest -q",
         ".venv/bin/python -m pytest -q",

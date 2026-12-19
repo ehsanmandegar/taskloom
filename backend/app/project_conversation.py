@@ -18,8 +18,6 @@ from .project_creation_models import (
     ProjectSpecification,
 )
 from .providers import provider_registry
-
-
 from . import db
 
 

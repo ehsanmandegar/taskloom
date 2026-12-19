@@ -2990,8 +2990,7 @@ class SDLCTaskManager:
                         if item.get("status") == "pending":
                             interventions.append(HumanIntervention.model_validate(item))
             except Exception as exc:
-                print(f"[SDLC] Could not load pending interventions from the database: {exc}", flush=True)
-                return []
+                raise db.StorageError("Could not load pending interventions") from exc
             interventions.sort(key=lambda item: item.created_at)
             return interventions
         interventions = []
@@ -3106,8 +3105,7 @@ class SDLCTaskManager:
             try:
                 loaded_tasks = [SDLCTask.model_validate(row) for row in db.load_sdlc_tasks()]
             except Exception as exc:
-                print(f"[SDLC] Could not list tasks from the database: {exc}", flush=True)
-                loaded_tasks = []
+                raise db.StorageError("Could not list tasks") from exc
         else:
             loaded_tasks = []
             for task_dir in self.data_dir.iterdir():

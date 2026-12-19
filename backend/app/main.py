@@ -92,6 +92,11 @@ app = FastAPI(title="Taskloom", version="0.1.0", lifespan=lifespan)
 app.include_router(accounts.router)
 
 
+@app.exception_handler(db.StorageError)
+async def unavailable_storage(_: Request, exc: db.StorageError):
+    return JSONResponse(status_code=503, content={"detail": "Shared storage unavailable. Please retry."})
+
+
 @app.exception_handler(TaskConflictError)
 async def task_conflict_handler(_: Request, exc: TaskConflictError):
     return JSONResponse(status_code=409, content={"detail": str(exc)})
@@ -261,6 +266,11 @@ def track_worker(run_id: str, worker: asyncio.Task | None) -> None:
 DEFAULT_GUIDE_NAME = "04-taskloom-project-contract.md"
 
 
+def _project_contract(root: Path) -> Path:
+    original = root / DEFAULT_GUIDE_NAME
+    return original if original.is_file() else root / "docs" / "guides" / DEFAULT_GUIDE_NAME
+
+
 def _default_project_path() -> Path:
     configured = os.getenv("DWS_PROJECT_PATH")
     if configured:
@@ -271,7 +281,7 @@ def _default_project_path() -> Path:
     if configured:
         return Path(paths.resolve(configured)).expanduser().resolve()
     workspace = paths.workspace_root()
-    if (workspace / DEFAULT_GUIDE_NAME).is_file() and (workspace / ".git").exists():
+    if _project_contract(workspace).is_file() and (workspace / ".git").exists():
         return workspace
     dws = Path(r"E:\dws")
     if dws.is_dir() and (dws / ".git").exists():
@@ -280,7 +290,7 @@ def _default_project_path() -> Path:
     executable_dir = Path(sys.executable).resolve().parent
     candidates = [Path.cwd().resolve(), executable_dir, executable_dir.parent, source_root]
     for candidate in dict.fromkeys(candidates):
-        if (candidate / DEFAULT_GUIDE_NAME).is_file() and (candidate / ".git").exists():
+        if _project_contract(candidate).is_file() and (candidate / ".git").exists():
             return candidate
     return source_root
 
@@ -295,7 +305,7 @@ def project_defaults() -> ProjectDefaults:
     if configured_guides is not None:
         guide_paths = [value.strip() for value in configured_guides.split(os.pathsep) if value.strip()]
     else:
-        contract = project_path / DEFAULT_GUIDE_NAME
+        contract = _project_contract(project_path)
         if contract.is_file():
             guide_paths = [str(contract)]
         else:
@@ -326,7 +336,7 @@ def project_defaults() -> ProjectDefaults:
 
     configured_mcp = os.getenv("TASKLOOM_DEFAULT_MCP_SERVER")
     mcp_server_name = configured_mcp.strip() if configured_mcp is not None else (
-        "dws_project" if (project_path / DEFAULT_GUIDE_NAME).is_file() or project_path.name.casefold() == "dws" else None
+        "dws_project" if _project_contract(project_path).is_file() or project_path.name.casefold() == "dws" else None
     )
     mcp_server_name = mcp_server_name or None
     configured_mode = os.getenv("TASKLOOM_DEFAULT_MCP_FAILURE_MODE")
@@ -1659,9 +1669,9 @@ async def delete_sdlc_task(task_id: str, request: Request):
         task = await sdlc_task_manager.load_task(task_id)
         if not task:
             raise HTTPException(404, f"SDLC task {task_id} not found")
-        if not (accounts.has_permission(
+        if not accounts.has_permission(
             session["user"], "sdlc.transition_tasks", project_id=task.project_config_id
-        )):
+        ):
             raise HTTPException(403, "You do not have permission to delete this task.")
     try:
         if not await sdlc_task_manager.delete_task(task_id):
@@ -1703,9 +1713,9 @@ async def create_sdlc_task(body: SDLCTaskRequest, request: Request):
         user = session["user"]
         if not accounts.can_access_project(user, body.project_id):
             raise HTTPException(403, "You do not have access to this project.")
-        if not (accounts.has_permission(
+        if not accounts.has_permission(
             user, "sdlc.create_tasks", project_id=body.project_id
-        )):
+        ):
             raise HTTPException(403, "You do not have permission to create tasks in this project.")
     if sdlc_task_manager.read_only and not sdlc_task_manager.claim_data_dir():
         raise HTTPException(
@@ -1783,9 +1793,9 @@ async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest,
     if not task:
         raise HTTPException(404, f"SDLC task {task_id} not found")
     session = _require_sdlc_session(request)
-    if session and not (accounts.has_permission(
+    if session and not accounts.has_permission(
         session["user"], "sdlc.transition_tasks", project_id=task.project_config_id
-    )):
+    ):
         raise HTTPException(403, "You do not have permission to move this task.")
     
     try:
@@ -1829,9 +1839,9 @@ async def send_back_sdlc_task(task_id: str, body: SendBackRequest, request: Requ
         task = await sdlc_task_manager.load_task(task_id)
         if not task:
             raise HTTPException(404, f"SDLC task {task_id} not found")
-        if not (accounts.has_permission(
+        if not accounts.has_permission(
             session["user"], "sdlc.transition_tasks", project_id=task.project_config_id
-        )):
+        ):
             raise HTTPException(403, "You do not have permission to send this task back.")
     try:
         return await sdlc_task_manager.send_back_to_analysis(task_id, body.feedback, actor)
@@ -4371,15 +4381,6 @@ async def cancel_release(release_id: str, _: str = Depends(require_admin)):
 mimetypes.add_type("text/javascript", ".js")
 mimetypes.add_type("text/css", ".css")
 
-dist = Path(__file__).parents[2] / "frontend" / "dist"
-if dist.exists():
-    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
-
-    @app.get("/{path:path}", include_in_schema=False)
-    async def spa(path: str):
-        return FileResponse(dist / "index.html")
-
-
 # ============================================================================
 # Stage-specific MCP Configuration API
 # ============================================================================
@@ -4521,3 +4522,15 @@ async def remove_mcp_server_from_stage(project_id: str, stage: str, server_name:
         "stage": stage,
         "removed": server_name
     }
+
+
+# Register the frontend fallback after every API route.
+dist = Path(__file__).parents[2] / "frontend" / "dist"
+if dist.exists():
+    app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def spa(path: str):
+        if path.startswith("api/"):
+            raise HTTPException(404, "API route not found")
+        return FileResponse(dist / "index.html")

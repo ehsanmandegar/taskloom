@@ -19,7 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import jira_integration
+from . import db, jira_integration
 from .file_lock import FileLock, replace_with_retry
 from .models import (
     AgentConfig,
@@ -238,9 +238,6 @@ class DiscoveryDraftRequest(BaseModel):
     @classmethod
     def clean_text(cls, value: str) -> str:
         return value.strip()
-
-
-from . import db
 
 
 class TaskDiscoveryStore:
