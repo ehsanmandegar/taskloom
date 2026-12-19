@@ -1,6 +1,7 @@
 // API client for the independent Create Task flow (project -> Jira -> analyst -> pipeline).
 
 import { storedAdminHeaders } from './releases.js';
+import { authHeaders } from './auth.js';
 import { t } from './i18n';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -33,25 +34,25 @@ async function read(response, fallback) {
 function json(method, body, admin = true) {
   return {
     method,
-    headers: admin ? storedAdminHeaders() : { 'Content-Type': 'application/json' },
+    headers: authHeaders(admin ? storedAdminHeaders() : { 'Content-Type': 'application/json' }),
     body: body === undefined ? undefined : JSON.stringify(body),
   };
 }
 
 export const taskDiscoveryApi = {
   async projects() {
-    const response = await fetch(`${API}/api/sdlc/projects`);
+    const response = await fetch(`${API}/api/sdlc/projects`, { headers: authHeaders() });
     const rows = await read(response, t('create_task_err_load_projects'));
     return Array.isArray(rows) ? rows.filter(project => project.enabled && project.sdlc_enabled) : [];
   },
 
   async combos(force = false) {
-    const response = await fetch(`${API}/api/execution/combo-models${force ? '?force=1' : ''}`);
+    const response = await fetch(`${API}/api/execution/combo-models${force ? '?force=1' : ''}`, { headers: authHeaders() });
     return read(response, t('create_task_err_load_combos'));
   },
 
   async jiraStatus() {
-    return read(await fetch(`${API}/api/integrations/jira`), t('create_task_err_jira_connection_read'));
+    return read(await fetch(`${API}/api/integrations/jira`, { headers: authHeaders() }), t('create_task_err_jira_connection_read'));
   },
 
   async connectJira({ url, auth_mode, username, secret }) {
@@ -60,24 +61,24 @@ export const taskDiscoveryApi = {
 
   async jiraProjects(search = '') {
     const params = new URLSearchParams({ search });
-    return read(await fetch(`${API}/api/integrations/jira/projects?${params}`), t('create_task_err_load_jira_projects'));
+    return read(await fetch(`${API}/api/integrations/jira/projects?${params}`, { headers: authHeaders() }), t('create_task_err_load_jira_projects'));
   },
 
   async jiraIssueTypes(projectKey) {
     return read(
-      await fetch(`${API}/api/integrations/jira/projects/${encodeURIComponent(projectKey)}/issue-types`),
+      await fetch(`${API}/api/integrations/jira/projects/${encodeURIComponent(projectKey)}/issue-types`, { headers: authHeaders() }),
       t('create_task_err_load_jira_issue_types'),
     );
   },
 
   async jiraIssues(query = '') {
     const params = new URLSearchParams({ query, max_results: '25' });
-    return read(await fetch(`${API}/api/integrations/jira/issues?${params}`), t('create_task_err_search_jira_issues'));
+    return read(await fetch(`${API}/api/integrations/jira/issues?${params}`, { headers: authHeaders() }), t('create_task_err_search_jira_issues'));
   },
 
   async projectSources(projectId) {
     return read(
-      await fetch(`${API}/api/task-discovery/projects/${encodeURIComponent(projectId)}/sources`),
+      await fetch(`${API}/api/task-discovery/projects/${encodeURIComponent(projectId)}/sources`, { headers: authHeaders() }),
       t('create_task_err_load_sources'),
     );
   },
@@ -89,8 +90,13 @@ export const taskDiscoveryApi = {
     );
   },
 
+  async history(projectId) {
+    const query = new URLSearchParams({ project_id: projectId });
+    return read(await fetch(`${API}/api/task-discovery/sessions?${query}`, { headers: authHeaders() }), t('create_task_err_load_session'));
+  },
+
   async session(sessionId) {
-    return read(await fetch(`${API}/api/task-discovery/sessions/${sessionId}`), t('create_task_err_load_session'));
+    return read(await fetch(`${API}/api/task-discovery/sessions/${sessionId}`, { headers: authHeaders() }), t('create_task_err_load_session'));
   },
 
   async selectJiraIssue(sessionId, key) {

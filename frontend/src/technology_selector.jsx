@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Wrench, ChevronRight, Info } from 'lucide-react';
 import { t } from './i18n';
+import { authHeaders } from './auth.js';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -28,7 +29,7 @@ export default function TechnologySelector({ specification, onUpdate, language =
       const techsByStage = {};
       
       for (const stage of specification.enabled_stages) {
-        const response = await fetch(`${API}/api/project-creation/technologies/${stage}`);
+        const response = await fetch(`${API}/api/project-creation/technologies/${stage}`, { headers: authHeaders() });
         if (response.ok) {
           const data = await response.json();
           techsByStage[stage] = data.technologies || [];
@@ -215,23 +216,25 @@ export default function TechnologySelector({ specification, onUpdate, language =
         }
         
         .technology-select {
-          padding: 10px 12px;
-          border: 1px solid #d1d5db;
-          border-radius: 6px;
-          font-size: 14px;
-          background: white;
+          padding-block: 10px;
+          padding-inline: 12px 34px;
+          border: 1px solid var(--gray-6);
+          border-radius: 10px;
+          font-size: 13px;
+          background-color: var(--color-panel-solid);
+          color: var(--gray-12);
           cursor: pointer;
           transition: border-color 0.2s;
         }
         
         .technology-select:hover {
-          border-color: #9ca3af;
+          border-color: var(--gray-8);
         }
         
         .technology-select:focus {
           outline: none;
-          border-color: #3b82f6;
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+          border-color: var(--accent-9);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-9) 20%, transparent);
         }
         
         .technology-info {

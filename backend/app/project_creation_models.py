@@ -126,6 +126,7 @@ class ProjectSpecification(BaseModel):
 
 class ProjectConversation(BaseModel):
     """Complete conversation session for project creation"""
+    owner_user_id: str = ""
     session_id: str
     state: ConversationState = ConversationState.gathering_requirements
     messages: list[ConversationMessage] = Field(default_factory=list)

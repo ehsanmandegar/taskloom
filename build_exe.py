@@ -27,7 +27,7 @@ FRONTEND_DIST = FRONTEND / "dist"
 
 MAIN_FILE = ROOT / "main.py"
 REQUIREMENTS_FILE = ROOT / "requirements.txt"
-ICON_FILE = ROOT / "assets" / "taskloom.ico"
+ICON_FILE = ROOT / "backend" / "assets" / "taskloom.ico"
 
 BUILD_DIR = ROOT / ".taskloom-build"
 DIST_DIR = ROOT / "dist"

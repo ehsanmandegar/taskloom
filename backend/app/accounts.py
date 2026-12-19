@@ -113,10 +113,17 @@ class PasswordResetRequest(BaseModel):
 class TeamMemberRequest(BaseModel):
     username: str
     display_name: str = Field(default="", max_length=200)
-    password: str = Field(min_length=MIN_PASSWORD_LENGTH, max_length=500)
+    password: str | None = Field(default=None, min_length=MIN_PASSWORD_LENGTH, max_length=500)
     membership_role: Literal["team_admin", "member"] = "member"
     role_id: str | None = None
     grant_default_role: bool = True
+
+    @field_validator("password", mode="before")
+    @classmethod
+    def _blank_password_is_none(cls, value: Any) -> Any:
+        if value == "":
+            return None
+        return value
 
 
 class TeamMemberPatch(BaseModel):
@@ -383,6 +390,8 @@ def _insert_user(username: str, display_name: str, password: str, *,
         )
         return row or {}
     def write(state):
+        if any(row.get("username") == username for row in state["users"].values()):
+            raise HTTPException(409, "این نام کاربری قبلاً ثبت شده است.")
         state["users"][user_id] = {
             "id": user_id,
             "username": username,
@@ -456,6 +465,9 @@ def _update_user(user_id: str, *, username: str | None = None, display_name: str
         if not row:
             raise HTTPException(404, "کاربر پیدا نشد.")
         if cleaned_username is not None:
+            for other_id, other in state["users"].items():
+                if other_id != user_id and other.get("username") == cleaned_username:
+                    raise HTTPException(409, "این نام کاربری قبلاً ثبت شده است.")
             row["username"] = cleaned_username
         if cleaned_display_name is not None:
             row["display_name"] = cleaned_display_name
@@ -483,7 +495,7 @@ def list_team_memberships(user_id: str) -> list[dict[str, Any]]:
         return _db_rows(
             "SELECT tm.team_id, tm.user_id, tm.membership_role, t.name AS team_name, t.slug, t.is_active "
             "FROM team_members tm JOIN teams t ON t.id = tm.team_id "
-            "WHERE tm.user_id = %s ORDER BY t.name",
+            "WHERE tm.user_id = %s AND t.is_active ORDER BY t.name",
             (user_id,),
         )
     def read(state):
@@ -573,6 +585,11 @@ def _team(team_id: str) -> dict[str, Any] | None:
         row = state["teams"].get(team_id)
         return deepcopy(row) if row else None
     return _file_read(read)
+
+
+def get_team(team_id: str) -> dict[str, Any] | None:
+    """Return a team by id for server-side sharing validation."""
+    return _team(team_id)
 
 
 def _team_by_slug(slug: str) -> dict[str, Any] | None:
@@ -1124,9 +1141,18 @@ def require_super_admin(request: Request) -> dict[str, Any]:
 def _require_team_admin(session: dict[str, Any], team_id: str) -> None:
     if session["user"].get("is_super_admin"):
         return
-    membership = get_membership(team_id, session["user"]["id"])
+    membership = next((m for m in session["memberships"] if m["team_id"] == team_id), None)
     if not membership or membership.get("membership_role") != "team_admin":
         raise HTTPException(403, "دسترسی ادمین این تیم لازم است.")
+
+
+def _require_role_admin(session: dict[str, Any], team_id: str) -> None:
+    """Only the team administrator manages team roles; system admins manage teams, not team roles."""
+    if session["user"].get("is_super_admin"):
+        raise HTTPException(403, "فقط مدیر تیم می‌تواند نقش‌های تیم را مدیریت کند.")
+    membership = next((m for m in session["memberships"] if m["team_id"] == team_id), None)
+    if not membership or membership.get("membership_role") != "team_admin":
+        raise HTTPException(403, "فقط مدیر تیم می‌تواند نقش‌های تیم را مدیریت کند.")
 
 
 def _can_grant_team_admin(session: dict[str, Any]) -> bool:
@@ -1177,7 +1203,7 @@ def _team_permission_rows(user_id: str, project_id: str | None, stage_id: str | 
         # An unlinked project has no team, so only system administrators reach it.
         return []
     if db.is_enabled():
-        clauses = ["a.user_id = %s"]
+        clauses = ["a.user_id = %s", "t.is_active"]
         params: list[Any] = [user_id]
         if project_id:
             clauses.append("a.team_id = %s")
@@ -1194,25 +1220,28 @@ def _team_permission_rows(user_id: str, project_id: str | None, stage_id: str | 
         return _db_rows(
             "SELECT a.team_id, a.project_id, a.stage_id, rp.permission_key "
             "FROM user_role_assignments a JOIN role_permissions rp ON rp.role_id = a.role_id "
+            "JOIN team_members tm ON tm.team_id = a.team_id AND tm.user_id = a.user_id "
+            "JOIN teams t ON t.id = tm.team_id "
             f"WHERE {' AND '.join(clauses)}",
             tuple(params),
         )
     def read(state):
         rows = []
+        active = {m["team_id"] for m in state["memberships"] if m["user_id"] == user_id
+                  and state["teams"].get(m["team_id"], {}).get("is_active", False)}
         for assignment in state["assignments"]:
-            if assignment.get("user_id") != user_id:
+            if assignment.get("team_id") not in active or assignment.get("user_id") != user_id:
                 continue
             if project_id and assignment.get("team_id") != project_team:
                 continue
-            if not any_scope:
-                if project_id and assignment.get("project_id") not in (None, project_id):
-                    continue
-                if not project_id and assignment.get("project_id") is not None:
-                    continue
-                if stage_id and assignment.get("stage_id") not in (None, stage_id):
-                    continue
-                if not stage_id and assignment.get("stage_id") is not None:
-                    continue
+            if project_id and assignment.get("project_id") not in (None, project_id):
+                continue
+            if not project_id and not any_scope and assignment.get("project_id") is not None:
+                continue
+            if stage_id and assignment.get("stage_id") not in (None, stage_id):
+                continue
+            if not stage_id and not any_scope and assignment.get("stage_id") is not None:
+                continue
             for permission in state["role_permissions"].get(assignment.get("role_id"), []):
                 rows.append({
                     "team_id": assignment.get("team_id"), "project_id": assignment.get("project_id"),
@@ -1244,6 +1273,45 @@ def has_permission(user: dict[str, Any] | None, permission: str, *,
         return True
     return any(row.get("permission_key") == permission
                for row in _team_permission_rows(user_id, project_id, stage_id, any_scope))
+
+
+def auth_configured() -> bool:
+    """Whether this deployment has an account store in use.
+
+    Older single-user runs and most tests have no auth store at all; they keep
+    working without a login. Once bootstrap has created users (or Postgres is
+    enabled) the SDLC endpoints require an authenticated session.
+    """
+    if db.is_enabled():
+        return True
+    path = _auth_path()
+    if not path.exists():
+        return False
+    try:
+        return bool(_read_file_state().get("users"))
+    except Exception:
+        return False
+
+
+def is_team_admin(user: dict[str, Any] | None) -> bool:
+    """A team administrator, explicitly excluding the system administrator."""
+    if not user or user.get("is_super_admin"):
+        return False
+    user_id = user.get("id")
+    if not user_id:
+        return False
+    return any(row.get("membership_role") == "team_admin" for row in list_team_memberships(user_id))
+
+
+def can_access_project(user: dict[str, Any] | None, project_id: str) -> bool:
+    """Only system administrators see every project."""
+    if not user or not project_id:
+        return False
+    if user.get("is_super_admin"):
+        return True
+    # Viewing a project is project-wide: an assignment limited to one stage still
+    # lets that member open the project (stage restrictions apply to stage actions).
+    return has_permission(user, "sdlc.view", project_id=project_id, any_scope=True)
 
 
 def require_permission(request: Request, permission: str, *,
@@ -1387,7 +1455,17 @@ def admin_permissions(_: dict[str, Any] = Depends(require_super_admin)) -> list[
 
 @router.get("/admin/users")
 def admin_list_users(_: dict[str, Any] = Depends(require_super_admin)) -> list[dict[str, Any]]:
-    return list_users()
+    users = list_users()
+    for user in users:
+        user["memberships"] = [
+            {
+                "team_id": row.get("team_id"),
+                "team_name": row.get("team_name") or row.get("slug") or "",
+                "membership_role": row.get("membership_role") or "member",
+            }
+            for row in list_team_memberships(user["id"])
+        ]
+    return users
 
 
 @router.post("/admin/users", status_code=201)
@@ -1521,6 +1599,37 @@ def team_members(team_id: str, request: Request) -> list[dict[str, Any]]:
     return rows
 
 
+@router.get("/team/{team_id}/user-options")
+def team_user_options(team_id: str, request: Request, q: str = "") -> list[dict[str, Any]]:
+    """Search existing global users that this team admin may add to the team."""
+    session = require_session(request)
+    _require_team_admin(session, team_id)
+    if not _team(team_id):
+        raise HTTPException(404, "تیم پیدا نشد.")
+    query = q.strip().lower()[:80]
+    member_ids = {row.get("user_id") for row in _team_members(team_id)}
+    actor_is_super = bool(session["user"].get("is_super_admin"))
+    rows: list[dict[str, Any]] = []
+    for user in list_users():
+        if user.get("id") in member_ids:
+            continue
+        if user.get("is_super_admin") and not actor_is_super:
+            continue
+        username = user.get("username") or ""
+        display_name = user.get("display_name") or ""
+        if query and query not in username.lower() and query not in display_name.lower():
+            continue
+        rows.append({
+            "id": user.get("id"),
+            "username": username,
+            "display_name": display_name,
+            "is_active": user.get("is_active", True),
+        })
+    if query:
+        rows.sort(key=lambda row: (not row["username"].lower().startswith(query), row["username"].lower()))
+    return rows[:25]
+
+
 @router.post("/team/{team_id}/members", status_code=201)
 def create_team_member(team_id: str, body: TeamMemberRequest, request: Request) -> dict[str, Any]:
     session = require_session(request)
@@ -1531,18 +1640,37 @@ def create_team_member(team_id: str, body: TeamMemberRequest, request: Request) 
     if body.membership_role == "team_admin" and not _can_grant_team_admin(session):
         raise HTTPException(403, "فقط ادمین کل سامانه می‌تواند ادمین تیم تعریف کند.")
     try:
-        user = _insert_user(body.username, body.display_name or body.username, body.password,
-                            created_by=session["user"].get("id"))
+        existing = get_user_by_username(body.username)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
+    created = existing is None
+    if existing:
+        if get_membership(team_id, existing["id"]):
+            raise HTTPException(409, "این کاربر از قبل عضو این تیم است.")
+        if existing.get("is_super_admin") and not session["user"].get("is_super_admin"):
+            raise HTTPException(403, "فقط ادمین کل سامانه می‌تواند ادمین کل سامانه را به تیم اضافه کند.")
+        user = existing
+    else:
+        if not body.password:
+            raise HTTPException(422, "برای کاربر جدید رمز عبور لازم است.")
+        try:
+            user = _insert_user(body.username, body.display_name or body.username, body.password,
+                                created_by=session["user"].get("id"))
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from exc
     upsert_membership(team_id, user["id"], body.membership_role, session["user"].get("id"))
     _ensure_system_roles(team_id, session["user"].get("id"))
     if body.grant_default_role:
         _grant_default_role(team_id, user["id"], body.role_id, session["user"].get("id"))
     identity = ensure_review_identity(user)
-    _audit(session["user"].get("id"), team_id, "member_created", "user", user["id"],
-           {"membership_role": body.membership_role})
-    return {**_public_user(user), "membership_role": body.membership_role, "review_member": identity}
+    _audit(session["user"].get("id"), team_id, "member_created" if created else "member_added",
+           "user", user["id"], {"membership_role": body.membership_role, "existing_user": not created})
+    return {
+        **_public_user(user),
+        "membership_role": body.membership_role,
+        "review_member": identity,
+        "created": created,
+    }
 
 
 @router.patch("/team/{team_id}/members/{user_id}")
@@ -1595,7 +1723,7 @@ def team_reset_password(team_id: str, user_id: str, body: PasswordResetRequest, 
 
 @router.get("/team/{team_id}/roles")
 def team_roles(team_id: str, request: Request) -> list[dict[str, Any]]:
-    _require_team_admin(require_session(request), team_id)
+    _require_role_admin(require_session(request), team_id)
     _ensure_system_roles(team_id)
     return _list_roles(team_id)
 
@@ -1603,7 +1731,7 @@ def team_roles(team_id: str, request: Request) -> list[dict[str, Any]]:
 @router.post("/team/{team_id}/roles", status_code=201)
 def create_team_role(team_id: str, body: RoleRequest, request: Request) -> dict[str, Any]:
     session = require_session(request)
-    _require_team_admin(session, team_id)
+    _require_role_admin(session, team_id)
     role = _insert_role(team_id, body.name.strip(), body.description, created_by=session["user"].get("id"))
     role["permissions"] = []
     _audit(session["user"].get("id"), team_id, "role_created", "role", role["id"])
@@ -1614,7 +1742,7 @@ def create_team_role(team_id: str, body: RoleRequest, request: Request) -> dict[
 def set_team_role_permissions(team_id: str, role_id: str, body: RolePermissionsRequest,
                               request: Request) -> dict[str, Any]:
     session = require_session(request)
-    _require_team_admin(session, team_id)
+    _require_role_admin(session, team_id)
     role = _role(team_id, role_id)
     if not role:
         raise HTTPException(404, "نقش پیدا نشد.")
@@ -1629,7 +1757,7 @@ def set_team_role_permissions(team_id: str, role_id: str, body: RolePermissionsR
 @router.delete("/team/{team_id}/roles/{role_id}", status_code=204)
 def delete_team_role(team_id: str, role_id: str, request: Request) -> None:
     session = require_session(request)
-    _require_team_admin(session, team_id)
+    _require_role_admin(session, team_id)
     _delete_role(team_id, role_id)
     _audit(session["user"].get("id"), team_id, "role_deleted", "role", role_id)
 

@@ -1,5 +1,13 @@
 # Backend Stage
 
+## راه‌اندازی سرویس
+
+از ریشه با `python main.py --no-browser` سرور را اجرا و پاسخ `GET /api/health` را روی پورت ۸۰۰۳ بررسی کنید. ورودی سرور [app/main.py](app/main.py) است. [اسکریپت‌های داده](scripts/) مسیر فایل تنظیمات و داده‌ها را از ریشهٔ مخزن به دست می‌آورند.
+
+[نمایهٔ HTTP](../docs/knowledge/api.md) · [تنظیمات داده](../docs/knowledge/operations/README.md) · [آزمون‌های سرور](../tests/backend/)
+
+[کتاب دانش فارسی](../docs/knowledge/backend/README.md) · [درخت پروژه](../docs/knowledge/tree.md)
+
 ## Overview
 
 The Backend Stage owns the TaskLoom server implementation, including the FastAPI application, SDLC orchestration, agent runners, Git operations, and all backend business logic.
@@ -41,21 +49,8 @@ backend/
 │   ├── services.py             # Core services and managers
 │   └── __init__.py
 │
-├── tests/
-│   ├── gitflow_helpers.py      # Git test helpers
-│   ├── test_api.py             # API endpoint tests
-│   ├── test_command_stdin.py   # Command stdin tests
-│   ├── test_git_flow.py        # Git flow tests
-│   ├── test_multi_provider.py  # Multi-provider tests
-│   ├── test_packaging.py       # Packaging tests
-│   ├── test_project_builder.py # Project builder tests
-│   ├── test_project_delete.py  # Project deletion tests
-│   ├── test_project_repository.py # Project repository tests
-│   ├── test_releases.py        # Release tests
-│   ├── test_run_guides.py      # Guide execution tests
-│   ├── test_sdlc_*.py          # SDLC workflow tests
-│   └── test_secret_store.py    # Secret store tests
-│
+├── assets/                     # Application icon
+├── scripts/                    # Database tools
 ├── docs/
 │   ├── development-guide.md    # Backend development guide
 │   ├── architecture.md         # Backend-specific architecture
@@ -97,7 +92,7 @@ When working on a Backend task:
 1. **Read Documentation First**:
    - Review `docs/development-guide.md` for coding standards and patterns
    - Review `docs/architecture.md` for backend-specific architecture
-   - Review relevant Analysis specifications from `../analysis/docs/specifications/`
+   - Review relevant Analysis specifications from `../docs/analysis/docs/specifications/`
 
 2. **Write Tests**:
    - Add unit tests for new functionality
@@ -121,25 +116,25 @@ When working on a Backend task:
 Before starting any Backend task, read:
 - `docs/development-guide.md` - Development practices
 - `docs/architecture.md` - Backend architecture details
-- `../analysis/docs/specifications/api.md` - API contracts
-- `../analysis/docs/architecture/architecture.md` - Overall system architecture
+- `../docs/analysis/docs/specifications/api.md` - API contracts
+- `../docs/analysis/docs/architecture/architecture.md` - Overall system architecture
 
 ### Testing Instructions
 
 Run all backend tests:
 ```powershell
-# From backend/ directory
-..\venv\Scripts\python.exe -m pytest tests/
+# From the repository root
+python -m pytest tests/backend/
 ```
 
 Run specific test file:
 ```powershell
-..\venv\Scripts\python.exe -m pytest tests/test_api.py
+python -m pytest tests/backend/test_api.py
 ```
 
 Run with coverage:
 ```powershell
-..\venv\Scripts\python.exe -m pytest --cov=app --cov-report=html tests/
+python -m pytest --cov=backend.app --cov-report=html tests/backend/
 ```
 
 ## Dependencies
@@ -173,13 +168,13 @@ In Multi-Repository mode, Backend would be a separate physical Git repository.
 ## API Documentation
 
 For API endpoint specifications, see:
-- `../analysis/docs/specifications/api.md` - API contracts and endpoint documentation
+- `../docs/analysis/docs/specifications/api.md` - API contracts and endpoint documentation
 
 ## Architecture
 
 For backend-specific architecture details, see:
 - `docs/architecture.md` - Backend architecture (to be created)
-- `../analysis/docs/architecture/architecture.md` - Overall system architecture
+- `../docs/analysis/docs/architecture/architecture.md` - Overall system architecture
 
 ## Testing Strategy
 

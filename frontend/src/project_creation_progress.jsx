@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { CheckCircle2, XCircle, Loader2, Circle, FolderTree, AlertTriangle } from 'lucide-react';
 import { t } from './i18n';
+import { authHeaders, loadSession } from './auth.js';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -11,19 +12,25 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
   const [progress, setProgress] = useState(null);
   const [error, setError] = useState('');
   const eventSourceRef = useRef(null);
+  const pollTimerRef = useRef(null);
   
   const isRTL = language === 'fa';
   
   useEffect(() => {
-    // Connect to SSE stream
+    if(loadSession()?.token){
+      // EventSource cannot send the bearer header, so authenticated sessions use polling.
+      startPolling();
+      return () => stopPolling();
+    }
+    // Connect to SSE stream in open mode
     const eventSource = new EventSource(`${API}/api/project-creation/progress/${sessionId}/stream`);
     eventSourceRef.current = eventSource;
-    
+
     eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
         setProgress(data);
-        
+
         // If completed, notify parent
         if (data.status === 'completed' && onComplete) {
           onComplete(data);
@@ -32,30 +39,39 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
         console.error('Failed to parse progress data:', err);
       }
     };
-    
+
     eventSource.onerror = (err) => {
       console.error('SSE error:', err);
       eventSource.close();
-      
+
       // Fallback to polling
       startPolling();
     };
-    
+
     return () => {
       eventSource.close();
+      stopPolling();
     };
   }, [sessionId]);
-  
+
+  const stopPolling = () => {
+    if (pollTimerRef.current) {
+      clearInterval(pollTimerRef.current);
+      pollTimerRef.current = null;
+    }
+  };
+
   const startPolling = () => {
-    const interval = setInterval(async () => {
+    stopPolling();
+    pollTimerRef.current = setInterval(async () => {
       try {
-        const response = await fetch(`${API}/api/project-creation/progress/${sessionId}`);
+        const response = await fetch(`${API}/api/project-creation/progress/${sessionId}`, { headers: authHeaders() });
         if (response.ok) {
           const data = await response.json();
           setProgress(data);
-          
+
           if (data.status === 'completed' || data.status === 'failed' || data.status === 'cancelled') {
-            clearInterval(interval);
+            stopPolling();
             if (data.status === 'completed' && onComplete) {
               onComplete(data);
             }
@@ -65,14 +81,13 @@ export default function ProjectCreationProgress({ sessionId, onComplete, languag
         console.error('Failed to poll progress:', err);
       }
     }, 1000);
-    
-    return () => clearInterval(interval);
   };
   
   const cancelCreation = async () => {
     try {
       await fetch(`${API}/api/project-creation/cancel/${sessionId}`, {
-        method: 'POST'
+        method: 'POST',
+        headers: authHeaders()
       });
       setError(t('project_creation_cancel_requested'));
     } catch (err) {

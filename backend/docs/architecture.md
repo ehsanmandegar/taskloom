@@ -460,9 +460,9 @@ Each instance:
 
 ## Related Documentation
 
-- **Overall Architecture**: `../../analysis/docs/architecture/architecture.md`
-- **API Specifications**: `../../analysis/docs/specifications/api.md`
-- **Git Workflows**: `../../analysis/docs/workflows/git-release-flow.md`
+- **Overall Architecture**: `../../docs/analysis/docs/architecture/architecture.md`
+- **API Specifications**: `../../docs/analysis/docs/specifications/api.md`
+- **Git Workflows**: `../../docs/analysis/docs/workflows/git-release-flow.md`
 - **Development Guide**: `development-guide.md`
 - **Testing Guide**: `testing-guide.md`
 

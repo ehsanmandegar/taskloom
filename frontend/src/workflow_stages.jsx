@@ -2,18 +2,19 @@ import { t, tf } from './i18n';
 import React, { useId, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { stageLabel } from './sdlc_automation.js';
+import { authHeaders } from './auth.js';
 
 const STAGES_URL = `${import.meta.env.VITE_API_URL || ''}/api/sdlc/stages`;
 
 export async function loadSharedStages(signal) {
-  const response = await fetch(STAGES_URL, { signal });
+  const response = await fetch(STAGES_URL, { signal, headers: authHeaders() });
   if (!response.ok) throw Error(`HTTP ${response.status}`);
   const stages = await response.json();
   if (!Array.isArray(stages)) throw Error(t('workflow_stages_invalid_catalog'));
   return stages;
 }
 
-export default function WorkflowStagePicker({ stages, catalog, onChange, onCreate, t, loadError, onRefresh }) {
+export default function WorkflowStagePicker({ stages, catalog, onChange, onCreate, t, loadError, onRefresh, canManage = true }) {
   const [selected, setSelected] = useState('');
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,8 +48,8 @@ export default function WorkflowStagePicker({ stages, catalog, onChange, onCreat
         </select>
         <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={!selected || !available.some(row => row.id === selected) || busy} onClick={() => { onChange([...stages, selected]); setSelected(''); }}><Plus size={14} /> {t('workflow_stages_add_to_project')}</button>
       </div>
-      <button type="button" className="sdlc-action-btn" aria-expanded={creating} disabled={busy} onClick={() => setCreating(value => !value)}><Plus size={14} /> {t('workflow_stages_define_new_shared')}</button>
-      {creating && (
+      {canManage && <button type="button" className="sdlc-action-btn" aria-expanded={creating} disabled={busy} onClick={() => setCreating(value => !value)}><Plus size={14} /> {t('workflow_stages_define_new_shared')}</button>}
+      {canManage && creating && (
         <SharedStageEditor t={t} busy={busy} setBusy={setBusy}
           heading={t('shared_stage_heading')} submitLabel={t('shared_stage_save_and_add')}
           onCreate={stage => {
@@ -75,7 +76,7 @@ export function SharedStageEditor({ t, busy, setBusy, heading, submitLabel, onCr
     try {
       const response = await fetch(STAGES_URL, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify(draft),
       });
       const stage = await response.json().catch(() => ({}));

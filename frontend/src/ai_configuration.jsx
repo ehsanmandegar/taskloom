@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Brain, ChevronRight, CheckCircle2, AlertCircle } from 'lucide-react';
 import { t } from './i18n';
+import { authHeaders } from './auth.js';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -34,7 +35,7 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
   const loadProviders = async () => {
     setLoading(true);
     try {
-      const response = await fetch(`${API}/api/ai/providers`);
+      const response = await fetch(`${API}/api/ai/providers`, { headers: authHeaders() });
       if (response.ok) {
         const data = await response.json();
         setProviders(data);
@@ -314,18 +315,22 @@ export default function AIConfiguration({ specification, onUpdate, language = 'e
         
         .config-select {
           flex: 1;
-          padding: 8px 10px;
-          border: 1px solid #d1d5db;
-          border-radius: 6px;
-          font-size: 14px;
-          background: white;
+          min-width: 0;
+          padding-block: 8px;
+          padding-inline: 10px 30px;
+          border: 1px solid var(--gray-6);
+          border-radius: 10px;
+          font-size: 13px;
+          background-color: var(--gray-2);
+          color: var(--gray-12);
           cursor: pointer;
         }
         
         .config-select:focus {
           outline: none;
-          border-color: #3b82f6;
-          box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1);
+          border-color: var(--accent-9);
+          background-color: var(--color-panel-solid);
+          box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-9) 20%, transparent);
         }
         
         .config-input {

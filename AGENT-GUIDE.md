@@ -8,15 +8,15 @@ TaskLoom uses a **Logical Repository per Stage** architecture. Each Stage is an 
 
 ### For Analysis Tasks
 
-**Start here**: [`analysis/README.md`](analysis/README.md)
+**Start here**: [`docs/analysis/README.md`](docs/analysis/README.md)
 
 **Read before working**:
-- Overall system architecture: `analysis/docs/architecture/architecture.md`
-- API specifications: `analysis/docs/specifications/api.md`
-- Relevant requirements: `analysis/docs/requirements/`
-- Architecture decisions: `analysis/docs/decisions/`
+- Overall system architecture: `docs/analysis/docs/architecture/architecture.md`
+- API specifications: `docs/analysis/docs/specifications/api.md`
+- Relevant requirements: `docs/analysis/docs/requirements/`
+- Architecture decisions: `docs/analysis/docs/decisions/`
 
-**Your working directory**: `analysis/`
+**Your working directory**: `docs/analysis/`
 
 **Your responsibility**: Requirements, architecture, specifications, cross-stage contracts
 
@@ -28,14 +28,14 @@ TaskLoom uses a **Logical Repository per Stage** architecture. Each Stage is an 
 - Backend development guide: `backend/docs/development-guide.md`
 - Backend architecture: `backend/docs/architecture.md`
 - Backend testing guide: `backend/docs/testing-guide.md`
-- API specifications (from Analysis): `analysis/docs/specifications/api.md`
-- Overall architecture (from Analysis): `analysis/docs/architecture/architecture.md`
+- API specifications (from Analysis): `docs/analysis/docs/specifications/api.md`
+- Overall architecture (from Analysis): `docs/analysis/docs/architecture/architecture.md`
 
 **Your working directory**: `backend/`
 
 **Your responsibility**: Backend implementation, API, Git operations, backend tests
 
-**Run tests**: `python -m pytest backend/tests/`
+**Run tests**: `python -m pytest tests/backend/`
 
 ### For Frontend Tasks
 
@@ -44,8 +44,8 @@ TaskLoom uses a **Logical Repository per Stage** architecture. Each Stage is an 
 **Read before working**:
 - Frontend development guide: `frontend/docs/development-guide.md`
 - UI map: `frontend/docs/ui-map.md`
-- API specifications (from Analysis): `analysis/docs/specifications/api.md`
-- Overall architecture (from Analysis): `analysis/docs/architecture/architecture.md`
+- API specifications (from Analysis): `docs/analysis/docs/specifications/api.md`
+- Overall architecture (from Analysis): `docs/analysis/docs/architecture/architecture.md`
 
 **Your working directory**: `frontend/`
 
@@ -56,28 +56,28 @@ TaskLoom uses a **Logical Repository per Stage** architecture. Each Stage is an 
 
 ### For N8N Tasks
 
-**Start here**: [`n8n/README.md`](n8n/README.md)
+**Start here**: [`docs/n8n/README.md`](docs/n8n/README.md)
 
 **Read before working**:
-- N8N development guide: `n8n/docs/development-guide.md` (to be created)
-- Workflow specifications (from Analysis): `analysis/docs/workflows/`
-- Overall architecture (from Analysis): `analysis/docs/architecture/architecture.md`
+- N8N development guide: `docs/n8n/docs/development-guide.md` (to be created)
+- Workflow specifications (from Analysis): `docs/analysis/docs/workflows/`
+- Overall architecture (from Analysis): `docs/analysis/docs/architecture/architecture.md`
 
-**Your working directory**: `n8n/`
+**Your working directory**: `docs/n8n/`
 
 **Your responsibility**: Workflow automation, integrations
 
 ### For QA Tasks
 
-**Start here**: [`qa/README.md`](qa/README.md)
+**Start here**: [`docs/qa/README.md`](docs/qa/README.md)
 
 **Read before working**:
-- QA testing strategy: `qa/docs/testing-strategy.md`
-- Requirements (from Analysis): `analysis/docs/requirements/`
-- Specifications (from Analysis): `analysis/docs/specifications/`
+- QA testing strategy: `docs/qa/docs/testing-strategy.md`
+- Requirements (from Analysis): `docs/analysis/docs/requirements/`
+- Specifications (from Analysis): `docs/analysis/docs/specifications/`
 - **DO NOT read**: Backend or Frontend implementation code
 
-**Your working directory**: `qa/`
+**Your working directory**: `docs/qa/`
 
 **Your responsibility**: Independent testing, requirements validation, acceptance tests
 
@@ -96,25 +96,25 @@ TaskLoom uses a **Logical Repository per Stage** architecture. Each Stage is an 
 ### Finding Information
 
 #### "Where is the API documentation?"
-→ `analysis/docs/specifications/api.md`
+→ `docs/analysis/docs/specifications/api.md`
 
 #### "Where is the system architecture?"
-→ `analysis/docs/architecture/architecture.md`
+→ `docs/analysis/docs/architecture/architecture.md`
 
 #### "Where are the backend development guidelines?"
 → `backend/docs/development-guide.md`
 
 #### "Where do I write backend tests?"
-→ `backend/tests/`
+→ `tests/backend/`
 
 #### "Where do I write QA tests?"
-→ `qa/backend/test-cases/` (for backend), `qa/frontend/test-cases/` (for frontend), `qa/integration/` (for integration)
+→ `docs/qa/backend/test-cases/` (for backend), `docs/qa/frontend/test-cases/` (for frontend), `docs/qa/integration/` (for integration)
 
 #### "Where are the Git workflow rules?"
-→ `analysis/docs/workflows/git-release-flow.md`
+→ `docs/analysis/docs/workflows/git-release-flow.md`
 
 #### "Where are known issues documented?"
-→ `analysis/docs/known-issues.md`
+→ `docs/analysis/docs/known-issues.md`
 
 #### "Where do I find UI documentation?"
 → `frontend/docs/ui-map.md`
@@ -123,17 +123,17 @@ TaskLoom uses a **Logical Repository per Stage** architecture. Each Stage is an 
 
 | Documentation Type | Owner | Location |
 |-------------------|-------|----------|
-| Overall architecture | Analysis | `analysis/docs/architecture/` |
-| System requirements | Analysis | `analysis/docs/requirements/` |
-| API contracts | Analysis | `analysis/docs/specifications/api.md` |
-| Workflows | Analysis | `analysis/docs/workflows/` |
+| Overall architecture | Analysis | `docs/analysis/docs/architecture/` |
+| System requirements | Analysis | `docs/analysis/docs/requirements/` |
+| API contracts | Analysis | `docs/analysis/docs/specifications/api.md` |
+| Workflows | Analysis | `docs/analysis/docs/workflows/` |
 | Backend implementation details | Backend | `backend/docs/` |
-| Backend tests | Backend | `backend/tests/` |
+| Backend tests | Backend | `tests/backend/` |
 | Frontend implementation details | Frontend | `frontend/docs/` |
 | Frontend tests | Frontend | `frontend/tests/` |
-| N8N workflows | N8N | `n8n/workflows/` |
-| QA test strategy | QA | `qa/docs/` |
-| QA test cases | QA | `qa/*/test-cases/` |
+| N8N workflows | N8N | `docs/n8n/workflows/` |
+| QA test strategy | QA | `docs/qa/docs/` |
+| QA test cases | QA | `docs/qa/*/test-cases/` |
 
 ### Cross-Stage References
 
@@ -156,7 +156,7 @@ When you need information from another Stage:
 
 ### Backend and Frontend Both Need API Docs
 
-**Solution**: API docs are in Analysis (`analysis/docs/specifications/api.md`). Both Backend and Frontend reference this single source of truth.
+**Solution**: API docs are in Analysis (`docs/analysis/docs/specifications/api.md`). Both Backend and Frontend reference this single source of truth.
 
 ### QA Needs to Know Expected Behavior
 
@@ -164,15 +164,15 @@ When you need information from another Stage:
 
 ### N8N Needs Backend API Information
 
-**Solution**: N8N reads API specifications from Analysis (`analysis/docs/specifications/api.md`), same as Backend and Frontend.
+**Solution**: N8N reads API specifications from Analysis (`docs/analysis/docs/specifications/api.md`), same as Backend and Frontend.
 
 ### I Need Overall Architecture
 
-**Solution**: Overall system architecture is in Analysis (`analysis/docs/architecture/architecture.md`). Backend and Frontend also have their own architecture docs for implementation-specific details.
+**Solution**: Overall system architecture is in Analysis (`docs/analysis/docs/architecture/architecture.md`). Backend and Frontend also have their own architecture docs for implementation-specific details.
 
 ## Anti-Patterns (Don't Do This)
 
-❌ **Reading Backend code to determine API behavior**: Read `analysis/docs/specifications/api.md` instead
+❌ **Reading Backend code to determine API behavior**: Read `docs/analysis/docs/specifications/api.md` instead
 
 ❌ **Copying Analysis docs to your Stage**: Link to them instead
 
@@ -190,13 +190,13 @@ When you need information from another Stage:
 
 ```powershell
 # Run all backend tests
-python -m pytest backend/tests/
+python -m pytest tests/backend/
 
 # Run specific test file
-python -m pytest backend/tests/test_api.py
+python -m pytest tests/backend/test_api.py
 
 # Run with coverage
-python -m pytest --cov=backend/app --cov-report=html backend/tests/
+python -m pytest --cov=backend/app --cov-report=html tests/backend/
 ```
 
 ### Frontend
@@ -232,7 +232,7 @@ npm test
 1. **Check Stage README**: Most questions answered there
 2. **Check Analysis docs**: For requirements and architecture
 3. **Check this guide**: For navigation help
-4. **Check RESTRUCTURING-REPORT.md**: For detailed structure information
+4. **Check docs/history/RESTRUCTURING-REPORT.md**: For detailed structure information
 
 ## Summary
 

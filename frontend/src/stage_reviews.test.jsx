@@ -2,7 +2,7 @@ import React from 'react';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ProjectStageReviews, ReviewQueue, StageReviewDecision } from './stage_reviews.jsx';
-import { hasPermission } from './auth.js';
+import { canAccessProject, hasPermission } from './auth.js';
 
 const catalog = [
   { id: 'n8n', name: 'n8n' },
@@ -71,11 +71,13 @@ it('mirrors project and stage RBAC scopes in the session helper', () => {
   const session = {
     user: { id: 'u1', is_super_admin: false },
     memberships: [{ team_id: 'team-a', membership_role: 'member' }],
-    access: [{ team_id: 'team-a', project_id: 'demo', stage_id: 'qa', permissions: ['human_review.respond'] }],
+    access: [{ team_id: 'team-a', project_id: 'demo', stage_id: 'qa', permissions: ['sdlc.view', 'human_review.respond'] }],
     team_projects: { 'team-a': ['demo'] },
     team_admin_projects: [],
   };
   expect(hasPermission(session, 'human_review.respond', { projectId: 'demo', stageId: 'qa' })).toBe(true);
   expect(hasPermission(session, 'human_review.respond', { projectId: 'demo', stageId: 'backend' })).toBe(false);
   expect(hasPermission(session, 'human_review.respond', { projectId: 'other', stageId: 'qa' })).toBe(false);
+  expect(canAccessProject(session, 'demo')).toBe(true);
+  expect(canAccessProject(session, 'other')).toBe(false);
 });

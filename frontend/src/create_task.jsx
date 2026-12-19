@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useTranslation } from './translation_context';
 import { taskDiscoveryApi } from './create_task.js';
+import { hasPermission, isSuperAdmin, isTeamAdmin, loadSession } from './auth.js';
 import { stageLabel } from './sdlc_automation.js';
 import { DEFAULT_STAGE_CATALOG } from './workflow_stages.js';
 import PrioritySelect from './priority_select.jsx';
@@ -98,6 +99,8 @@ function normalizeJiraAuthMode(mode) {
 
 export default function CreateTaskPage({ onCreated }) {
   const { t, direction } = useTranslation();
+  const authSession = loadSession();
+  const canCreateProject = !authSession || (isTeamAdmin(authSession) && !isSuperAdmin(authSession));
   const ForwardArrow = direction === 'rtl' ? ArrowLeft : ArrowRight;
   const BackArrow = direction === 'rtl' ? ArrowRight : ArrowLeft;
   const [step, setStep] = useState('project');
@@ -108,6 +111,7 @@ export default function CreateTaskPage({ onCreated }) {
   const [sourcesLoading, setSourcesLoading] = useState(false);
   const [selectedSources, setSelectedSources] = useState([]);
   const [priority, setPriority] = useState('medium');
+  const [history, setHistory] = useState([]);
   const [session, setSession] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -159,7 +163,7 @@ export default function CreateTaskPage({ onCreated }) {
     let cancelled = false;
     setLoadingProjects(true);
     taskDiscoveryApi.projects()
-      .then(rows => { if (!cancelled) setProjects(rows); })
+      .then(rows => { if (!cancelled) setProjects(rows.filter(row => !authSession || hasPermission(authSession, 'sdlc.create_tasks', {projectId: row.id}))); })
       .catch(err => { if (!cancelled) setError(err.message); })
       .finally(() => { if (!cancelled) setLoadingProjects(false); });
     taskDiscoveryApi.jiraStatus()
@@ -384,6 +388,33 @@ export default function CreateTaskPage({ onCreated }) {
     if (value === 'no') skipJiraStep();
   }
 
+  useEffect(() => {
+    setHistory([]);
+    if (!projectId || step !== 'project') return;
+    let active = true;
+    taskDiscoveryApi.history(projectId)
+      .then(rows => { if (active) setHistory(rows); })
+      .catch(err => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [projectId, step]);
+
+  async function resumeDraft(id) {
+    setBusy(true);
+    setError('');
+    try {
+      const draft = await taskDiscoveryApi.session(id);
+      const next = {jira_pending: 'jira', runner_pending: 'runner', chat_ready: 'chat', reviewing: 'review'}[draft.status];
+      if (!next || draft.project_id !== projectId) throw Error(t('create_task_err_load_session'));
+      setSession(draft);
+      setMessage('');
+      setDraftTitle(draft.draft?.title || '');
+      setDraftText(draft.draft?.final_text || '');
+      setPriority(draft.priority);
+      setStep(next);
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+
   async function continueWithRunner() {
     if (!selectedCombo) return;
     setBusy(true); setError('');
@@ -457,10 +488,16 @@ export default function CreateTaskPage({ onCreated }) {
   const chatLayout = step === 'chat' && !done;
 
   return <main className={`create-task-page${chatLayout ? ' create-task-page-chat' : ''}`}>
-    <div className="create-task-heading">
-      <span className="create-task-icon"><Plus size={22} /></span>
-      <div><h1>{t('create_task')}</h1><p>{t('create_task_subtitle')}</p></div>
-    </div>
+    <header className="page-hero">
+      <div className="page-hero-main">
+        <div className="page-hero-meta">
+          <span className="page-hero-kicker">{t('create_task_kicker')}</span>
+          <span className="page-hero-pill"><Plus size={12} aria-hidden="true" />{t('create_task')}</span>
+        </div>
+        <h1>{t('create_task')}</h1>
+        <p>{t('create_task_subtitle')}</p>
+      </div>
+    </header>
     {!done && <StepBar step={step} t={t} />}
     {error && <p role="alert" className="create-task-error"><AlertTriangle size={15} /> {error}</p>}
     {done && session ? <section className="create-task-card create-task-done" role="status">
@@ -479,6 +516,15 @@ export default function CreateTaskPage({ onCreated }) {
       <button type="button" className="create-task-submit" onClick={() => onCreated?.()}>{t('create_task_open_pipeline')} <ForwardArrow size={15} /></button>
     </section> : <section className="create-task-card" aria-busy={busy}>
       {step === 'project' && <>
+        {history.length > 0 && <details open>
+          <summary>{t('discovery_recent')}</summary>
+          {history.map(row => <div key={row.id} className="create-task-row">
+            <button type="button" disabled={busy} onClick={() => resumeDraft(row.id)}>
+              {row.title || t('discovery_resume')}
+              {' · '}{new Date(row.updated_at).toLocaleString(direction === 'rtl' ? 'fa-IR' : 'en')}
+            </button>
+          </div>)}
+        </details>}
         <h2><Folder size={16} /> {t('create_task_select_project_hint')}</h2>
         <div className="create-task-row">
           <div>
@@ -507,7 +553,9 @@ export default function CreateTaskPage({ onCreated }) {
           </div>}
           <p className="create-task-muted">{t('create_task_knowledge_sources_hint')}</p>
         </div>}
-        {!loadingProjects && projects.length === 0 && <p role="status">{t('create_task_no_projects')}</p>}
+        {!loadingProjects && projects.length === 0 && (
+          <p role="status">{t(canCreateProject ? 'create_task_no_projects' : 'create_task_no_projects_member')}</p>
+        )}
         <button type="button" className="create-task-submit" disabled={busy || !projectId || (availableSources.length > 0 && selectedSources.length === 0)} onClick={startSession}>{t('create_task_continue')} <ForwardArrow size={15} /></button>
       </>}
 

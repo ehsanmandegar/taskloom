@@ -9,7 +9,8 @@ html[data-theme="dark"] .rm,html[data-theme="dark"] .rm-git-panel{--rm-surface:v
 .rm-auth summary{cursor:pointer;font-size:12px;color:var(--rm-muted)}
 .rm-form-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;margin-bottom:14px}
 .rm label{display:block;font-size:12px;font-weight:600;color:var(--rm-text)}.rm label small{display:block;font-weight:400;color:var(--rm-muted)}
-.rm input:not([type=checkbox]),.rm select{width:100%;margin-top:6px;padding:9px 11px;border:1px solid var(--rm-border);border-radius:9px;background:var(--rm-raised);color:var(--rm-text);font:12px Vazirmatn,system-ui}
+.rm input:not([type=checkbox]),.rm select{width:100%;margin-top:6px;padding:9px 11px;border:1px solid var(--rm-border);border-radius:10px;background-color:var(--rm-raised);color:var(--rm-text);font:12px Vazirmatn,system-ui}
+.rm select{padding-inline:11px 32px;cursor:pointer}
 .rm input[aria-invalid=true]{border-color:var(--rm-red)}
 .rm-filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
 .rm-filters select{width:auto;margin:0;min-width:150px}

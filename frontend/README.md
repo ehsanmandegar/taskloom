@@ -1,5 +1,13 @@
 # Frontend Stage
 
+## راه‌اندازی رابط
+
+از ریشه با `npm --prefix frontend ci` وابستگی‌ها را نصب کنید و با `npm --prefix frontend run dev` رابط را اجرا کنید. فایل [پیکربندی](vite.config.js) درخواست‌های /api را به سرور می‌فرستد. برای اجرای هم‌زمان هر دو بخش در ویندوز از `TASKLOOM.bat dev` استفاده کنید.
+
+[نقشهٔ صفحه‌ها و جریان داده](../docs/knowledge/frontend/README.md) · [تست‌ها](../tests/README.md) · [سایت نمونه](examples/intro-website/README.md)
+
+[کتاب دانش فارسی](../docs/knowledge/frontend/README.md) · [درخت پروژه](../docs/knowledge/tree.md)
+
 ## Overview
 
 The Frontend Stage owns the TaskLoom user interface, implemented as a React application built with Vite. It provides dashboards for classic task management, SDLC workflows, project management, and system configuration.
@@ -91,7 +99,7 @@ When working on a Frontend task:
    - Review `docs/development-guide.md` for coding standards and patterns
    - Review `docs/architecture.md` for frontend architecture
    - Review `docs/ui-map.md` for UI structure
-   - Review relevant Analysis specifications from `../analysis/docs/specifications/`
+   - Review relevant Analysis specifications from `../docs/analysis/docs/specifications/`
 
 2. **Write Tests**:
    - Add component tests for new features
@@ -116,8 +124,8 @@ Before starting any Frontend task, read:
 - `docs/development-guide.md` - Development practices
 - `docs/architecture.md` - Frontend architecture
 - `docs/ui-map.md` - UI structure and navigation
-- `../analysis/docs/specifications/api.md` - API contracts
-- `../analysis/docs/architecture/architecture.md` - Overall system architecture
+- `../docs/analysis/docs/specifications/api.md` - API contracts
+- `../docs/analysis/docs/architecture/architecture.md` - Overall system architecture
 
 ### Development Setup
 
@@ -289,7 +297,7 @@ Frontend tests do NOT validate:
 ## Related Documentation
 
 - **UI Map**: `docs/ui-map.md`
-- **Overall Architecture**: `../analysis/docs/architecture/architecture.md`
-- **API Specifications**: `../analysis/docs/specifications/api.md`
-- **Design System**: `../analysis/docs/workflows/design-and-automation.md`
+- **Overall Architecture**: `../docs/analysis/docs/architecture/architecture.md`
+- **API Specifications**: `../docs/analysis/docs/specifications/api.md`
+- **Design System**: `../docs/analysis/docs/workflows/design-and-automation.md`
 

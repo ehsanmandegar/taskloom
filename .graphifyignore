@@ -3,7 +3,7 @@ data/
 backend/data/
 backend/generated/
 graphify-out/
-docs/graphify/
+docs/analysis/docs/graphify/
 node_modules/
 dist/
 __pycache__/

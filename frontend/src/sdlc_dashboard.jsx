@@ -1,18 +1,14 @@
-import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   BarChart3, ClipboardList, RefreshCw, Users, Play, Pause, CheckCircle, XCircle, 
-  Clock, AlertCircle, Info, FileCode, GitBranch, GitPullRequest, MessageCircle, Eye,
+  Clock, AlertCircle, FileCode, GitBranch, GitPullRequest, MessageCircle, Eye,
   ChevronRight, ChevronDown, Filter, Gauge, Search, Download, Upload, Settings, Plus, X, Square, Send, ArrowRight
 } from 'lucide-react';
 import { canSendBack, stageLabel } from './sdlc_automation.js';
 import ProjectBuilder from './project_builder.jsx';
 import AIProviderConfig from './ai_provider_config.jsx';
-import SDLCStatsSummary from './sdlc_stats_summary.jsx';
-import SDLCTabs from './sdlc_tabs.jsx';
-import SDLCPipelineView from './sdlc_pipeline_view.jsx';
 import { UiTag } from './ui_tag';
-import { ModalShell, confirmDialog } from './ui.jsx';
+import { ModalShell, confirmDialog, InfoHint } from './ui.jsx';
 import PrioritySelect from './priority_select.jsx';
 import { AutonomyFields, MetricsPanel, RiskBadge, Timeline } from './sdlc_automation.jsx';
 import { withAutonomyDefaults, approvalMode } from './sdlc_automation.js';
@@ -20,7 +16,7 @@ import { GitPanel } from './release_management.jsx';
 import { storedAdminHeaders } from './releases.js';
 import { useTranslation } from './translation_context';
 import { t, tf, getDirection, formatNumber } from "./i18n";
-import { authHeaders, authJson, hasPermission, loadSession, saveSession } from './auth.js';
+import { authHeaders, authJson, canAccessProject, hasAnyPermission, hasPermission, isSuperAdmin, isTeamAdmin, loadSession, saveSession } from './auth.js';
 import RuntimeStatus from './runtime_status.jsx';
 import { GitHubConnection, GitLabConnection, GitLabProjectPicker, useGitHubConnection, useGitLabConnection } from './gitlab.jsx';
 import AgentSettingsFields from './agent_settings_fields.jsx';
@@ -40,68 +36,11 @@ async function readJsonOrThrow(response) {
 
 const DEFAULT_REPOSITORY = { mode: 'none', provider: 'github', url: '', name: '', local_path: '', default_branch: 'main', private: true, github_token: '', token_saved: false, clear_token: false, gitlab_url: 'https://gitlab.com', gitlab_project_id: null, prepare_on_save: false, install_on_prepare: false, start_after_prepare: false };
 
-function ProjectOptionHelp({ id, label, children }) {
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState(null);
-  const triggerRef = useRef(null);
-  const tooltipRef = useRef(null);
-
-  useLayoutEffect(() => {
-    if (!open) return;
-    const place = () => {
-      const anchor = triggerRef.current.getBoundingClientRect();
-      const popup = tooltipRef.current.getBoundingClientRect();
-      const margin = 12;
-      const top = anchor.top - popup.height - 8;
-      setPosition({
-        left: Math.max(margin, Math.min(anchor.right - popup.width, window.innerWidth - popup.width - margin)),
-        top: Math.max(margin, Math.min(top >= margin ? top : anchor.bottom + 8, window.innerHeight - popup.height - margin))
-      });
-    };
-    place();
-    window.addEventListener('resize', place);
-    window.addEventListener('scroll', place, true);
-    return () => {
-      window.removeEventListener('resize', place);
-      window.removeEventListener('scroll', place, true);
-    };
-  }, [open]);
-
-  const close = () => { setOpen(false); setPosition(null); };
-  return (
-    <span className="sdlc-option-help" onMouseEnter={() => setOpen(true)} onMouseLeave={close}>
-      <button
-        ref={triggerRef}
-        type="button"
-        className="sdlc-option-help-trigger"
-        aria-label={label}
-        aria-describedby={open ? id : undefined}
-        onFocus={() => setOpen(true)}
-        onBlur={close}
-        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); close(); } }}
-      >
-        <Info size={16} strokeWidth={1.6} aria-hidden="true" />
-      </button>
-      {open && createPortal(
-        <div
-          id={id}
-          ref={tooltipRef}
-          role="tooltip"
-          dir={getDirection()}
-          className="sdlc-option-help-text"
-          style={{ left: position?.left ?? 0, top: position?.top ?? 0, visibility: position ? 'visible' : 'hidden' }}
-        >
-          {children}
-        </div>,
-        document.querySelector('.radix-themes') || document.body
-      )}
-    </span>
-  );
-}
-
 export default function SDLCDashboard() {
   const { t, direction, language } = useTranslation();
   const [session, setSession] = useState(loadSession);
+  const superAdmin = isSuperAdmin(session);
+  const teamAdmin = isTeamAdmin(session) && !superAdmin;
 
   useEffect(() => {
     if (!session?.token) return;
@@ -155,6 +94,7 @@ export default function SDLCDashboard() {
   const [interventionErrors, setInterventionErrors] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [projectNotice, setProjectNotice] = useState('');
   const [activeTab, setActiveTab] = useState('pipeline');
   // Per-stage visible task (by task id) in the pipeline view; index is derived so polling/filtering cannot make it jump.
   const [stageCursor, setStageCursor] = useState({});
@@ -163,6 +103,21 @@ export default function SDLCDashboard() {
   const [problemBusy, setProblemBusy] = useState(false);
   const [selectedProject, setSelectedProject] = useState('');
   const sdlcStages = pipelineStages(getSdlcStages(), projects, selectedProject, stageCatalog, tasks);
+  const hasSession = Boolean(session?.token);
+  const canManageProjects = !hasSession || teamAdmin;
+  const adminTeams = (session?.memberships || []).filter(m => m.membership_role === 'team_admin' && m.is_active !== false);
+  const [creationTeam, setCreationTeam] = useState('');
+  const manages = id => !hasSession || (teamAdmin && session.team_admin_projects?.includes(id));
+  const canViewAllProjects = !hasSession || superAdmin;
+  const canAccessProjectById = projectId => !hasSession || canAccessProject(session, projectId);
+  const canCreateTaskForProject = projectId => !hasSession
+    || hasPermission(session, 'sdlc.create_tasks', { projectId });
+  const canTransitionTask = projectId => !hasSession
+    || hasPermission(session, 'sdlc.transition_tasks', { projectId });
+  const visibleProjects = (Array.isArray(projects) ? projects : []).filter(project =>
+    canViewAllProjects || canAccessProject(session, project.id)
+  );
+  const canCreateTask = !hasSession || visibleProjects.some(p => canCreateTaskForProject(p.id));
   const agentTypes = { ...getAgentTypes(), ...Object.fromEntries(stageCatalog.filter(row => !row.builtin)
     .map(row => [row.id, { label: row.name, color: 'bg-purple-500' }])) };
   const [selectedStatus, setSelectedStatus] = useState('');
@@ -291,6 +246,7 @@ export default function SDLCDashboard() {
   });
   const [isEditingProject, setIsEditingProject] = useState(false);
   const [editingProjectId, setEditingProjectId] = useState('');
+  const [aiOnlyEdit, setAiOnlyEdit] = useState(false);
   const [projectFormStep, setProjectFormStep] = useState(1);
   const gitlab = useGitLabConnection(showProjectForm && projectFormStep === 3);
   const github = useGitHubConnection(showProjectForm && projectFormStep === 3);
@@ -304,16 +260,21 @@ export default function SDLCDashboard() {
   };
   useEffect(() => { loadStageCatalog(); }, []);
   useEffect(() => {
+    if (!canManageProjects) {
+      setReviewMembers([]);
+      setReviewMembersError('');
+      return undefined;
+    }
     if (activeTab !== 'review-members' && activeTab !== 'reviews' && !showProjectForm) return;
     let active = true;
-    fetch(`${API}/api/sdlc/review-members`).then(readJsonOrThrow).then(members => {
+    fetch(`${API}/api/sdlc/review-members`, { headers: authHeaders() }).then(readJsonOrThrow).then(members => {
       if (active) {
         setReviewMembers(members);
         setReviewMembersError('');
       }
     }).catch(err => { if (active) setReviewMembersError(err.message); });
     return () => { active = false; };
-  }, [activeTab, showProjectForm]);
+  }, [activeTab, showProjectForm, canManageProjects]);
   useEffect(() => { if (showProjectForm && projectFormStep === 2) loadStageCatalog(); }, [showProjectForm, projectFormStep]);
   useEffect(() => {
     if (!newProject.workflow.stages.includes(activeAgentTab)) setActiveAgentTab(newProject.workflow.stages[0] || 'analysis');
@@ -385,20 +346,20 @@ export default function SDLCDashboard() {
         tasksUrl += '?' + params.join('&');
       }
       
-      const tasksResponse = await fetch(tasksUrl);
+      const tasksResponse = await fetch(tasksUrl, { headers: authHeaders() });
       if (!tasksResponse.ok) throw new Error(t('sdlc_error_loading_tasks'));
       const tasksData = await tasksResponse.json();
       
       // Load projects
       let projectsData;
       if (includeProjects) {
-        const projectsResponse = await fetch(`${API}/api/sdlc/projects`);
+        const projectsResponse = await fetch(`${API}/api/sdlc/projects`, { headers: authHeaders() });
         if (!projectsResponse.ok) throw new Error(t('sdlc_error_loading_projects'));
         projectsData = await projectsResponse.json();
       }
       
       // Load pending interventions
-      const interventionsResponse = await fetch(`${API}/api/sdlc/human-inbox/pending`);
+      const interventionsResponse = await fetch(`${API}/api/sdlc/human-inbox/pending`, { headers: authHeaders() });
       if (interventionsResponse.ok) {
         const interventionsData = await interventionsResponse.json();
         setPendingInterventions(interventionsData);
@@ -411,7 +372,7 @@ export default function SDLCDashboard() {
       // Keep the open task detail (status, results, live agent output) current
       const openTaskId = selectedTaskIdRef.current;
       if (openTaskId) {
-        const detailResponse = await fetch(`${API}/api/sdlc/tasks/${openTaskId}`);
+        const detailResponse = await fetch(`${API}/api/sdlc/tasks/${openTaskId}`, { headers: authHeaders() });
         if (detailResponse.ok) {
           const fresh = await detailResponse.json();
           setSelectedTask(current => (current && current.base_task.task_id === openTaskId ? fresh : current));
@@ -488,7 +449,7 @@ export default function SDLCDashboard() {
     try {
       const response = await fetch(`${API}/api/sdlc/tasks/${taskId}/transition`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ task_id: taskId, stage, force: false })
       });
       
@@ -505,7 +466,7 @@ export default function SDLCDashboard() {
     try {
       // The server merges the task branch into develop first; a conflict or Git failure comes back as 409 and the
       // task stays "waiting for final approval".
-      const response = await fetch(`${API}/api/sdlc/tasks/${taskId}/approve`, { method: 'POST', headers: storedAdminHeaders() });
+      const response = await fetch(`${API}/api/sdlc/tasks/${taskId}/approve`, { method: 'POST', headers: authHeaders(storedAdminHeaders()) });
       const updated = await readJsonOrThrow(response);
       setSelectedTask(current => (current && current.base_task.task_id === taskId ? updated : current));
       await loadSDLCData();
@@ -519,7 +480,7 @@ export default function SDLCDashboard() {
     const taskId = task.base_task.task_id;
     try {
       const response = await fetch(`${API}/api/sdlc/tasks/${taskId}/transition`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ task_id: taskId, stage: task.current_stage, force: true }),
       });
       const updated = await readJsonOrThrow(response);
@@ -536,7 +497,7 @@ export default function SDLCDashboard() {
     setProblemBusy(true);
     try {
       const response = await fetch(`${API}/api/sdlc/tasks/${taskId}/send-back`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ feedback: problemText }),
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ feedback: problemText }),
       });
       const updated = await readJsonOrThrow(response);
       setSelectedTask(current => (current && current.base_task.task_id === taskId ? updated : current));
@@ -554,7 +515,7 @@ export default function SDLCDashboard() {
     const taskId = task.base_task.task_id;
     if (!await confirmDialog(tf('sdlc_delete_task_confirm', task.title || taskId))) return;
     try {
-      await readJsonOrThrow(await fetch(`${API}/api/sdlc/tasks/${taskId}`, { method: 'DELETE' }));
+      await readJsonOrThrow(await fetch(`${API}/api/sdlc/tasks/${taskId}`, { method: 'DELETE', headers: authHeaders() }));
       setSelectedTask(null);
       await loadSDLCData();
     } catch (err) {
@@ -613,7 +574,7 @@ export default function SDLCDashboard() {
     try {
       const response = await fetch(`${API}/api/sdlc/tasks`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           title: newTask.title.trim(),
           description: newTask.description.trim(),
@@ -647,10 +608,31 @@ export default function SDLCDashboard() {
   // Create or update SDLC project
   const handleSaveProject = async () => {
     if (savingProject) return;
+    const onlyAi = aiOnlyEdit && isEditingProject;
     setSavingProject(true);
     setProjectSaveStatus(t('sdlc_saving_project'));
     setError('');
+    setProjectNotice('');
     try {
+      if (onlyAi) {
+        const response = await fetch(`${API}/api/sdlc/projects/${encodeURIComponent(editingProjectId)}/ai-settings`, {
+          method: 'PUT',
+          headers: authHeaders({ 'Content-Type': 'application/json' }),
+          body: JSON.stringify(newProject.ai_settings || {}),
+        });
+        const savedSettings = await readJsonOrThrow(response);
+        setProjects(current => current.map(project =>
+          project.id === editingProjectId ? { ...project, ai_settings: savedSettings } : project
+        ));
+        setShowProjectForm(false);
+        setIsEditingProject(false);
+        setEditingProjectId('');
+        setAiOnlyEdit(false);
+        setProjectFormStep(1);
+        setProjectNotice(tf('sdlc_ai_settings_saved', newProject.name || editingProjectId));
+        await loadSDLCData({ quiet: true, includeProjects: false });
+        return;
+      }
       for (const [stage, role] of Object.entries(newProject.workflow.stage_review_roles || {})) {
         if (newProject.agents[stage]?.enabled === false)
           throw Error(tf('sdlc_review_stage_must_be_enabled', stageLabel(stage, t, stageCatalog)));
@@ -674,7 +656,7 @@ export default function SDLCDashboard() {
       
       const response = await fetch(url, {
         method,
-        headers: storedAdminHeaders(),
+        headers: authHeaders({ ...storedAdminHeaders(), ...(!editingProjectId && creationTeam ? {'X-Taskloom-Team': creationTeam} : {}) }),
         body: JSON.stringify(newProject)
       });
       
@@ -682,6 +664,11 @@ export default function SDLCDashboard() {
       // Keep the saved identity if a later clone fails, so retry uses PUT rather than duplicate POST.
       setIsEditingProject(true);
       setEditingProjectId(saved.id);
+      if (!isEditingProject && hasSession) {
+        const updated = { ...await authJson('/api/auth/me'), token: session.token };
+        setSession(updated);
+        saveSession(updated);
+      }
       setNewProject(saved);
       setProjects(current => [...current.filter(project => project.id !== saved.id), saved]);
       for (const [stage, agent] of Object.entries(saved.agents || {})) {
@@ -690,7 +677,7 @@ export default function SDLCDashboard() {
         setProjectSaveStatus(tf('sdlc_project_saved_preparing', stage));
         try {
           await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${encodeURIComponent(saved.id)}/agents/${stage}/repository/prepare`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
             body: JSON.stringify({ install: !!repo.install_on_prepare, start: !!repo.start_after_prepare }),
           }));
         } catch (err) {
@@ -702,6 +689,8 @@ export default function SDLCDashboard() {
       setShowProjectForm(false);
       setIsEditingProject(false);
       setEditingProjectId('');
+      setAiOnlyEdit(false);
+      setProjectFormStep(1);
       setNewProject({
         id: '',
         name: '',
@@ -774,15 +763,34 @@ export default function SDLCDashboard() {
       });
       setError('');
     } catch (err) {
-      setError(err.message);
+      setError(onlyAi ? `${t('sdlc_ai_settings_save_failed')} ${err.message}` : err.message);
     } finally {
       setSavingProject(false);
       setProjectSaveStatus('');
     }
   };
 
+  const closeProjectForm = () => {
+    if (savingProject) return;
+    setShowProjectForm(false);
+    setIsEditingProject(false);
+    setEditingProjectId('');
+    setProjectFormStep(1);
+    setAiOnlyEdit(false);
+    setProjectSaveStatus('');
+    setError('');
+  };
+
   // Handle edit project
-  const handleEditProject = (project) => {
+  const handleEditProject = (project, aiOnly = false) => {
+    const onlyAi = aiOnly || !manages(project.id);
+    if (!canManageProjects && !canAccessProject(session, project.id)) {
+      setError(t('sdlc_no_project_access'));
+      return;
+    }
+    setProjectSaveStatus('');
+    setError('');
+    setProjectNotice('');
     // Ensure all required agent fields exist
     const processedAgents = {};
     const agentTypes = [...new Set([...(project.workflow?.stages || []), ...Object.keys(project.agents || {})])];
@@ -840,13 +848,15 @@ export default function SDLCDashboard() {
     });
     setIsEditingProject(true);
     setEditingProjectId(project.id);
+    setAiOnlyEdit(onlyAi);
+    setProjectFormStep(onlyAi ? 4 : 1);
     setShowProjectForm(true);
   };
 
   // Load full task details with agent results
   const handleViewTask = async (task) => {
     try {
-      const response = await fetch(`${API}/api/sdlc/tasks/${task.base_task.task_id}`);
+      const response = await fetch(`${API}/api/sdlc/tasks/${task.base_task.task_id}`, { headers: authHeaders() });
       if (!response.ok) throw new Error(t('sdlc_error_loading_task'));
       const fullTask = await response.json();
       setProblemText(null);
@@ -858,6 +868,7 @@ export default function SDLCDashboard() {
 
   // Handle create task from project
   const handleCreateTaskFromProject = (project) => {
+    if (!canCreateTaskForProject(project.id)) return;
     setNewTask({
       title: '',
       description: '',
@@ -870,11 +881,12 @@ export default function SDLCDashboard() {
 
   // Handle delete project
   const handleDeleteProject = async (projectId) => {
+    setProjectNotice('');
     let taskCount = 0;
     try {
-      taskCount = (await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${projectId}/tasks/count`))).count;
+      taskCount = (await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${projectId}/tasks/count`, { headers: authHeaders() }))).count;
     } catch (err) { /* the confirmation still works without the count */ }
-    const confirmDelete = confirm(
+    const confirmDelete = await confirmDialog(
       tf('sdlc_delete_project_confirm', projectId) +
       (taskCount ? tf('sdlc_delete_project_tasks_note', taskCount) : '') +
       t('sdlc_delete_project_irreversible')
@@ -882,10 +894,10 @@ export default function SDLCDashboard() {
     if (!confirmDelete) return;
 
     try {
-      const result = await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${projectId}`, { method: 'DELETE' }));
+      const result = await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${projectId}`, { method: 'DELETE', headers: authHeaders() }));
       await loadSDLCData();
       setError('');
-      alert(tf('sdlc_project_deleted_log', projectId, result.deleted_tasks.length));
+      setProjectNotice(tf('sdlc_project_deleted_log', projectId, result.deleted_tasks.length));
     } catch (err) {
       setError(tf('sdlc_delete_project_error', err.message));
     }
@@ -894,21 +906,27 @@ export default function SDLCDashboard() {
   return (
     <div className="sdlc-dashboard" dir={direction}>
       {/* Header */}
-      <header className="sdlc-header">
-        <div className="sdlc-header-left">
+      <header className="page-hero">
+        <div className="page-hero-main">
+          <div className="page-hero-meta">
+            <span className="page-hero-kicker">{t('sdlc_kicker')}</span>
+            <span className="page-hero-pill"><BarChart3 size={12} aria-hidden="true" />{t('sdlc_platform')}</span>
+          </div>
           <h1>{t('sdlc_platform')}</h1>
           <p>{t('sdlc_complete_cycle')}</p>
         </div>
-        <div className="sdlc-header-right">
+        <div className="page-heading-actions">
           <RuntimeStatus compact={true} autoRefresh={false} />
-          <button 
-            className="sdlc-btn sdlc-btn-primary"
-            onClick={() => setShowTaskForm(true)}
-            disabled={loading}
-          >
-            <Plus size={16} />
-            {t('create_new_task')}
-          </button>
+          {canCreateTask && (
+            <button
+              className="sdlc-btn sdlc-btn-primary"
+              onClick={() => setShowTaskForm(true)}
+              disabled={loading}
+            >
+              <Plus size={16} />
+              {t('create_new_task')}
+            </button>
+          )}
         </div>
       </header>
       
@@ -917,6 +935,12 @@ export default function SDLCDashboard() {
         <div className="sdlc-error" role="alert">
           <AlertCircle size={16} />
           {error}
+        </div>
+      )}
+      {projectNotice && (
+        <div className="sdlc-success" role="status">
+          <CheckCircle size={16} />
+          {projectNotice}
         </div>
       )}
       
@@ -966,7 +990,7 @@ export default function SDLCDashboard() {
                   onChange={(e) => setNewTask({...newTask, project_id: e.target.value})}
                 >
                   <option value="">{t('select_project_placeholder')}</option>
-                  {projects.filter(p => p.enabled && p.sdlc_enabled).map(project => (
+                  {visibleProjects.filter(p => p.enabled && p.sdlc_enabled).map(project => (
                     <option key={project.id} value={project.id}>
                       {project.name}
                     </option>
@@ -997,7 +1021,7 @@ export default function SDLCDashboard() {
               </div>
 
               {newTask.project_id && (() => {
-                const proj = projects.find(p => p.id === newTask.project_id);
+                const proj = visibleProjects.find(p => p.id === newTask.project_id);
                 if (!proj) return null;
                 const stages = proj.workflow?.stages || [];
                 return (
@@ -1121,8 +1145,10 @@ export default function SDLCDashboard() {
         </button>
         <button className={`sdlc-tab ${activeTab === 'reviews' ? 'active' : ''}`} onClick={() => setActiveTab('reviews')}>
           <Eye size={16} /> {t('stage_reviews_title')}</button>
-        <button className={`sdlc-tab ${activeTab === 'review-members' ? 'active' : ''}`} onClick={() => setActiveTab('review-members')}>
-          <Users size={16} /> {t('team_members_and_roles')}</button>
+        {canManageProjects && (
+          <button className={`sdlc-tab ${activeTab === 'review-members' ? 'active' : ''}`} onClick={() => setActiveTab('review-members')}>
+            <Users size={16} /> {t('team_members_and_roles')}</button>
+        )}
         
         <button 
           className={`sdlc-tab ${activeTab === 'projects' ? 'active' : ''}`}
@@ -1160,7 +1186,7 @@ export default function SDLCDashboard() {
             onChange={(e) => setSelectedProject(e.target.value)}
           >
             <option value="">{t('all_projects')}</option>
-            {(Array.isArray(projects) ? projects : []).map(project => (
+            {visibleProjects.map(project => (
               <option key={project.id} value={project.id}>
                 {project.name}
               </option>
@@ -1356,10 +1382,10 @@ export default function SDLCDashboard() {
       
       {activeTab === 'reviews' && (
         <ReviewQueue token={reviewToken} onToken={changeReviewToken} onMember={setReviewMember}
-          projects={projects} catalog={stageCatalog} t={t} onOpen={handleViewTask} revision={reviewRevision}
+          projects={visibleProjects} catalog={stageCatalog} t={t} onOpen={handleViewTask} revision={reviewRevision}
           authenticated={Boolean(session?.token)} />
       )}
-      {activeTab === 'review-members' && (
+      {activeTab === 'review-members' && canManageProjects && (
         <>
           {reviewMembersError && <p className="sdlc-error" role="alert">{reviewMembersError}</p>}
           <ReviewDirectory members={reviewMembers} catalog={stageCatalog} t={t}
@@ -1504,16 +1530,16 @@ export default function SDLCDashboard() {
                     {selectedTask.jira_issue_key}
                   </a>
                 )}
-                {selectedTask.sdlc_status === 'created' && selectedTask.current_stage && (
+                {canTransitionTask(selectedTask.project_config_id) && selectedTask.sdlc_status === 'created' && selectedTask.current_stage && (
                   <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleRetryStage(selectedTask)}>
                     <Play size={14} /> {t('sdlc_start_stage')} {selectedTask.current_stage}
                   </button>
                 )}
-                {selectedTask.sdlc_status === 'pending_approval' && (
+                {manages(selectedTask.project_config_id) && selectedTask.sdlc_status === 'pending_approval' && (
                   <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleApprove(selectedTask.base_task.task_id)}>
                     <CheckCircle size={14} /> {t('approve_and_merge')}</button>
                 )}
-                {selectedTask.sdlc_status === 'failed' && (
+                {canTransitionTask(selectedTask.project_config_id) && selectedTask.sdlc_status === 'failed' && (
                   <>
                     {selectedTask.current_stage && (
                       <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleRetryStage(selectedTask)}>
@@ -1661,6 +1687,7 @@ export default function SDLCDashboard() {
               </div>
 
               {/* GitHub Integration for agents */}
+              {canManageProjects && (
               <div className="sdlc-detail-section">
                 <h4>{t('github_operations')} <UiTag id="M3-F" name="GitHub"/></h4>
                 <div style={{padding: '12px 14px', fontSize: '12px', color: '#384239'}}>
@@ -1742,9 +1769,11 @@ export default function SDLCDashboard() {
                             <button
                               onClick={() => {
                                 // Save credentials and validate
+                                setError('');
+                                setProjectNotice('');
                                 fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/validate`, {
                                   method: 'POST',
-                                  headers: {'Content-Type': 'application/json'},
+                                  headers: authHeaders({'Content-Type': 'application/json'}),
                                   body: JSON.stringify({
                                     agent: agent,
                                     repo_url: githubCredentials[agent].url,
@@ -1754,21 +1783,23 @@ export default function SDLCDashboard() {
                                 .then(readJsonOrThrow)
                                 .then(data => {
                                   if (data.status === 'valid') {
-                                    alert(tf('sdlc_github_validated_log', data.owner, data.repo));
+                                    setProjectNotice(tf('sdlc_github_validated_log', data.owner, data.repo));
                                   } else {
-                                    alert(tf('sdlc_github_validate_error_log', data.message));
+                                    setError(tf('sdlc_github_validate_error_log', data.message));
                                   }
                                 })
-                                .catch(err => alert(tf('sdlc_github_validate_error_log', err.message)));
+                                .catch(err => setError(tf('sdlc_github_validate_error_log', err.message)));
                               }}
                               style={{flex: 1, padding: '8px 12px', fontSize: '11px', background: '#173f2b', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer'}}
                             >{t('sdlc_check_access')}</button>
                             <button
                               onClick={() => {
                                 // Commit and push
+                                setError('');
+                                setProjectNotice('');
                                 fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/commit-push`, {
                                   method: 'POST',
-                                  headers: {'Content-Type': 'application/json'},
+                                  headers: authHeaders({'Content-Type': 'application/json'}),
                                   body: JSON.stringify({
                                     agent: agent,
                                     repo_url: githubCredentials[agent].url,
@@ -1777,19 +1808,21 @@ export default function SDLCDashboard() {
                                 })
                                 .then(readJsonOrThrow)
                                 .then(data => {
-                                  alert(`[A4 CommitPush] ✅ ${data.message}\n\nCommit: ${data.commit_sha}\nBranch: ${data.branch}`);
+                                  setProjectNotice(`[A4 CommitPush] ${data.message}\n\nCommit: ${data.commit_sha}\nBranch: ${data.branch}`);
                                   loadSDLCData();
                                 })
-                                .catch(err => alert(tf('sdlc_commit_push_error_log', err.message)));
+                                .catch(err => setError(tf('sdlc_commit_push_error_log', err.message)));
                               }}
                               style={{flex: 1, padding: '8px 12px', fontSize: '11px', background: '#6b8d72', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer'}}
                             >{t('sdlc_commit_and_push')}</button>
                             <button
                               onClick={() => {
                                 // Create PR
+                                setError('');
+                                setProjectNotice('');
                                 fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/create-pr`, {
                                   method: 'POST',
-                                  headers: {'Content-Type': 'application/json'},
+                                  headers: authHeaders({'Content-Type': 'application/json'}),
                                   body: JSON.stringify({
                                     agent: agent,
                                     repo_url: githubCredentials[agent].url,
@@ -1798,10 +1831,10 @@ export default function SDLCDashboard() {
                                 })
                                 .then(readJsonOrThrow)
                                 .then(data => {
-                                  alert(`[A5 PullRequest] ✅ ${data.message}\n\nPR #${data.pr_number}\nURL: ${data.pr_url}`);
+                                  setProjectNotice(`[A5 PullRequest] ${data.message}\n\nPR #${data.pr_number}\nURL: ${data.pr_url}`);
                                   loadSDLCData();
                                 })
-                                .catch(err => alert(tf('sdlc_pull_request_error_log', err.message)));
+                                .catch(err => setError(tf('sdlc_pull_request_error_log', err.message)));
                               }}
                               style={{flex: 1, padding: '8px 12px', fontSize: '11px', background: '#d97706', color: '#fff', border: 'none', borderRadius: '6px', cursor: 'pointer'}}
                             >
@@ -1814,6 +1847,7 @@ export default function SDLCDashboard() {
                   ))}
                 </div>
               </div>
+              )}
             </div>
 
             <div className="sdlc-form-actions">
@@ -1834,7 +1868,15 @@ export default function SDLCDashboard() {
               <p>{t('sdlc_projects_subtitle')}</p>
             </div>
             <div className="sdlc-projects-header-actions">
-            <ProjectBuilder onCreated={() => loadSDLCData()} disabled />
+            {!canManageProjects && <span className="sdlc-readonly-note">{t('sdlc_ai_only_edit_hint')}</span>}
+            {!editingProjectId && adminTeams.length > 1 && <label>{t('team_team_name')}
+              <select value={creationTeam} required onChange={event => setCreationTeam(event.target.value)}>
+                <option value="">—</option>
+                {adminTeams.map(m => <option key={m.team_id} value={m.team_id}>{m.team_name}</option>)}
+              </select>
+            </label>}
+            {canManageProjects && <ProjectBuilder onCreated={() => loadSDLCData()} disabled />}
+            {canManageProjects && (
             <button
               className="sdlc-btn sdlc-btn-primary"
               onClick={() => {
@@ -1902,30 +1944,30 @@ export default function SDLCDashboard() {
                 });
                 setIsEditingProject(false);
                 setEditingProjectId('');
+                setAiOnlyEdit(false);
+                setProjectFormStep(1);
+                setProjectSaveStatus('');
                 setShowProjectForm(true);
               }}
             >
               <Plus size={16} />{t('new_project')}</button>
+            )}
             </div>
           </div>
           
           {/* Project form modal */}
           {showProjectForm && (
-            <ModalShell label={t('sdlc_project_form')} onClose={() => { if (savingProject) return; setShowProjectForm(false); setIsEditingProject(false); setEditingProjectId(''); setProjectFormStep(1); }}>
-            <div className="sdlc-project-form sdlc-project-wizard" data-ui="M4">
+            <ModalShell label={t('sdlc_project_form')} onClose={closeProjectForm}>
+            <div className={`sdlc-project-form sdlc-project-wizard${aiOnlyEdit ? ' sdlc-ai-only' : ''}`} data-ui="M4">
               <div className="sdlc-form-header">
-                <h3>{isEditingProject ? t('sdlc_edit_project') : t('sdlc_create_project')} <UiTag id="M4" name="ProjectForm"/></h3>
-                <button type="button" className="sdlc-form-close" disabled={savingProject} onClick={() => {
-                  setShowProjectForm(false);
-                  setIsEditingProject(false);
-                  setEditingProjectId('');
-                  setProjectFormStep(1);
-                }}>
+                <h3>{aiOnlyEdit ? t('sdlc_edit_ai_settings') : isEditingProject ? t('sdlc_edit_project') : t('sdlc_create_project')} <UiTag id="M4" name="ProjectForm"/></h3>
+                <button type="button" className="sdlc-form-close" disabled={savingProject} onClick={closeProjectForm}>
                   <X size={20} />
                 </button>
               </div>
               
               {/* Wizard Steps */}
+              {!aiOnlyEdit && (
               <div className="sdlc-wizard-steps">
                 {[
                   { step: 1, label: t('project_info') },
@@ -1946,9 +1988,16 @@ export default function SDLCDashboard() {
                   </div>
                 ))}
               </div>
+              )}
               
               <div className="sdlc-form-body">
                 <UiTag id={`M4-${projectFormStep}`} name={['', 'ProjectInfo', 'Workflow', 'Agents', 'AIProvider', 'Review'][projectFormStep]}/>
+                {aiOnlyEdit && (
+                  <div className="sdlc-ai-only-intro">
+                    <h4>{t('sdlc_project_ai_settings_title')}</h4>
+                    <p className="sdlc-form-hint">{t('sdlc_ai_only_edit_hint')}</p>
+                  </div>
+                )}
 
                 {/* ── Step 1: Project Info ── */}
                 {projectFormStep === 1 && (
@@ -1998,7 +2047,7 @@ export default function SDLCDashboard() {
                           />
                           <span>{t('sdlc_project_active')}</span>
                         </label>
-                        <ProjectOptionHelp id="project-enabled-help" label={t('sdlc_project_active_hint')}>{t('sdlc_project_active_explain')}</ProjectOptionHelp>
+                        <InfoHint id="project-enabled-help" label={t('sdlc_project_active_hint')}>{t('sdlc_project_active_explain')}</InfoHint>
                         </div>
                       <div className="sdlc-project-option">
                       <label className="sdlc-form-toggle">
@@ -2009,7 +2058,7 @@ export default function SDLCDashboard() {
                         />
                         <span>{t('sdlc_enabled_field')}</span>
                       </label>
-                      <ProjectOptionHelp id="project-sdlc-help" label={t('sdlc_sdlc_enabled_hint')}>{t('sdlc_sdlc_enabled_explain')}</ProjectOptionHelp>
+                      <InfoHint id="project-sdlc-help" label={t('sdlc_sdlc_enabled_hint')}>{t('sdlc_sdlc_enabled_explain')}</InfoHint>
                       </div>
                     </div>
                   </>
@@ -2018,7 +2067,7 @@ export default function SDLCDashboard() {
                 {/* ── Step 2: جریان کار ── */}
                 {projectFormStep === 2 && (
                   <>
-                    <WorkflowStagePicker stages={newProject.workflow.stages} catalog={stageCatalog} t={t}
+                    <WorkflowStagePicker stages={newProject.workflow.stages} catalog={stageCatalog} t={t} canManage={canManageProjects}
                       onChange={changeWorkflowStages} onCreate={stage => setStageCatalog(current => [...current.filter(row => row.id !== stage.id), stage])}
                       loadError={stageCatalogError} onRefresh={loadStageCatalog} />
                     {reviewMembersError && <p className="sdlc-error" role="alert">{reviewMembersError}</p>}
@@ -2241,26 +2290,37 @@ export default function SDLCDashboard() {
                 {error && <p className="sdlc-error" role="alert">{error}</p>}
                 {projectSaveStatus && <p className="sdlc-form-hint" role="status">{projectSaveStatus}</p>}
                 <div className="sdlc-wizard-nav">
-                  {projectFormStep > 1 ? (
-                    <button className="sdlc-btn sdlc-btn-secondary" disabled={savingProject} onClick={() => setProjectFormStep(s => s - 1)}>{t('previous')}</button>
+                  {aiOnlyEdit ? (
+                    <>
+                      <button className="sdlc-btn sdlc-btn-secondary" disabled={savingProject} onClick={closeProjectForm}>{t('cancel')}</button>
+                      <button className="sdlc-btn sdlc-btn-primary" onClick={handleSaveProject} disabled={savingProject}>
+                        {savingProject ? t('sdlc_saving_and_preparing') : t('sdlc_save_ai_settings')}
+                      </button>
+                    </>
                   ) : (
-                    <button className="sdlc-btn sdlc-btn-secondary" onClick={() => { setShowProjectForm(false); setIsEditingProject(false); setEditingProjectId(''); setProjectFormStep(1); }}>{t('cancel')}</button>
-                  )}
+                    <>
+                      {projectFormStep > 1 ? (
+                        <button className="sdlc-btn sdlc-btn-secondary" disabled={savingProject} onClick={() => setProjectFormStep(s => s - 1)}>{t('previous')}</button>
+                      ) : (
+                        <button className="sdlc-btn sdlc-btn-secondary" onClick={closeProjectForm}>{t('cancel')}</button>
+                      )}
 
-                  {projectFormStep < 5 ? (
-                    <button
-                      className="sdlc-btn sdlc-btn-primary"
-                      onClick={() => setProjectFormStep(s => s + 1)}
-                      disabled={projectFormStep === 1 && (!newProject.id.trim() || !newProject.name.trim())}
-                    >{t('next')}</button>
-                  ) : (
-                    <button
-                      className="sdlc-btn sdlc-btn-primary"
-                      onClick={handleSaveProject}
-                      disabled={savingProject || !newProject.id.trim() || !newProject.name.trim()}
-                    >
-                      {savingProject ? t('sdlc_saving_and_preparing') : isEditingProject ? t('sdlc_update_project') : t('sdlc_create_project_submit')}
-                    </button>
+                      {projectFormStep < 5 ? (
+                        <button
+                          className="sdlc-btn sdlc-btn-primary"
+                          onClick={() => setProjectFormStep(s => s + 1)}
+                          disabled={projectFormStep === 1 && (!newProject.id.trim() || !newProject.name.trim())}
+                        >{t('next')}</button>
+                      ) : (
+                        <button
+                          className="sdlc-btn sdlc-btn-primary"
+                          onClick={handleSaveProject}
+                          disabled={savingProject || !newProject.id.trim() || !newProject.name.trim()}
+                        >
+                          {savingProject ? t('sdlc_saving_and_preparing') : isEditingProject ? t('sdlc_update_project') : t('sdlc_create_project_submit')}
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
               </div>
@@ -2268,15 +2328,15 @@ export default function SDLCDashboard() {
             </ModalShell>
           )}
           
-          {projects.length === 0 ? (
+          {visibleProjects.length === 0 ? (
             <div className="sdlc-empty-list">
               <Settings size={48} />
               <h3>{t('sdlc_no_projects')}</h3>
-              <p>{t('sdlc_no_projects_hint')}</p>
+              <p>{t(canManageProjects ? 'sdlc_no_projects_hint' : 'sdlc_no_projects_member_hint')}</p>
             </div>
           ) : (
             <div className="sdlc-projects-grid">
-              {(Array.isArray(projects) ? projects : []).map(project => (
+              {visibleProjects.map(project => (
                 <div key={project.id} className="sdlc-project-card">
                   <div className="sdlc-project-header">
                     <h3>{project.name}</h3>
@@ -2312,13 +2372,21 @@ export default function SDLCDashboard() {
                     </div>
                   </div>
                   
-                  <ProjectRunControls project={project} />
+                  {manages(project.id) && <ProjectRunControls project={project} />}
 
                   <div className="sdlc-project-actions">
-                    <button className="sdlc-action-btn" onClick={() => handleEditProject(project)}>{t('edit')}</button>
-                    <RunGuideButton project={project} />
-                    <button className="sdlc-action-btn" onClick={() => handleCreateTaskFromProject(project)}>{t('create_task')}</button>
-                    <button className="sdlc-action-btn sdlc-action-btn-danger" onClick={() => handleDeleteProject(project.id)}>{t('delete')}</button>
+                    {manages(project.id) && <button className="sdlc-action-btn" onClick={() => handleEditProject(project)}>{t('edit')}</button>}
+                    {manages(project.id) && <RunGuideButton project={project} />}
+                    {canCreateTaskForProject(project.id) && (
+                      <button className="sdlc-action-btn" onClick={() => handleCreateTaskFromProject(project)}>{t('create_task')}</button>
+                    )}
+                    {!manages(project.id) && canAccessProjectById(project.id) && (
+                      <button className="sdlc-action-btn" onClick={() => handleEditProject(project, true)}>{t('sdlc_edit_ai_settings')}</button>
+                    )}
+                    {manages(project.id) && <button className="sdlc-action-btn sdlc-action-btn-danger" onClick={() => handleDeleteProject(project.id)}>{t('delete')}</button>}
+                    {!manages(project.id) && !canAccessProjectById(project.id) && (
+                      <span className="sdlc-readonly-note">{t('sdlc_no_project_access')}</span>
+                    )}
                   </div>
                 </div>
               ))}
@@ -2361,14 +2429,14 @@ function RunGuideDialog({ project, stages, onClose }) {
 
   useEffect(() => {
     setLoadError('');
-    fetch(`${base}/run-guide`).then(readJsonOrThrow)
+    fetch(`${base}/run-guide`, { headers: authHeaders() }).then(readJsonOrThrow)
       .then(data => { setGuides(current => ({ ...current, [stage]: data })); })
       .catch(err => setLoadError(err.message));
   }, [stage]);
 
   useEffect(() => {
     let alive = true;
-    const poll = () => fetch(`${base}/run`).then(readJsonOrThrow).then(d => { if (alive) setRun(d); }).catch(() => {});
+    const poll = () => fetch(`${base}/run`, { headers: authHeaders() }).then(readJsonOrThrow).then(d => { if (alive) setRun(d); }).catch(() => {});
     setRun({});
     poll();
     const timer = setInterval(poll, 2000);
@@ -2377,7 +2445,7 @@ function RunGuideDialog({ project, stages, onClose }) {
 
   const save = async () => {
     await readJsonOrThrow(await fetch(`${base}/run-guide/${mode}`, {
-      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ content: text }),
+      method: 'PUT', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ content: text }),
     }));
     setGuides(current => {
       const entry = current[stage];
@@ -2386,20 +2454,21 @@ function RunGuideDialog({ project, stages, onClose }) {
   };
   const guarded = async (fn) => {
     setBusy(true);
-    try { await fn(); } catch (err) { alert(`[M5 Run] ❌ ${err.message}`); } finally { setBusy(false); }
+    setLoadError('');
+    try { await fn(); } catch (err) { setLoadError(`[M5 Run] ❌ ${err.message}`); } finally { setBusy(false); }
   };
   const saveOnly = () => guarded(save);
   const saveAndStart = () => guarded(async () => {
     await save();
     setRun(await readJsonOrThrow(await fetch(`${base}/run/start`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode }),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ mode }),
     })));
   });
-  const stop = () => guarded(async () => setRun(await readJsonOrThrow(await fetch(`${base}/run/stop`, { method: 'POST' }))));
+  const stop = () => guarded(async () => setRun(await readJsonOrThrow(await fetch(`${base}/run/stop`, { method: 'POST', headers: authHeaders() }))));
   const setupCommand = (project.agents?.[stage]?.setup_command || '').trim();
   const install = () => guarded(async () => {
     setRun(await readJsonOrThrow(await fetch(`${base}/run/start`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ mode: 'setup' }),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ mode: 'setup' }),
     })));
   });
 
@@ -2468,6 +2537,7 @@ function ProjectRunControls({ project }) {
   const [runs, setRuns] = useState({});   // stage -> status from the server
   const [busy, setBusy] = useState({});
   const [openLog, setOpenLog] = useState('');
+  const [runError, setRunError] = useState('');
   const stageKey = stages.map(([s]) => s).join(',');
 
   useEffect(() => {
@@ -2479,7 +2549,7 @@ function ProjectRunControls({ project }) {
       inFlight = true;
       for (const stage of stageKey.split(',')) {
         try {
-          const data = await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${project.id}/agents/${stage}/run`));
+          const data = await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${project.id}/agents/${stage}/run`, { headers: authHeaders() }));
           if (alive) setRuns(current => ({ ...current, [stage]: data }));
         } catch { /* backend briefly unavailable */ }
       }
@@ -2494,13 +2564,14 @@ function ProjectRunControls({ project }) {
   if (stages.length === 0) return null;
 
   const act = async (stage, action) => {
+    setRunError('');
     setBusy(current => ({ ...current, [stage]: true }));
     try {
-      const data = await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${project.id}/agents/${stage}/run/${action}`, { method: 'POST' }));
+      const data = await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${project.id}/agents/${stage}/run/${action}`, { method: 'POST', headers: authHeaders() }));
       setRuns(current => ({ ...current, [stage]: data }));
       if (action === 'start') setOpenLog(stage);
     } catch (err) {
-      alert(`[M4-3C Run] ❌ ${err.message}`);
+      setRunError(`[M4-3C Run] ❌ ${err.message}`);
     } finally {
       setBusy(current => ({ ...current, [stage]: false }));
     }
@@ -2508,6 +2579,7 @@ function ProjectRunControls({ project }) {
 
   return (
     <div className="sdlc-run-controls" data-ui="M4-3C">
+      {runError && <p className="sdlc-error" role="alert">{runError}</p>}
       {stages.map(([stage, agent]) => {
         const run = runs[stage] || {};
         return (
@@ -2555,7 +2627,7 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare, 
   useEffect(() => {
     if (!canPrepare) return;
     const controller = new AbortController();
-    fetch(`${agentUrl}/workspace`, { signal: controller.signal }).then(readJsonOrThrow).then(data => {
+    fetch(`${agentUrl}/workspace`, { signal: controller.signal, headers: authHeaders() }).then(readJsonOrThrow).then(data => {
       if (!controller.signal.aborted) setWorkspace(current => current || data);
     }).catch(() => { /* An unsaved or unprepared folder has no workspace yet. */ });
     return () => controller.abort();
@@ -2566,10 +2638,10 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare, 
     setWorkspaceError('');
     try {
       await readJsonOrThrow(await fetch(`${API}/api/sdlc/projects/${encodeURIComponent(project.id)}`, {
-        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(project),
+        method: 'PUT', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify(project),
       }));
       const data = await readJsonOrThrow(await fetch(`${agentUrl}/repository/prepare`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ install: !!repo.install_on_prepare, start: !!repo.start_after_prepare }),
       }));
       setWorkspace({ ...data, prepared: true });
@@ -2582,7 +2654,7 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare, 
     try {
       await readJsonOrThrow(await fetch(`${agentUrl}/workspace/open`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ target }),
       }));
     } catch (error) {
@@ -2702,18 +2774,21 @@ function RepositorySettings({ project, stage, repository, onChange, canPrepare, 
 
 // Top of M3-F: one-click validate / publish / PR for every stage that has its own repository.
 function StageRepoActions({ task, project, onDone }) {
+  const [actionNotice, setActionNotice] = useState('');
   const stages = Object.entries(project?.agents || {}).filter(([, agent]) => agent.repository && agent.repository.mode !== 'none');
   if (!stages.length) return null;
   const call = (stage, action, label, show) => {
+    setActionNotice('');
     fetch(`${API}/api/sdlc/tasks/${task.base_task.task_id}/github/${action}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ agent: stage }),
+      method: 'POST', headers: authHeaders({ 'Content-Type': 'application/json' }), body: JSON.stringify({ agent: stage }),
     })
       .then(readJsonOrThrow)
-      .then(data => { alert(`[${label} · ${stage}] ${show(data)}`); onDone && onDone(); })
-      .catch(err => alert(`[${label} · ${stage}] ❌ ${err.message}`));
+      .then(data => { setActionNotice(`[${label} · ${stage}] ${show(data)}`); onDone && onDone(); })
+      .catch(err => setActionNotice(`[${label} · ${stage}] ❌ ${err.message}`));
   };
   return (
     <div className="sdlc-stage-repos">
+      {actionNotice && <p className="sdlc-form-hint" role="status">{actionNotice}</p>}
       {stages.map(([stage, agent]) => (
         <div key={stage} className="sdlc-project-repo-actions">
           <div className="sdlc-stage-repo-head">

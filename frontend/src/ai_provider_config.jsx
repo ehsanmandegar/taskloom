@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { RefreshCw, CheckCircle, XCircle, AlertCircle, ChevronDown, ChevronRight } from 'lucide-react';
 import { t } from './i18n';
+import { authHeaders } from './auth.js';
 import ConfigViewer from './config_viewer.jsx';
 
 const API = import.meta.env.VITE_API_URL || '';
@@ -41,7 +42,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
 
   async function loadProviders() {
     try {
-      const response = await fetch(`${API}/api/ai/providers`);
+      const response = await fetch(`${API}/api/ai/providers`, { headers: authHeaders() });
       if (!response.ok) throw new Error(t('ai_config_error_loading'));
       const data = await response.json();
       setProviders(data);
@@ -55,7 +56,7 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
 
   async function loadProviderModels(providerId) {
     try {
-      const response = await fetch(`${API}/api/ai/providers/${providerId}/models`);
+      const response = await fetch(`${API}/api/ai/providers/${providerId}/models`, { headers: authHeaders() });
       if (!response.ok) throw new Error(t('ai_config_error_loading'));
       const data = await response.json();
       setProviderModels(prev => {
@@ -73,7 +74,8 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
   async function refreshProviderModels(providerId) {
     try {
       const response = await fetch(`${API}/api/ai/providers/${providerId}/refresh`, {
-        method: 'POST'
+        method: 'POST',
+        headers: authHeaders()
       });
       if (!response.ok) throw new Error(t('ai_config_error_refresh'));
       

@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { RefreshCw, AlertCircle, CheckCircle, Database } from 'lucide-react';
 import ComboSelector from './combo_selector.jsx';
 import { t, tf } from './i18n';
+import { authHeaders } from './auth.js';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -19,7 +20,7 @@ export default function ComboManagement() {
 
   async function loadProjects() {
     try {
-      const response = await fetch(`${API}/api/sdlc/projects`);
+      const response = await fetch(`${API}/api/sdlc/projects`, { headers: authHeaders() });
       if (response.ok) {
         const data = await response.json();
         setProjects(data);
@@ -33,7 +34,7 @@ export default function ComboManagement() {
   async function loadCombos() {
     setLoading(true);
     try {
-      const response = await fetch(`${API}/api/execution/combo-models`);
+      const response = await fetch(`${API}/api/execution/combo-models`, { headers: authHeaders() });
       if (response.ok) {
         const data = await response.json();
         setCombos(data.combos || []);
@@ -213,16 +214,7 @@ export default function ComboManagement() {
               const proj = projects.find(p => p.id === e.target.value);
               setSelectedProject(proj);
             }}
-            style={{
-              width: '100%',
-              padding: '10px',
-              marginBottom: '16px',
-              border: '1px solid #d1d5db',
-              borderRadius: '6px',
-              fontSize: '13px',
-              background: '#fff',
-              cursor: 'pointer',
-            }}
+            className="combo-project-select"
           >
             <option value="">{t('combo_select_project')}</option>
             {projects.map(proj => (

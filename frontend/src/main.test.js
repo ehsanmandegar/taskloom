@@ -21,7 +21,7 @@ test('restores a saved agent session and lets the user switch recent conversatio
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
   assert.match(source, /taskloom-active-session/);
-  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`\)/);
+  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`,\{headers:authHeaders\(\)\}\)/);
   assert.match(source, /session-picker/);
 });
 
@@ -203,7 +203,7 @@ test('keeps all sessions synchronized after a terminal task starts the next queu
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
   assert.match(source, /async function refreshTasks\(\)/);
-  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`\)/);
+  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`,\{headers:authHeaders\(\)\}\)/);
   assert.match(source, /setInterval\(refreshTasks,10000\)/);
   assert.match(source, /if\(!active\)return;let cancelled=false,inFlight=false;async function refreshTasks/);
   assert.match(source, /setTask\(current=>\{if\(!current\)return current;return items\.find\(item=>item\.id===current\.id\)\|\|current\}\)/);
@@ -568,6 +568,31 @@ test('super admin panel only creates teams and lists users and projects read-onl
   assert.match(styles, /\.team-admin-row-projects-readonly\s*\{/);
 });
 
+test('system users table lists team memberships and toggles account status', () => {
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(panel, /async function toggleAdminUser\(user\)/);
+  assert.match(panel, /authJson\(`\/api\/admin\/users\/\$\{user\.id\}`, \{/);
+  assert.match(panel, /user\.memberships/);
+  assert.match(panel, /t\('team_user_teams'\)/);
+  assert.match(panel, /t\('table_header_actions'\)/);
+  assert.match(styles, /\.team-admin-team-chip\s*\{/);
+});
+
+test('new member username offers searchable suggestions from existing users', () => {
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+
+  assert.match(panel, /function MemberUsernameCombobox\(/);
+  assert.match(panel, /\/api\/team\/\$\{teamId\}\/user-options/);
+  assert.match(panel, /role="combobox"/);
+  assert.match(panel, /role="listbox"/);
+  assert.match(panel, /role="option"/);
+  assert.match(panel, /password: memberForm\.password \|\| null/);
+  assert.match(styles, /\.team-admin-combobox-dropdown\s*\{/);
+});
+
 test('super admin panel edits the team manager and can hand the team over', () => {
   const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
   const styles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
@@ -588,6 +613,31 @@ test('super admin panel edits the team manager and can hand the team over', () =
   assert.match(panel, /selectManager\(event\.target\.value\)/);
   assert.match(styles, /\.team-admin-row-teams\s*\{[^}]*grid-template-columns:\s*minmax\(140px, 1\.1fr\) minmax\(130px, 1fr\) minmax\(140px, 1\.2fr\) 76px/);
   assert.match(styles, /\.team-admin-login select/);
+});
+
+test('team panel shows every explanation through one accessible info-hint pattern', () => {
+  const ui = readFileSync(new URL('./ui.jsx', import.meta.url), 'utf8');
+  const panel = readFileSync(new URL('./team_admin.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const panelStyles = readFileSync(new URL('./team_admin.css', import.meta.url), 'utf8');
+  const i18n = readFileSync(new URL('./i18n.ts', import.meta.url), 'utf8');
+
+  assert.match(ui, /export function InfoHint\(/);
+  assert.match(ui, /role="tooltip"/);
+  assert.match(styles, /\.ui-hint-trigger\s*\{/);
+  assert.match(styles, /\.ui-hint-popover\s*\{/);
+  assert.match(panel, /import \{ ModalShell, confirmDialog, InfoHint \} from '\.\/ui\.jsx'/);
+  for (const key of ['team_team_id_hint', 'team_admin_credentials_note', 'team_created_member_identity_note', 'team_system_role_readonly', 'team_scope_hint', 'team_single_team_only', 'team_change_admin_note']) {
+    assert.ok(panel.includes(`t('${key}')`), `missing explanation ${key}`);
+    assert.doesNotMatch(panel, new RegExp(`<p className="team-admin-hint">\\{t\\('${key}'\\)\\}`));
+  }
+  assert.ok(panel.includes("t('team_member_status_help')"));
+  assert.ok(panel.includes("t('team_admin_status_help')"));
+  assert.match(panelStyles, /\.team-admin-label-row\s*\{/);
+  assert.match(panelStyles, /\.team-admin-col-head\s*\{/);
+  for (const key of ['help_more_info', 'team_member_status_help', 'team_admin_status_help']) {
+    assert.equal((i18n.match(new RegExp(`"${key}"`, 'g')) || []).length, 2, `missing en/fa translation for ${key}`);
+  }
 });
 
 test('normal members get stage-review controls from scoped RBAC permissions', () => {
@@ -619,6 +669,17 @@ test('sidebar menu is tailored to the active panel role', () => {
   assert.match(source, /const workspaceArea=t\('workspace_label'\)/);
   assert.match(source, /\{!superAdmin&&sdlcMenu\.map/);
   assert.match(source, /<TeamAdminPanel session=\{session\} tab=\{adminTab\} onTabChange=\{setAdminTab\}\/>/);
+});
+
+test('super admin sidebar hides the workspace menu and keeps the system panel open', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+
+  assert.match(source, /const sdlcMenu=superAdmin\?\[\]:\[/);
+  assert.match(source, /if\(superAdmin&&view!=='team-admin'\)setView\('team-admin'\)/);
+  assert.match(source, /const isSuper=isSuperAdmin\(next\);const target=isSuper\?'super'/);
+  for (const view of ['overview', 'tasks', 'create-task', 'sdlc', 'releases']) {
+    assert.match(source, new RegExp(`\\['${view}',t\\(`));
+  }
 });
 
 test('admin shell shows the panel name once and labels the active role and page', () => {
@@ -655,4 +716,30 @@ test('unifies space switching through a single logout button in the header', () 
   assert.doesNotMatch(panel, /<LogOut/);
   assert.doesNotMatch(panel, /خروج/);
   assert.match(styles, /\.topbar-logout-btn\s*\{/);
+});
+
+test('authenticates every task request and streams updates with the session token', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+
+  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks`,\{headers:authHeaders\(\)\}\)/);
+  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks\/\$\{task\.id\}\/events`,\{headers:authHeaders\(\),signal:controller\.signal\}\)/);
+  assert.match(source, /headers:authHeaders\(\{'Content-Type':'application\/json'\}\)/);
+  assert.match(source, /headers:authHeaders\(storedAdminHeaders\(\)\)/);
+  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks\/\$\{id\}`,{headers:authHeaders\(\)\}\)/);
+});
+
+test('lets the conversation owner keep it private or share it with one team', () => {
+  const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
+  const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+  const i18n = readFileSync(new URL('./i18n.ts', import.meta.url), 'utf8');
+
+  assert.match(source, /fetch\(`\$\{API\}\/api\/tasks\/\$\{task\.id\}\/share`,{method:'PATCH',headers:authHeaders\(\{'Content-Type':'application\/json'\}\)/);
+  assert.match(source, /body:JSON\.stringify\(\{team_id:teamId\|\|null\}\)/);
+  assert.match(source, /const isTaskOwner=!!task&&\(sessionUser\.is_super_admin/);
+  assert.match(source, /className="session-sharing"/);
+  assert.match(source, /t\('main_share_conversation'\)/);
+  assert.match(source, /t\('main_private'\)/);
+  assert.match(styles, /\.session-sharing\{/);
+  assert.match(i18n, /"main_share_conversation"/);
+  assert.match(i18n, /"main_shared_with_team"/);
 });

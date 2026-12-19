@@ -148,6 +148,7 @@ class DiscoveryDraft(BaseModel):
 
 
 class TaskDiscoverySession(BaseModel):
+    owner_user_id: str = ""
     id: str
     project_id: str
     project_name: str = ""
@@ -239,6 +240,9 @@ class DiscoveryDraftRequest(BaseModel):
         return value.strip()
 
 
+from . import db
+
+
 class TaskDiscoveryStore:
     def __init__(self, data_dir: Path):
         self.data_dir = Path(data_dir)
@@ -249,16 +253,46 @@ class TaskDiscoveryStore:
             raise DiscoveryNotFound("Discovery session not found.")
         return self.data_dir / f"{session_id}.json"
 
+    def history(self, owner: str, project: str) -> list[dict]:
+        if db.is_enabled():
+            return db.query_all("""SELECT id, updated_at, payload->>'status' AS status,
+                left(coalesce(nullif(payload->'draft'->>'title',''), nullif(payload->>'initial_request',''),
+                     payload->'messages'->0->>'content'), 100) AS title
+                FROM conversation_drafts WHERE kind='discovery' AND owner_id=%s AND project_id=%s
+                AND payload->>'status' NOT IN ('completed','approved')
+                ORDER BY updated_at DESC LIMIT 20""", (owner, project))
+        rows = []
+        for path in self.data_dir.glob("*.json"):
+            try:
+                item = self.load(path.stem)
+            except (DiscoveryError, ValueError):
+                continue
+            if item.owner_user_id != owner or item.project_id != project or item.status in {
+                DiscoveryStatus.completed, DiscoveryStatus.approved
+            }:
+                continue
+            title = item.draft.title or item.initial_request or (item.messages[0].content if item.messages else "")
+            rows.append(dict(id=item.id, updated_at=item.updated_at, status=item.status, title=title[:100]))
+        return sorted(rows, key=lambda row: row["updated_at"], reverse=True)[:20]
+
     def save(self, session: TaskDiscoverySession) -> None:
         path = self._path(session.id)
         temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
         payload = session.model_dump(mode="json")
+        if db.is_enabled():
+            db.save_draft("discovery", session.id, payload)
+            return
         with FileLock(path.with_name(path.name + ".lock"), timeout=10):
             temporary.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
             replace_with_retry(temporary, path)
 
     def load(self, session_id: str) -> TaskDiscoverySession:
         path = self._path(session_id)
+        if db.is_enabled():
+            data = db.load_draft("discovery", session_id)
+            if data is None:
+                raise DiscoveryNotFound("Discovery session not found.")
+            return TaskDiscoverySession.model_validate(data)
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except FileNotFoundError:
@@ -582,7 +616,7 @@ class TaskDiscoveryService:
         project = self._project(project_id)
         return {"project_id": project.id, "sources": documentation_sources(project)}
 
-    def create_session(self, request: CreateDiscoverySessionRequest) -> TaskDiscoverySession:
+    def create_session(self, request: CreateDiscoverySessionRequest, *, owner: str = "") -> TaskDiscoverySession:
         project = self._project(request.project_id)
         available = [source["id"] for source in documentation_sources(project)]
         unknown = [source for source in request.knowledge_sources if source not in available]
@@ -590,6 +624,7 @@ class TaskDiscoveryService:
             raise DiscoveryError(f"Unknown documentation source(s): {', '.join(unknown)}")
         session = TaskDiscoverySession(
             id=uuid.uuid4().hex,
+            owner_user_id=owner,
             project_id=project.id,
             project_name=project.name,
             knowledge_sources=request.knowledge_sources or available,

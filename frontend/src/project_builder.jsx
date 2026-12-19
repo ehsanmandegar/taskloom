@@ -12,12 +12,13 @@ import RepositoryStrategy from './repository_strategy.jsx';
 import AIConfiguration from './ai_configuration.jsx';
 import ProjectCreationReview from './project_creation_review.jsx';
 import ProjectCreationProgress from './project_creation_progress.jsx';
+import { authHeaders } from './auth.js';
 
 const API = import.meta.env.VITE_API_URL || '';
 
 async function call(body) {
   const response = await fetch(`${API}/api/sdlc/project-builder`, {
-    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+    method: 'POST', headers: authHeaders({'Content-Type': 'application/json'}), body: JSON.stringify(body),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -94,7 +95,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
     try {
       const response = await fetch(`${API}/api/project-creation/conversations`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ initial_idea: idea, language })
       });
       
@@ -119,7 +120,7 @@ export default function ProjectBuilder({onCreated, disabled = false}) {
     try {
       const response = await fetch(`${API}/api/project-creation/create`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           config: {
             specification,

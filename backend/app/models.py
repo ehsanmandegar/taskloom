@@ -232,6 +232,18 @@ class RenameTaskRequest(BaseModel):
         return value
 
 
+class TaskShareRequest(BaseModel):
+    team_id: str | None = None
+
+    @field_validator("team_id")
+    @classmethod
+    def clean_team_id(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        return value or None
+
+
 class TaskRoleRequest(BaseModel):
     role: TaskRole
 
@@ -300,6 +312,8 @@ class TaskState(BaseModel):
     id: str
     task_id: str
     session_name: str = ""
+    owner_user_id: str | None = None
+    shared_team_id: str | None = None
     project_path: str
     branch: str
     base_branch: str = "main"

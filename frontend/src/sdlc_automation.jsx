@@ -1,3 +1,4 @@
+import { authHeaders } from './auth.js';
 import React, {useCallback, useEffect, useState} from 'react';
 import {Badge, Callout, Card, Flex, Grid, Select, Switch, Text, TextField} from '@radix-ui/themes';
 import {Activity, AlertTriangle, Bot, CheckCircle2, Gauge, RefreshCw, ShieldCheck, Timer, User} from 'lucide-react';
@@ -119,7 +120,7 @@ export function MetricsPanel({project, stageCatalog = []}) {
   const [error, setError] = useState('');
   const load = useCallback(async () => {
     try {
-      const response = await fetch(`${API}/api/sdlc/metrics${project ? `?project=${encodeURIComponent(project)}` : ''}`);
+      const response = await fetch(`${API}/api/sdlc/metrics${project ? `?project=${encodeURIComponent(project)}` : ''}`, {headers: authHeaders()});
       if (!response.ok) throw new Error(t('server_error_status').replace('{status}', response.status));
       setMetrics(await response.json()); setError('');
     } catch (err) { setError(err.message); }

@@ -126,16 +126,7 @@ export default function ProfileSelector({ project, onApply, disabled = false, dr
             value={selectedProfileId}
             onChange={(e) => { setSelectedProfileId(e.target.value); setSuccess(false); }}
             disabled={disabled || applying}
-            style={{
-              width: '100%',
-              padding: '8px',
-              fontSize: '12px',
-              border: '1px solid #d1d5db',
-              borderRadius: '6px',
-              background: '#fff',
-              cursor: disabled || applying ? 'not-allowed' : 'pointer',
-              opacity: disabled || applying ? 0.6 : 1
-            }}
+            className="profile-select"
           >
             {profiles.map(profile => (
               <option key={profile.id} value={profile.id}>

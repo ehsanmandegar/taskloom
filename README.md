@@ -1,92 +1,27 @@
-# Intro Website
+# TaskLoom
 
-A modern, responsive introductory website built with vanilla JavaScript, HTML5, and CSS3.
+| بخش | ورودی |
+|---|---|
+| [رابط کاربری](frontend/README.md) | frontend/src/main.jsx |
+| [سرور](backend/README.md) | main.py و backend/app/main.py |
+| [تست‌ها](tests/README.md) | tests/backend، tests/browser و tests/manual |
+| [کتاب دانش](docs/knowledge/README.md) | [درخت](docs/knowledge/tree.md) · [گزارش تغییرات پیشنهادی](docs/review.md) |
 
-## Features
 
-- 🎨 Clean and modern design
-- 📱 Fully responsive layout
-- ⚡ Fast loading with Vite
-- 🎭 Smooth animations and transitions
-- ♿ Accessibility compliant
-- 📧 Contact form with validation
+سامانهٔ تعریف پروژه، اجرای عامل‌ها و بازبینی کار در چند مرحله. برای شناخت پروژه از [کتاب دانش فارسی](docs/knowledge/README.md) شروع کنید.
 
-## Project Structure
+## اجرای محلی در ویندوز
 
-```
-intro-website/
-├── index.html          # Main HTML file
-├── src/
-│   ├── style.css      # Styles
-│   └── main.js        # JavaScript functionality
-├── package.json       # Project dependencies
-├── vite.config.js     # Vite configuration
-└── README.md          # This file
+با Python، Node.js و npm در ریشهٔ مخزن اجرا کنید.
+
+```powershell
+python -m pip install -r requirements.txt
+.\TASKLOOM.bat dev
 ```
 
-## Getting Started
+رابط توسعه روی http://localhost:5173 و وضعیت سرویس روی http://127.0.0.1:8003/api/health در دسترس است. برای ساخت رابط و ارائهٔ آن از سرور، `TASKLOOM.bat` را بدون آرگومان اجرا کنید.
 
-### Prerequisites
+## راهنماها
 
-- Node.js (v18 or higher)
-- npm or yarn
-
-### Installation
-
-1. Install dependencies:
-```bash
-npm install
-```
-
-2. Start the development server:
-```bash
-npm run dev
-```
-
-The site will open automatically at `http://localhost:3000`
-
-### Build for Production
-
-```bash
-npm run build
-```
-
-The optimized files will be in the `dist` directory.
-
-### Preview Production Build
-
-```bash
-npm run preview
-```
-
-## Available Scripts
-
-- `npm run dev` - Start development server
-- `npm run build` - Build for production
-- `npm run preview` - Preview production build
-- `npm run lint` - Run ESLint
-- `npm run format` - Format code with Prettier
-
-## Sections
-
-- **Home/Hero** - Eye-catching introduction
-- **About** - Information about your company/service
-- **Services** - Showcase of offerings
-- **Contact** - Form for user inquiries
-
-## Customization
-
-1. Update content in `index.html`
-2. Modify colors in `src/style.css` (CSS variables in `:root`)
-3. Adjust functionality in `src/main.js`
-
-## Browser Support
-
-- Chrome (latest)
-- Firefox (latest)
-- Safari (latest)
-- Edge (latest)
-
-## License
-
-MIT
+- [درخت فایل‌ها](docs/knowledge/tree.md) · [مسیرهای API](docs/knowledge/api.md) · [آزمون‌ها](docs/knowledge/qa/README.md)
+- [مستندات فنی](docs/README.md) · [گزارش‌های قبلی](docs/history/) · [راهنمای سایت نمونه](frontend/examples/intro-website/README.md)

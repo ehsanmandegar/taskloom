@@ -62,20 +62,25 @@
 .ai-form-group select {
   width: 100%;
   padding: 0.625rem 0.875rem;
-  background: var(--gray-2);
+  background-color: var(--gray-2);
   border: 1px solid var(--gray-6);
-  border-radius: 6px;
+  border-radius: 10px;
   color: var(--gray-12);
   font-family: Vazirmatn, sans-serif;
   font-size: 0.875rem;
   transition: all 0.2s;
 }
 
+.ai-form-group select {
+  padding-inline: 0.875rem 2.25rem;
+  cursor: pointer;
+}
+
 .ai-form-group input[type="text"]:focus,
 .ai-form-group select:focus {
   outline: none;
-  border-color: var(--accent-8);
-  box-shadow: 0 0 0 3px var(--accent-3);
+  border-color: var(--accent-9);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-9) 20%, transparent);
 }
 
 .ai-form-group input[type="text"]:disabled,
@@ -448,10 +453,11 @@
 /* Default Model */
 .default-model select {
     width: 100%;
-    padding: 0.75rem;
-    border: 1px solid var(--gray-7);
-    border-radius: 6px;
-    background: var(--color-surface);
+    padding-block: 0.75rem;
+    padding-inline: 0.875rem 2.25rem;
+    border: 1px solid var(--gray-6);
+    border-radius: 10px;
+    background-color: var(--color-surface);
     color: var(--gray-12);
     font-size: 0.875rem;
 }
@@ -510,10 +516,11 @@
 
 .stage-model select {
     width: 100%;
-    padding: 0.5rem;
-    border: 1px solid var(--gray-7);
-    border-radius: 4px;
-    background: var(--color-surface);
+    padding-block: 0.5rem;
+    padding-inline: 0.75rem 2rem;
+    border: 1px solid var(--gray-6);
+    border-radius: 8px;
+    background-color: var(--color-surface);
     color: var(--gray-12);
     font-size: 0.875rem;
 }

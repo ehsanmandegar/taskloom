@@ -9,7 +9,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from dotenv import load_dotenv
 
@@ -26,7 +26,7 @@ from pydantic import BaseModel, Field
 
 from .models import ProjectAISettings, StageRunner
 from .review_members import ReviewMemberName, ReviewMembers
-from .models import AgentType, BranchSwitchRequest, ChatMessage, ChatRequest, CommitRequest, GitProvider, McpFailureMode, ProjectDefaults, ProjectProfile, RenameTaskRequest, RoleKnowledgeSettings, RunStatus, TaskRequest, TaskRoleRequest, TaskState, TestSetupRequest, TodoItem, TodoRequest, valid_branch_name
+from .models import AgentType, BranchSwitchRequest, ChatMessage, ChatRequest, CommitRequest, GitProvider, McpFailureMode, ProjectDefaults, ProjectProfile, RenameTaskRequest, RoleKnowledgeSettings, RunStatus, TaskRequest, TaskRoleRequest, TaskShareRequest, TaskState, TestSetupRequest, TodoItem, TodoRequest, valid_branch_name
 from .models import SDLCStatus, SDLCProjectConfig, AgentConfig, ProjectWorkflowConfig, SDLCTask, SDLCTaskRequest, AgentResult, HumanIntervention, RevisionRequest, SDLCTaskContext, StageTransitionRequest, HumanInterventionResponse, StageProviderConfig, RepositoryMode
 from .services import agent_account_status, codex_account_status, continue_task, create_merge_request, execute_task, generate_commit_message, git_branches, git_commit, git_push, repository, run_test_setup, switch_git_branch, task_branch_preflight, workspace_changes, workspace_diff, workspace_file, workspace_preview_path, workspace_tree
 from .services import SDLCProjectManager, SDLCTaskManager, TaskConflictError, command, OllamaDiscoveryService, ModelResolutionService, ProviderResolutionService, _ollama_coding_agent
@@ -512,9 +512,19 @@ async def put_workspace_root(settings: WorkspaceRootSettings):
 
 
 @app.get("/api/tasks", response_model=list[TaskState])
-async def list_tasks():
+async def list_tasks(http_request: Request = None):
     refresh_tasks()
-    return list(reversed(list(tasks.values())))
+    session = _task_session(http_request)
+    items = list(reversed(list(tasks.values())))
+    if session is None or session["user"].get("is_super_admin"):
+        return items
+    user_id = session["user"].get("id")
+    team_ids = _task_team_ids(session)
+    return [
+        state for state in items
+        if (state.owner_user_id and state.owner_user_id == user_id)
+        or (state.shared_team_id and state.shared_team_id in team_ids)
+    ]
 
 
 @app.get("/api/profiles", response_model=list[ProjectProfile])
@@ -625,7 +635,8 @@ async def delete_profile(name: str):
 
 
 @app.post("/api/tasks", response_model=TaskState, status_code=202)
-async def create_task(request: TaskRequest):
+async def create_task(request: TaskRequest, http_request: Request = None):
+    session = _task_session(http_request)
     try:
         repo = repository(request.project_path)
     except ValueError as exc:
@@ -658,6 +669,7 @@ async def create_task(request: TaskRequest):
         id=run_id,
         task_id=request.task_id,
         session_name=request.session_name or request.task_id,
+        owner_user_id=session["user"].get("id") if session else None,
         project_path=str(repo),
         branch=task_branch,
         base_branch=SANDBOX,
@@ -700,6 +712,53 @@ def get_state(run_id: str) -> TaskState:
     if run_id not in tasks:
         raise HTTPException(404, "Task run not found")
     return tasks[run_id]
+
+
+def _task_session(request: Request | None) -> dict[str, Any] | None:
+    """Require a login once accounts exist; keep legacy open mode otherwise."""
+    if not accounts.auth_configured():
+        return None
+    if request is None:
+        raise HTTPException(401, "Login is required for this action.")
+    session = accounts.current_session(request)
+    if not session:
+        raise HTTPException(401, "Login is required for this action.")
+    return session
+
+
+def _task_team_ids(session: dict[str, Any]) -> set[str]:
+    return {
+        row.get("team_id")
+        for row in session.get("memberships", [])
+        if row.get("team_id") and row.get("is_active", True)
+    }
+
+
+def _ensure_task_access(state: TaskState, session: dict[str, Any] | None, *, owner_only: bool = False) -> None:
+    if session is None:
+        return
+    user = session["user"]
+    if user.get("is_super_admin"):
+        return
+    user_id = user.get("id")
+    if not user_id:
+        raise HTTPException(403, "You do not have access to this conversation.")
+    is_owner = state.owner_user_id == user_id
+    if owner_only:
+        if not is_owner:
+            raise HTTPException(403, "Only the conversation owner can perform this action.")
+        return
+    if is_owner:
+        return
+    if state.shared_team_id and state.shared_team_id in _task_team_ids(session):
+        return
+    raise HTTPException(403, "You do not have access to this conversation.")
+
+
+def get_authorized_task(run_id: str, http_request: Request | None = None, *, owner_only: bool = False) -> TaskState:
+    state = get_state(run_id)
+    _ensure_task_access(state, _task_session(http_request), owner_only=owner_only)
+    return state
 
 
 async def run_task(request: TaskRequest, state: TaskState) -> None:
@@ -832,6 +891,8 @@ def start_todo_task(owner: TaskState, todo: TodoItem) -> None:
         id=run_id,
         task_id=request.task_id,
         session_name=request.task_id,
+        owner_user_id=owner.owner_user_id,
+        shared_team_id=owner.shared_team_id,
         project_path=str(repo),
         branch=branch,
         base_branch=request.base_branch,
@@ -924,23 +985,77 @@ async def todo_scheduler() -> None:
         await asyncio.sleep(0.5)
 
 
+@app.get("/api/admin/unowned-conversations")
+async def unowned_conversations(_: dict = Depends(accounts.require_super_admin)):
+    refresh_tasks()
+    return [{"id": t.id, "title": t.session_name or t.task_id} for t in tasks.values()
+            if not t.owner_user_id and not t.shared_team_id]
+
+
+@app.put("/api/admin/unowned-conversations/{run_id}/{user_id}")
+async def assign_conversation(run_id: str, user_id: uuid.UUID, actor: dict = Depends(accounts.require_super_admin)):
+    owner = accounts.get_user(str(user_id))
+    if not owner or not owner.get("is_active") or owner.get("is_super_admin"):
+        raise HTTPException(422, "Select an active workspace user.")
+    state = get_state(run_id)
+    if state.owner_user_id or state.shared_team_id:
+        raise HTTPException(409, "Conversation already assigned or shared.")
+    if db.is_enabled():
+        assigned = db.query_one("""UPDATE tasks SET owner_user_id=%s, updated_at=now()
+            WHERE id=%s AND owner_user_id IS NULL AND shared_team_id IS NULL RETURNING id""",
+            (str(user_id), run_id), write=True)
+        if not assigned:
+            raise HTTPException(409, "Conversation already assigned or shared.")
+    state.owner_user_id = str(user_id)
+    if not db.is_enabled():
+        save_tasks(tasks)
+    accounts._audit(actor["user"]["id"], None, "conversation_assigned", "conversation", run_id,
+                    {"owner": str(user_id)})
+    return {"ok": True}
+
+
 @app.get("/api/tasks/{run_id}", response_model=TaskState)
-async def task_status(run_id: str):
-    return get_state(run_id)
+async def task_status(run_id: str, http_request: Request = None):
+    return get_authorized_task(run_id, http_request)
 
 
 @app.patch("/api/tasks/{run_id}", response_model=TaskState)
-async def rename_task(run_id: str, request: RenameTaskRequest):
+async def rename_task(run_id: str, request: RenameTaskRequest, http_request: Request = None):
     """Rename the user-facing session label without changing its branch or task ID."""
-    state = get_state(run_id)
+    state = get_authorized_task(run_id, http_request, owner_only=True)
     state.session_name = request.session_name
     save_tasks(tasks)
     return state
 
 
-@app.patch("/api/tasks/{run_id}/role", response_model=TaskState)
-async def set_task_role(run_id: str, request: TaskRoleRequest):
+@app.patch("/api/tasks/{run_id}/share", response_model=TaskState)
+async def share_task(run_id: str, body: TaskShareRequest, http_request: Request = None):
+    """Share a conversation with one team, or make it private again with `team_id: null`."""
+    session = _task_session(http_request)
     state = get_state(run_id)
+    _ensure_task_access(state, session, owner_only=True)
+    if session is None:
+        raise HTTPException(401, "Login is required to share a conversation.")
+    team_id = body.team_id
+    if team_id:
+        try:
+            uuid.UUID(team_id)
+        except ValueError as exc:
+            raise HTTPException(404, "Team not found") from exc
+        team = accounts.get_team(team_id)
+        if not team or not team.get("is_active", True):
+            raise HTTPException(404, "Team not found")
+        user = session["user"]
+        if not user.get("is_super_admin") and not accounts.get_membership(team_id, user.get("id")):
+            raise HTTPException(403, "You can only share a conversation with a team you belong to.")
+    state.shared_team_id = team_id
+    save_tasks(tasks)
+    return state
+
+
+@app.patch("/api/tasks/{run_id}/role", response_model=TaskState)
+async def set_task_role(run_id: str, request: TaskRoleRequest, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request, owner_only=True)
     state.role = request.role
     state.role_knowledge_path = getattr(load_role_knowledge(), request.role.value)
     save_tasks(tasks)
@@ -948,9 +1063,9 @@ async def set_task_role(run_id: str, request: TaskRoleRequest):
 
 
 @app.delete("/api/tasks/{run_id}", status_code=204)
-async def delete_task(run_id: str):
+async def delete_task(run_id: str, http_request: Request = None):
     """Permanently remove a finished session from memory and saved history."""
-    state = get_state(run_id)
+    state = get_authorized_task(run_id, http_request, owner_only=True)
     terminal = {RunStatus.passed, RunStatus.failed, RunStatus.blocked, RunStatus.stopped}
     if state.status not in terminal:
         raise HTTPException(409, "Stop or finish the task before deleting its session")
@@ -966,7 +1081,7 @@ async def delete_task(run_id: str):
 @app.get("/api/tasks/{run_id}/events")
 async def task_events(run_id: str, request: Request):
     """Stream changing task snapshots so the UI can render Codex output live."""
-    get_state(run_id)
+    get_authorized_task(run_id, request)
 
     async def snapshots():
         previous = ""
@@ -990,16 +1105,16 @@ async def task_events(run_id: str, request: Request):
 
 
 @app.post("/api/tasks/{run_id}/messages", response_model=TaskState, status_code=202)
-async def send_message(run_id: str, request: ChatRequest):
-    state = get_state(run_id)
+async def send_message(run_id: str, request: ChatRequest, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     message = request.message.strip()
     queue_follow_up(state, message)
     return state
 
 
 @app.post("/api/tasks/{run_id}/todos", response_model=TaskState)
-async def add_todo(run_id: str, request: TodoRequest):
-    state = get_state(run_id)
+async def add_todo(run_id: str, request: TodoRequest, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     next_order = max((todo.order for _, todo in pending_todos()), default=0) + 1
     state.todos.append(TodoItem(
         id=uuid.uuid4().hex[:12],
@@ -1016,8 +1131,8 @@ async def add_todo(run_id: str, request: TodoRequest):
 
 
 @app.delete("/api/tasks/{run_id}/todos/{todo_id}", response_model=TaskState)
-async def delete_todo(run_id: str, todo_id: str):
-    state = get_state(run_id)
+async def delete_todo(run_id: str, todo_id: str, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     original_count = len(state.todos)
     state.todos = [todo for todo in state.todos if todo.id != todo_id]
     if len(state.todos) == original_count:
@@ -1027,8 +1142,8 @@ async def delete_todo(run_id: str, todo_id: str):
 
 
 @app.post("/api/tasks/{run_id}/todos/{todo_id}/send", response_model=TaskState, status_code=202)
-async def send_todo(run_id: str, todo_id: str):
-    state = get_state(run_id)
+async def send_todo(run_id: str, todo_id: str, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     todo = next((item for item in state.todos if item.id == todo_id), None)
     if todo is None:
         raise HTTPException(404, "Todo not found")
@@ -1039,8 +1154,8 @@ async def send_todo(run_id: str, todo_id: str):
 
 
 @app.post("/api/tasks/{run_id}/stop", response_model=TaskState)
-async def stop_task(run_id: str):
-    state = get_state(run_id)
+async def stop_task(run_id: str, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     if state.status not in {RunStatus.queued, RunStatus.running, RunStatus.testing}:
         raise HTTPException(409, "This task is not currently running")
 
@@ -1060,8 +1175,8 @@ async def stop_task(run_id: str):
 
 
 @app.post("/api/tasks/{run_id}/commit")
-async def commit(run_id: str, request: CommitRequest):
-    state = get_state(run_id)
+async def commit(run_id: str, request: CommitRequest, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     try:
         result = {"ok": True, "output": await git_commit(state, request.message.strip()), "task": state}
         save_tasks(tasks)
@@ -1072,8 +1187,8 @@ async def commit(run_id: str, request: CommitRequest):
 
 
 @app.post("/api/tasks/{run_id}/commit-message")
-async def suggest_commit_message(run_id: str):
-    state = get_state(run_id)
+async def suggest_commit_message(run_id: str, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     try:
         return {"message": await generate_commit_message(state)}
     except (ValueError, RuntimeError) as exc:
@@ -1081,8 +1196,8 @@ async def suggest_commit_message(run_id: str):
 
 
 @app.post("/api/tasks/{run_id}/push")
-async def push(run_id: str):
-    state = get_state(run_id)
+async def push(run_id: str, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     try:
         result = {"ok": True, "output": await git_push(state), "task": state}
         save_tasks(tasks)
@@ -1092,8 +1207,8 @@ async def push(run_id: str):
 
 
 @app.post("/api/tasks/{run_id}/merge-request")
-async def merge_request(run_id: str):
-    state = get_state(run_id)
+async def merge_request(run_id: str, http_request: Request = None):
+    state = get_authorized_task(run_id, http_request)
     try:
         output = await create_merge_request(state)
         save_tasks(tasks)
@@ -1112,13 +1227,105 @@ task_discovery_service = task_discovery.TaskDiscoveryService(
 )
 
 
+def _require_sdlc_session(request: Request) -> dict[str, Any] | None:
+    """Require a login once accounts exist; keep legacy open mode otherwise."""
+    if not accounts.auth_configured():
+        return None
+    session = accounts.current_session(request)
+    if not session:
+        raise HTTPException(401, "Login is required for this action.")
+    return session
+
+
+def _require_team_admin(request: Request) -> dict[str, Any] | None:
+    """Only a team administrator may manage SDLC projects, stages and runs."""
+    if not accounts.auth_configured():
+        return None
+    session = accounts.current_session(request)
+    if not session:
+        raise HTTPException(401, "Login is required for this action.")
+    if not accounts.is_team_admin(session["user"]):
+        raise HTTPException(403, "Only team administrators can perform this action.")
+    return session
+
+
+def _project_admin(request: Request, project_id: str):
+    session = _require_team_admin(request)
+    if session and project_id not in session["team_admin_projects"]:
+        raise HTTPException(403, "You do not manage this project.")
+
+
+def _creation_team(request: Request) -> str | None:
+    session = _require_team_admin(request)
+    if not session:
+        return None
+    teams = [m["team_id"] for m in session["memberships"] if m["membership_role"] == "team_admin"]
+    selected = request.headers.get("X-Taskloom-Team") or (teams[0] if len(teams) == 1 else None)
+    if selected not in teams:
+        raise HTTPException(403, "Select a team you manage.")
+    return selected
+
+
+def _save_new_project(project: SDLCProjectConfig, team_id: str | None):
+    sdlc_project_manager.save_project(project)
+    if team_id:
+        accounts._link_project(team_id, project.id)
+
+
+def _require_sdlc_access(request: Request, project_id: str) -> dict[str, Any] | None:
+    if not accounts.auth_configured():
+        return None
+    session = accounts.current_session(request)
+    if not session:
+        raise HTTPException(401, "Login is required for this action.")
+    if not accounts.can_access_project(session["user"], project_id):
+        raise HTTPException(403, "You do not have access to this project.")
+    return session
+
+
+async def _task_scope(request: Request, task_id: str):
+    session = _require_sdlc_session(request)
+    if not session:
+        return
+    task = await sdlc_task_manager.load_task(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found.")
+    project_id = task.project_config_id
+    if request.method == "GET":
+        allowed = accounts.can_access_project(session["user"], project_id)
+    else:
+        allowed = project_id in session["team_admin_projects"]
+    if not allowed:
+        raise HTTPException(403, "Task outside your scope.")
+
+
+def _require_sdlc_approval(request: Request) -> str:
+    """Final SDLC approval: a team administrator session, or the legacy admin token."""
+    expected = os.environ.get("TASKLOOM_ADMIN_TOKEN", "").strip()
+    token = request.headers.get("X-Taskloom-Admin-Token", "")
+    if expected and hmac.compare_digest(token, expected):
+        return (request.headers.get("X-Taskloom-User") or "admin").strip()[:80] or "admin"
+    if accounts.auth_configured():
+        session = accounts.current_session(request)
+        if not session:
+            raise HTTPException(401, "Login is required for this action.")
+        if not accounts.is_team_admin(session["user"]):
+            raise HTTPException(403, "Only team administrators can approve tasks.")
+        user = session["user"]
+        return (user.get("display_name") or user.get("username") or "team-admin").strip()[:80] or "team-admin"
+    if expected:
+        raise HTTPException(403, "An administrator token is required for this action")
+    return (request.headers.get("X-Taskloom-User") or "human").strip()[:80] or "human"
+
+
 @app.get("/api/sdlc/stages")
 async def list_shared_stages():
     return StageCatalog(sdlc_project_manager.data_dir.parent / "stages.json").list()
 
 
 @app.post("/api/sdlc/stages", status_code=201)
-async def create_shared_stage(stage: StageDefinition):
+async def create_shared_stage(stage: StageDefinition, request: Request):
+    _require_team_admin(request)
     try:
         return StageCatalog(sdlc_project_manager.data_dir.parent / "stages.json").create(stage)
     except StageConflictError as exc:
@@ -1128,20 +1335,25 @@ async def create_shared_stage(stage: StageDefinition):
 
 
 @app.get("/api/sdlc/projects", response_model=list[SDLCProjectConfig])
-async def list_sdlc_projects():
-    """List all SDLC project configurations"""
-    return sdlc_project_manager.list_projects()
+async def list_sdlc_projects(request: Request):
+    """List the SDLC projects visible to the current user."""
+    session = _require_sdlc_session(request)
+    projects = sdlc_project_manager.list_projects()
+    if session:
+        projects = [project for project in projects if accounts.can_access_project(session["user"], project.id)]
+    return projects
 
 
 @app.post("/api/sdlc/project-builder")
-async def build_sdlc_project(request: project_builder.BuildRequest):
+async def build_sdlc_project(body: project_builder.BuildRequest, request: Request):
     """From a free-text idea: create the stage folders, system prompts, starter files and Git repositories, and save the
     project so tasks can be given to it right away. `preview: true` only returns the plan (nothing is written)."""
+    team_id = _creation_team(request)
     existing = {item.id for item in sdlc_project_manager.list_projects()}
-    if request.preview:
-        return project_builder.preview(request, existing)
+    if body.preview:
+        return project_builder.preview(body, existing)
     try:
-        return await project_builder.build(request, existing, sdlc_project_manager.save_project)
+        return await project_builder.build(body, existing, lambda project: _save_new_project(project, team_id))
     except project_builder.BuildError as exc:
         raise HTTPException(409, str(exc)) from exc
     except (OSError, RuntimeError) as exc:
@@ -1149,8 +1361,9 @@ async def build_sdlc_project(request: project_builder.BuildRequest):
 
 
 @app.post("/api/sdlc/agent-settings/{stage}/suggestions")
-async def suggest_agent_settings(stage: str, project: SDLCProjectConfig):
+async def suggest_agent_settings(stage: str, project: SDLCProjectConfig, request: Request):
     """Inspect an unsaved stage configuration without preparing or changing its repository."""
+    _require_team_admin(request)
     agent = project.agents.get(stage)
     if not agent:
         raise HTTPException(404, "عامل این مرحله پیدا نشد.")
@@ -1184,17 +1397,19 @@ async def suggest_agent_settings(stage: str, project: SDLCProjectConfig):
 
 
 @app.get("/api/sdlc/projects/{project_id}", response_model=SDLCProjectConfig)
-async def get_sdlc_project(project_id: str):
+async def get_sdlc_project(project_id: str, request: Request):
     """Get SDLC project configuration by ID"""
     project = sdlc_project_manager.get_project(project_id)
     if not project:
         raise HTTPException(404, f"SDLC project {project_id} not found")
+    _require_sdlc_access(request, project_id)
     return project
 
 
 @app.post("/api/sdlc/projects", response_model=SDLCProjectConfig)
 async def create_sdlc_project(project: SDLCProjectConfig, request: Request):
     """Create new SDLC project configuration"""
+    team_id = _creation_team(request)
     # Check if project already exists
     existing = sdlc_project_manager.get_project(project.id)
     if existing:
@@ -1202,7 +1417,7 @@ async def create_sdlc_project(project: SDLCProjectConfig, request: Request):
     validate_review_settings(project, request)
     
     try:
-        sdlc_project_manager.save_project(project)
+        _save_new_project(project, team_id)
         return project
     except RuntimeError as exc:
         raise HTTPException(500, str(exc)) from exc
@@ -1211,6 +1426,7 @@ async def create_sdlc_project(project: SDLCProjectConfig, request: Request):
 @app.put("/api/sdlc/projects/{project_id}", response_model=SDLCProjectConfig)
 async def update_sdlc_project(project_id: str, project: SDLCProjectConfig, request: Request):
     """Update existing SDLC project configuration"""
+    _project_admin(request, project_id)
     # Verify project exists
     existing = sdlc_project_manager.get_project(project_id)
     if not existing:
@@ -1233,17 +1449,19 @@ async def update_sdlc_project(project_id: str, project: SDLCProjectConfig, reque
 
 
 @app.get("/api/sdlc/projects/{project_id}/tasks/count")
-async def count_sdlc_project_tasks(project_id: str):
+async def count_sdlc_project_tasks(project_id: str, request: Request):
     """How many tasks a project delete would remove (shown in the confirmation dialog)."""
+    _require_sdlc_access(request, project_id)
     return {"count": len(await sdlc_task_manager.project_task_ids(project_id))}
 
 
 @app.delete("/api/sdlc/projects/{project_id}")
-async def delete_sdlc_project(project_id: str):
+async def delete_sdlc_project(project_id: str, request: Request):
     """Delete an SDLC project together with its tasks and their inbox items.
 
     Nothing is deleted while one of the project's tasks is running. Git repositories and their
     sdlc/<task-id> branches are left untouched."""
+    _project_admin(request, project_id)
     if not sdlc_project_manager.get_project(project_id):
         raise HTTPException(404, f"SDLC project {project_id} not found")
     try:
@@ -1275,7 +1493,8 @@ def _run_target(project_id: str, stage: str) -> tuple[str, str]:
 
 
 @app.get("/api/sdlc/projects/{project_id}/agents/{stage}/workspace")
-async def stage_workspace(project_id: str, stage: str):
+async def stage_workspace(project_id: str, stage: str, request: Request):
+    _project_admin(request, project_id)
     _, folder = _stage_folder(project_id, stage)
     return {"path": str(folder)}
 
@@ -1286,6 +1505,7 @@ class WorkspaceOpenRequest(BaseModel):
 
 @app.post("/api/sdlc/projects/{project_id}/agents/{stage}/workspace/open")
 async def open_stage_workspace(project_id: str, stage: str, body: WorkspaceOpenRequest, request: Request):
+    _project_admin(request, project_id)
     if not request.client or request.client.host not in {"127.0.0.1", "::1"}:
         raise HTTPException(403, "باز کردن پوشه یا ویرایشگر از اتصال محلی Taskloom در دسترس است.")
     _, folder = _stage_folder(project_id, stage)
@@ -1309,14 +1529,16 @@ class RunGuideRequest(BaseModel):
 
 
 @app.get("/api/sdlc/projects/{project_id}/agents/{stage}/run-guide")
-async def get_run_guides(project_id: str, stage: str):
+async def get_run_guides(project_id: str, stage: str, request: Request):
     """The stage's RUN_TEST.md / RUN_REAL.md (a starter template where the file does not exist yet)."""
+    _project_admin(request, project_id)
     _, folder = _stage_folder(project_id, stage)
     return {"folder": str(folder), "guides": run_guides.read_guides(folder, stage)}
 
 
 @app.put("/api/sdlc/projects/{project_id}/agents/{stage}/run-guide/{mode}")
-async def save_run_guide(project_id: str, stage: str, mode: str, body: RunGuideRequest):
+async def save_run_guide(project_id: str, stage: str, mode: str, body: RunGuideRequest, request: Request):
+    _project_admin(request, project_id)
     if mode not in run_guides.GUIDE_FILES:
         raise HTTPException(400, "mode must be 'test' or 'real'")
     _, folder = _stage_folder(project_id, stage)
@@ -1325,13 +1547,15 @@ async def save_run_guide(project_id: str, stage: str, mode: str, body: RunGuideR
 
 
 @app.get("/api/sdlc/projects/{project_id}/run")
-async def sdlc_run_overview(project_id: str):
+async def sdlc_run_overview(project_id: str, request: Request):
     """Which stages of a project are running their run command right now."""
+    _project_admin(request, project_id)
     return {"running": run_processes.running_stages(project_id)}
 
 
 @app.post("/api/sdlc/projects/{project_id}/agents/{stage}/run/start")
-async def start_stage_run(project_id: str, stage: str, body: Optional[RunStartRequest] = None):
+async def start_stage_run(project_id: str, stage: str, request: Request, body: Optional[RunStartRequest] = None):
+    _project_admin(request, project_id)
     mode = body.mode if body else None
     try:
         if mode is None:
@@ -1366,18 +1590,29 @@ async def start_stage_run(project_id: str, stage: str, body: Optional[RunStartRe
 
 
 @app.post("/api/sdlc/projects/{project_id}/agents/{stage}/run/stop")
-async def stop_stage_run(project_id: str, stage: str):
+async def stop_stage_run(project_id: str, stage: str, request: Request):
+    _project_admin(request, project_id)
     return await asyncio.to_thread(run_processes.stop, project_id, stage)
 
 
 @app.get("/api/sdlc/projects/{project_id}/agents/{stage}/run")
-async def stage_run_status(project_id: str, stage: str):
+async def stage_run_status(project_id: str, stage: str, request: Request):
+    _project_admin(request, project_id)
     return run_processes.status(project_id, stage)
 
 
 @app.delete("/api/sdlc/tasks/{task_id}")
-async def delete_sdlc_task(task_id: str):
+async def delete_sdlc_task(task_id: str, request: Request):
     """Delete one SDLC task and its inbox items."""
+    session = _require_sdlc_session(request)
+    if session:
+        task = await sdlc_task_manager.load_task(task_id)
+        if not task:
+            raise HTTPException(404, f"SDLC task {task_id} not found")
+        if not (accounts.has_permission(
+            session["user"], "sdlc.transition_tasks", project_id=task.project_config_id
+        )):
+            raise HTTPException(403, "You do not have permission to delete this task.")
     try:
         if not await sdlc_task_manager.delete_task(task_id):
             raise HTTPException(404, f"SDLC task {task_id} not found")
@@ -1388,37 +1623,51 @@ async def delete_sdlc_task(task_id: str):
 
 @app.get("/api/sdlc/tasks", response_model=list[SDLCTask])
 async def list_sdlc_tasks(
+    request: Request,
     status: Optional[str] = None,
     project: Optional[str] = None
 ):
     """List SDLC tasks with optional filters"""
+    session = _require_sdlc_session(request)
     tasks = await sdlc_task_manager.list_tasks(status_filter=status, project_filter=project)
+    if session:
+        tasks = [task for task in tasks if accounts.can_access_project(session["user"], task.project_config_id)]
     return tasks
 
 
 @app.get("/api/sdlc/tasks/{task_id}", response_model=SDLCTask)
-async def get_sdlc_task(task_id: str):
+async def get_sdlc_task(task_id: str, request: Request):
     """Get SDLC task by ID"""
     task = await sdlc_task_manager.load_task(task_id)
     if not task:
         raise HTTPException(404, f"SDLC task {task_id} not found")
+    _require_sdlc_access(request, task.project_config_id)
     return sdlc_task_manager.with_live_output(task)
 
 
 @app.post("/api/sdlc/tasks", response_model=SDLCTask, status_code=202)
-async def create_sdlc_task(request: SDLCTaskRequest):
+async def create_sdlc_task(body: SDLCTaskRequest, request: Request):
     """Create a new SDLC task and enqueue it for analysis"""
+    session = _require_sdlc_session(request)
+    if session:
+        user = session["user"]
+        if not accounts.can_access_project(user, body.project_id):
+            raise HTTPException(403, "You do not have access to this project.")
+        if not (accounts.has_permission(
+            user, "sdlc.create_tasks", project_id=body.project_id
+        )):
+            raise HTTPException(403, "You do not have permission to create tasks in this project.")
     if sdlc_task_manager.read_only and not sdlc_task_manager.claim_data_dir():
         raise HTTPException(
             503,
             "Another Taskloom server owns data/tasks. Create SDLC tasks from the server that owns this data directory."
         )
-    project = sdlc_project_manager.get_project(request.project_id)
+    project = sdlc_project_manager.get_project(body.project_id)
     if not project:
-        raise HTTPException(404, f"Project {request.project_id} not found")
+        raise HTTPException(404, f"Project {body.project_id} not found")
 
     if not project.sdlc_enabled:
-        raise HTTPException(400, f"Project {request.project_id} does not have SDLC enabled")
+        raise HTTPException(400, f"Project {body.project_id} does not have SDLC enabled")
     if not sdlc_task_manager.enabled_stages(project):
         raise HTTPException(400, "پروژه هیچ مرحلهٔ اجرایی فعالی ندارد.")
 
@@ -1427,7 +1676,7 @@ async def create_sdlc_task(request: SDLCTaskRequest):
     base_task_state = TaskState(
         id=task_uuid[:12],
         task_id=sdlc_task_id,
-        session_name=request.title[:100],
+        session_name=body.title[:100],
         project_path=project.agents.get("backend", AgentConfig()).project_path or "",
         branch=sdlc_task_id,
         base_branch=SANDBOX,
@@ -1453,7 +1702,7 @@ async def create_sdlc_task(request: SDLCTaskRequest):
         logs=[],
         live_output="",
         live_response="",
-        summary=request.description[:1000],
+        summary=body.description[:1000],
         diff="",
         changed_files=[],
         test_output="",
@@ -1463,19 +1712,19 @@ async def create_sdlc_task(request: SDLCTaskRequest):
         pushed=False,
         merge_request_url="",
         codex_thread_id="",
-        messages=[ChatMessage(role="user", content=request.description)],
+        messages=[ChatMessage(role="user", content=body.description)],
         todos=[]
     )
 
     try:
-        task = await sdlc_task_manager.create_task(request, project, base_task_state)
+        task = await sdlc_task_manager.create_task(body, project, base_task_state)
         return task
     except Exception as exc:
         raise HTTPException(500, f"Failed to create SDLC task: {exc}") from exc
 
 
 @app.post("/api/sdlc/tasks/{task_id}/transition", response_model=SDLCTask)
-async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest):
+async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest, request: Request):
     """Transition SDLC task to next stage"""
     if task_id != transition.task_id:
         raise HTTPException(422, "Task ID in URL and body must match")
@@ -1483,6 +1732,11 @@ async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest)
     task = await sdlc_task_manager.load_task(task_id)
     if not task:
         raise HTTPException(404, f"SDLC task {task_id} not found")
+    session = _require_sdlc_session(request)
+    if session and not (accounts.has_permission(
+        session["user"], "sdlc.transition_tasks", project_id=task.project_config_id
+    )):
+        raise HTTPException(403, "You do not have permission to move this task.")
     
     try:
         if transition.force:
@@ -1520,6 +1774,15 @@ class SendBackRequest(BaseModel):
 async def send_back_sdlc_task(task_id: str, body: SendBackRequest, request: Request):
     """A human wrote that something is wrong: the analyst runs again with that opinion and the human re-approves."""
     actor = (request.headers.get("X-Taskloom-User") or "human").strip()[:80] or "human"
+    session = _require_sdlc_session(request)
+    if session:
+        task = await sdlc_task_manager.load_task(task_id)
+        if not task:
+            raise HTTPException(404, f"SDLC task {task_id} not found")
+        if not (accounts.has_permission(
+            session["user"], "sdlc.transition_tasks", project_id=task.project_config_id
+        )):
+            raise HTTPException(403, "You do not have permission to send this task back.")
     try:
         return await sdlc_task_manager.send_back_to_analysis(task_id, body.feedback, actor)
     except ValueError as exc:
@@ -1554,19 +1817,33 @@ def validate_review_settings(project: SDLCProjectConfig, request: Request,
         return
     require_admin(request)
     roles = {row["id"] for row in StageCatalog(sdlc_project_manager.data_dir.parent / "stages.json").list()}
-    members = {row["id"] for row in review_members().list()}
+    session = _require_team_admin(request)
+    reviewers = review_members().list()
+    if session:
+        team = accounts._project_team(project.id) or _creation_team(request)
+        users = {u["user_id"] for u in accounts._team_members(team) if u.get("is_active")}
+        reviewers = [r for r in reviewers if r.get("user_id") in users]
+    members = {row["id"] for row in reviewers}
     for role, member in workflow.review_role_members.items():
         if role not in roles or member not in members:
             raise HTTPException(422, "Each reviewer role must refer to an existing role and member")
 
 
 @app.get("/api/sdlc/review-members")
-async def list_review_members():
-    return review_members().list()
+async def list_review_members(request: Request):
+    session = _require_team_admin(request)
+    members = review_members().list()
+    if not session:
+        return members
+    users = {u["user_id"] for m in session["memberships"] if m["membership_role"] == "team_admin"
+             for u in accounts._team_members(m["team_id"]) if u.get("is_active")}
+    return [m for m in members if m.get("user_id") in users]
 
 
 @app.post("/api/sdlc/review-members", status_code=201)
-async def create_review_member(body: ReviewMemberName, _: str = Depends(require_admin)):
+async def create_review_member(request: Request, body: ReviewMemberName, _: str = Depends(require_admin)):
+    if _require_team_admin(request):
+        raise HTTPException(403, "Use team accounts for reviewers.")
     try:
         return review_members().create(body.name)
     except ValueError as exc:
@@ -1786,23 +2063,50 @@ async def jira_issue(key: str):
         raise HTTPException(400, str(exc)) from exc
 
 
-@app.post("/api/task-discovery/sessions", response_model=TaskDiscoverySession, status_code=201)
-async def create_discovery_session(body: CreateDiscoverySessionRequest):
+def _discovery_owner(request: Request, project_id: str) -> str:
+    session = _require_sdlc_access(request, project_id)
+    if not session:
+        return ""
+    if not accounts.has_permission(session["user"], "sdlc.create_tasks", project_id=project_id):
+        raise HTTPException(403, "Task creation is not permitted in this project.")
+    return session["user"]["id"]
+
+
+def _check_discovery(request: Request, session_id: str):
+    _require_sdlc_session(request)
     try:
-        return task_discovery_service.create_session(body)
+        draft = task_discovery_service.load(session_id)
+    except task_discovery.DiscoveryError as exc:
+        raise discovery_http_error(exc) from exc
+    if draft.owner_user_id != _discovery_owner(request, draft.project_id):
+        raise HTTPException(403, "Private draft.")
+
+
+@app.get("/api/task-discovery/sessions")
+async def discovery_history(request: Request, project_id: str):
+    owner = _discovery_owner(request, project_id)
+    return task_discovery_service.store.history(owner, project_id)
+
+
+@app.post("/api/task-discovery/sessions", response_model=TaskDiscoverySession, status_code=201)
+async def create_discovery_session(request: Request, body: CreateDiscoverySessionRequest):
+    owner = _discovery_owner(request, body.project_id)
+    try:
+        return task_discovery_service.create_session(body, owner=owner)
     except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
         raise discovery_http_error(exc) from exc
 
 
 @app.get("/api/task-discovery/projects/{project_id}/sources")
-async def get_discovery_project_sources(project_id: str):
+async def get_discovery_project_sources(request: Request, project_id: str):
+    _discovery_owner(request, project_id)
     try:
         return task_discovery_service.project_sources(project_id)
     except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
         raise discovery_http_error(exc) from exc
 
 
-@app.get("/api/task-discovery/sessions/{session_id}", response_model=TaskDiscoverySession)
+@app.get("/api/task-discovery/sessions/{session_id}", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def get_discovery_session(session_id: str):
     try:
         return task_discovery_service.load(session_id)
@@ -1810,7 +2114,7 @@ async def get_discovery_session(session_id: str):
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/jira/select", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/jira/select", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def select_discovery_jira_issue(session_id: str, body: JiraSelectRequest, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.select_jira_issue(session_id, body.key)
@@ -1818,7 +2122,7 @@ async def select_discovery_jira_issue(session_id: str, body: JiraSelectRequest, 
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/jira/new", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/jira/new", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def create_discovery_jira_issue(session_id: str, body: NewJiraRequest, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.use_new_jira_issue(session_id, body)
@@ -1826,7 +2130,7 @@ async def create_discovery_jira_issue(session_id: str, body: NewJiraRequest, _: 
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/jira/skip", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/jira/skip", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def skip_discovery_jira(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.skip_jira(session_id)
@@ -1834,7 +2138,7 @@ async def skip_discovery_jira(session_id: str, _: str = Depends(require_admin)):
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/runner", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/runner", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def select_discovery_runner(session_id: str, body: RunnerSelectionRequest, _: str = Depends(require_admin)):
     try:
         return task_discovery_service.select_runner(session_id, body)
@@ -1842,7 +2146,7 @@ async def select_discovery_runner(session_id: str, body: RunnerSelectionRequest,
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/chat/start", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/chat/start", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def start_discovery_chat(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.start_chat(session_id)
@@ -1850,7 +2154,7 @@ async def start_discovery_chat(session_id: str, _: str = Depends(require_admin))
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/chat", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/chat", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def chat_with_discovery_analyst(session_id: str, body: DiscoveryMessageRequest, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.chat(session_id, body.message)
@@ -1858,7 +2162,7 @@ async def chat_with_discovery_analyst(session_id: str, body: DiscoveryMessageReq
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/final", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/final", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def finalize_discovery_task(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.finalize(session_id)
@@ -1866,7 +2170,7 @@ async def finalize_discovery_task(session_id: str, _: str = Depends(require_admi
         raise discovery_http_error(exc) from exc
 
 
-@app.put("/api/task-discovery/sessions/{session_id}/draft", response_model=TaskDiscoverySession)
+@app.put("/api/task-discovery/sessions/{session_id}/draft", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _: str = Depends(require_admin)):
     try:
         return task_discovery_service.update_draft(session_id, body)
@@ -1874,7 +2178,7 @@ async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/approve", response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/approve", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
 async def approve_discovery_task(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.approve(session_id)
@@ -1989,8 +2293,8 @@ async def finalize_approval(task_id: str, actor: str = "human", reason: str = ""
     return task
 
 
-@app.post("/api/sdlc/tasks/{task_id}/approve", response_model=SDLCTask)
-async def approve_sdlc_task(task_id: str, _: str = Depends(require_admin)):
+@app.post("/api/sdlc/tasks/{task_id}/approve", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
+async def approve_sdlc_task(task_id: str, _: str = Depends(_require_sdlc_approval)):
     """Final human approval (see finalize_approval)."""
     return await finalize_approval(task_id, actor="human", reason="Approved by the administrator")
 
@@ -2046,9 +2350,9 @@ async def maybe_auto_release(project: SDLCProjectConfig) -> str | None:
 
 
 @app.get("/api/sdlc/metrics")
-async def sdlc_metrics(project: str = ""):
+async def sdlc_metrics(request: Request, project: str = ""):
     """Delivery metrics: throughput, cycle time, first-pass and automation rates, stage timings, risk mix."""
-    tasks_ = await sdlc_task_manager.list_tasks(project_filter=project or None)
+    tasks_ = await list_sdlc_tasks(request, project=project or None)
     return compute_metrics(tasks_)
 
 
@@ -2086,11 +2390,12 @@ async def publish_approved_task(task_id: str) -> list[str]:
 
 
 @app.post("/api/tasks/{run_id}/approve", response_model=TaskState)
-async def approve_task(run_id: str, _: str = Depends(require_admin)):
+async def approve_task(run_id: str, request: Request, _: str = Depends(require_admin)):
     """Final human approval of a classic (DWS) task: merge its branch into `develop`; `done` only after Git confirmed it."""
     state = tasks.get(run_id)
     if not state:
         raise HTTPException(404, "Task not found")
+    _ensure_task_access(state, _task_session(request))
     if state.status != RunStatus.passed:
         raise HTTPException(409, f"Task status is {state.status.value}; only a task whose run passed can be approved")
     if run_id in _integrating:
@@ -2166,7 +2471,7 @@ async def _github_context(task_id: str, request: GitHubActionRequest, need_repo:
     return task, project, repo, repo_url, token, managed
 
 
-@app.post("/api/sdlc/tasks/{task_id}/github/validate")
+@app.post("/api/sdlc/tasks/{task_id}/github/validate", dependencies=[Depends(_task_scope)])
 async def validate_github(task_id: str, request: GitHubActionRequest):
     """Check that the repository exists and the token can access it (or, before a stage's new repo
     is created, that the token works and which account will own it)."""
@@ -2183,7 +2488,7 @@ async def validate_github(task_id: str, request: GitHubActionRequest):
         return {"status": "invalid", "message": str(exc)}
 
 
-@app.post("/api/sdlc/tasks/{task_id}/github/commit-push")
+@app.post("/api/sdlc/tasks/{task_id}/github/commit-push", dependencies=[Depends(_task_scope)])
 async def github_commit_push(task_id: str, request: GitHubActionRequest):
     """Commit the stage's changes on the task branch and push it; creates the stage's GitHub repo
     first when it is a new (from-scratch) repository without a URL yet."""
@@ -2204,7 +2509,7 @@ async def github_commit_push(task_id: str, request: GitHubActionRequest):
     return {**result, "repository_url": repo_url}
 
 
-@app.post("/api/sdlc/tasks/{task_id}/github/create-pr")
+@app.post("/api/sdlc/tasks/{task_id}/github/create-pr", dependencies=[Depends(_task_scope)])
 async def github_create_pr(task_id: str, request: GitHubActionRequest):
     """Open (or find) the pull request for the task branch in the stage's repository."""
     task, project, repo, repo_url, token, _ = await _github_context(task_id, request)
@@ -2236,8 +2541,9 @@ _preparing_repositories: set[tuple[str, str]] = set()
 
 
 @app.post("/api/sdlc/projects/{project_id}/agents/{agent}/repository/prepare")
-async def prepare_stage_repository(project_id: str, agent: str, body: Optional[RepositoryPrepareRequest] = None):
+async def prepare_stage_repository(project_id: str, agent: str, request: Request, body: Optional[RepositoryPrepareRequest] = None):
     """Clone (existing repo) or initialise (new repo) a stage's local repository now."""
+    _project_admin(request, project_id)
     project = sdlc_project_manager.get_project(project_id)
     if not project or agent not in project.agents:
         raise HTTPException(404, f"Project {project_id} or its agent {agent} not found")
@@ -2273,7 +2579,7 @@ async def prepare_stage_repository(project_id: str, agent: str, body: Optional[R
         _preparing_repositories.discard(key)
 
 
-@app.post("/api/sdlc/human-intervention", response_model=dict)
+@app.post("/api/sdlc/human-intervention", response_model=dict, dependencies=[Depends(_task_scope)])
 async def create_human_intervention_request(
     task_id: str,
     agent: str,
@@ -2301,7 +2607,7 @@ async def respond_to_human_intervention(
     """Submit response to human intervention"""
     if intervention_id != response.intervention_id:
         raise HTTPException(422, "Intervention ID in URL and body must match")
-    session = accounts.current_session(request)
+    session = _require_sdlc_session(request)
     if session:
         project_id, stage_id = None, None
         pending_file = sdlc_task_manager.inbox_dir / "pending" / f"{intervention_id}.json"
@@ -2318,7 +2624,7 @@ async def respond_to_human_intervention(
             accounts.has_permission(session["user"], "human_intervention.respond",
                                     project_id=project_id, stage_id=stage_id)
             if project_id
-            else accounts.has_permission(session["user"], "human_intervention.respond", any_scope=True)
+            else session["user"].get("is_super_admin")
         )
         if not allowed:
             raise HTTPException(403, "You do not have permission to answer human interventions")
@@ -2333,14 +2639,23 @@ async def respond_to_human_intervention(
 
 
 @app.get("/api/sdlc/human-inbox/pending", response_model=list[HumanIntervention])
-async def list_pending_human_interventions():
+async def list_pending_human_interventions(request: Request):
     """List pending human intervention requests (oldest first)"""
-    return sdlc_task_manager.list_pending_interventions()
+    session = _require_sdlc_session(request)
+    items = sdlc_task_manager.list_pending_interventions()
+    if session and not session["user"].get("is_super_admin"):
+        allowed = {
+            task.base_task.task_id
+            for task in await sdlc_task_manager.list_tasks()
+            if accounts.can_access_project(session["user"], task.project_config_id)
+        }
+        items = [item for item in items if item.task_id in allowed]
+    return items
 
 
 # ===== TEAM WORKFLOW EXTENSION API ENDPOINTS =====
 
-@app.post("/api/sdlc/tasks/{task_id}/backend-review", response_model=SDLCTask)
+@app.post("/api/sdlc/tasks/{task_id}/backend-review", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
 async def submit_backend_review(task_id: str, request: Request):
     """Submit backend result for analyst review."""
     from .services import SDLCTask
@@ -2358,7 +2673,7 @@ async def submit_backend_review(task_id: str, request: Request):
         raise HTTPException(400, f"Failed to submit backend review: {exc}") from exc
 
 
-@app.post("/api/sdlc/tasks/{task_id}/frontend-review", response_model=SDLCTask)
+@app.post("/api/sdlc/tasks/{task_id}/frontend-review", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
 async def submit_frontend_review(task_id: str, request: Request):
     """Submit frontend result for analyst review."""
     from .services import SDLCTask
@@ -2376,7 +2691,7 @@ async def submit_frontend_review(task_id: str, request: Request):
         raise HTTPException(400, f"Failed to submit frontend review: {exc}") from exc
 
 
-@app.post("/api/sdlc/tasks/{task_id}/qa-review", response_model=SDLCTask)
+@app.post("/api/sdlc/tasks/{task_id}/qa-review", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
 async def submit_qa_review(task_id: str, request: Request):
     """Submit QA test results for review."""
     from .services import SDLCTask
@@ -2410,7 +2725,7 @@ async def submit_qa_review(task_id: str, request: Request):
         raise HTTPException(400, f"Failed to submit QA review: {exc}") from exc
 
 
-@app.post("/api/sdlc/tasks/{task_id}/analyst-final-review", response_model=SDLCTask)
+@app.post("/api/sdlc/tasks/{task_id}/analyst-final-review", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
 async def submit_analyst_final_review(task_id: str, request: Request):
     """Submit analyst's final assessment before PO approval."""
     from .models import StageTransitionRequest
@@ -2433,7 +2748,7 @@ async def submit_analyst_final_review(task_id: str, request: Request):
         raise HTTPException(400, f"Failed to submit analyst final review: {exc}") from exc
 
 
-@app.post("/api/sdlc/tasks/{task_id}/po-approval", response_model=SDLCTask)
+@app.post("/api/sdlc/tasks/{task_id}/po-approval", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
 async def submit_po_decision(task_id: str, request: Request):
     """Submit Product Owner's decision on release readiness."""
     from .models import StageTransitionRequest, PODecision
@@ -2473,7 +2788,7 @@ async def submit_po_decision(task_id: str, request: Request):
         raise HTTPException(400, f"Failed to submit PO decision: {exc}") from exc
 
 
-@app.post("/api/sdlc/tasks/{task_id}/release-ready", response_model=SDLCTask)
+@app.post("/api/sdlc/tasks/{task_id}/release-ready", response_model=SDLCTask, dependencies=[Depends(_task_scope)])
 async def mark_task_release_ready(task_id: str, request: Request):
     """Mark task as release-ready after PO approval."""
     from .models import StageTransitionRequest
@@ -2489,7 +2804,7 @@ async def mark_task_release_ready(task_id: str, request: Request):
         raise HTTPException(400, f"Failed to mark task as release-ready: {exc}") from exc
 
 
-@app.get("/api/sdlc/tasks/{task_id}/workflow-status", response_model=dict)
+@app.get("/api/sdlc/tasks/{task_id}/workflow-status", response_model=dict, dependencies=[Depends(_task_scope)])
 async def get_workflow_status(task_id: str):
     """Get detailed workflow status for a task."""
     task = sdlc_task_manager.get_task(task_id)
@@ -2510,7 +2825,7 @@ async def get_workflow_status(task_id: str):
     }
 
 
-@app.get("/api/sdlc/projects/{project_id}/default-workflow", response_model=list[str])
+@app.get("/api/sdlc/projects/{project_id}/default-workflow", response_model=list[str], dependencies=[Depends(_require_sdlc_access)])
 async def get_default_workflow(project_id: str):
     """Get the default workflow stages for a new project."""
     project = sdlc_project_manager.get_project(project_id)
@@ -2561,11 +2876,12 @@ async def get_ollama_model_info(model_name: str):
 
 
 @app.get("/api/sdlc/projects/{project_id}/model-settings")
-async def get_project_model_settings(project_id: str):
+async def get_project_model_settings(project_id: str, request: Request):
     """Get AI model settings for a project (legacy endpoint)"""
     project = sdlc_project_manager.get_project(project_id)
     if not project:
         raise HTTPException(404, f"Project {project_id} not found")
+    _require_sdlc_access(request, project_id)
     
     # Return legacy model settings or convert from AI settings
     if project.model_settings:
@@ -2587,12 +2903,13 @@ async def get_project_model_settings(project_id: str):
 
 
 @app.put("/api/sdlc/projects/{project_id}/model-settings")
-async def update_project_model_settings(project_id: str, settings: dict):
+async def update_project_model_settings(project_id: str, settings: dict, request: Request):
     """Update AI model settings for a project (legacy endpoint)"""
     from .models import ProjectModelSettings
     project = sdlc_project_manager.get_project(project_id)
     if not project:
         raise HTTPException(404, f"Project {project_id} not found")
+    _require_sdlc_access(request, project_id)
     
     try:
         # Ensure legacy model_settings exists
@@ -2627,7 +2944,7 @@ async def update_project_model_settings(project_id: str, settings: dict):
         raise HTTPException(400, f"Invalid model settings: {exc}")
 
 
-@app.get("/api/sdlc/projects/{project_id}/stage-model/{stage}")
+@app.get("/api/sdlc/projects/{project_id}/stage-model/{stage}", dependencies=[Depends(_require_sdlc_access)])
 async def get_stage_model(project_id: str, stage: str):
     """Get the resolved model for a specific stage (legacy endpoint)"""
     project = sdlc_project_manager.get_project(project_id)
@@ -3239,21 +3556,34 @@ def get_orchestration_service() -> ProjectOrchestrationService:
     return _orchestration_service
 
 
+def _check_project_draft(request: Request, session_id: str):
+    session = _require_team_admin(request)
+    if session:
+        try:
+            draft = get_conversation_service().get_conversation(session_id)
+        except ConversationError as exc:
+            raise HTTPException(404, "Conversation not found.") from exc
+        if draft.owner_user_id != session["user"]["id"]:
+            raise HTTPException(403, "Private draft.")
+
+
 @app.post("/api/project-creation/conversations", response_model=ConversationResponse)
-async def start_conversation(request: StartConversationRequest):
+async def start_conversation(body: StartConversationRequest, request: Request):
     """Start a new project creation conversation"""
+    session = _require_team_admin(request)
     try:
         service = get_conversation_service()
         conversation = service.create_conversation(
-            initial_idea=request.initial_idea,
-            language=request.language
+            initial_idea=body.initial_idea,
+            owner=session["user"]["id"] if session else "",
+            language=body.language
         )
         
         # Generate initial AI response
         try:
             conversation, ai_response = service.add_user_message(
                 session_id=conversation.session_id,
-                message=request.initial_idea,
+                message=body.initial_idea,
                 provider_id="ollama",
                 model_name="qwen3.5:0.8b"
             )
@@ -3274,8 +3604,9 @@ async def start_conversation(request: StartConversationRequest):
 
 
 @app.post("/api/project-creation/conversations/{session_id}/messages", response_model=ConversationResponse)
-async def send_message(session_id: str, request: ConversationMessageRequest):
+async def send_message(session_id: str, body: ConversationMessageRequest, request: Request):
     """Send a message in the conversation and get AI response"""
+    _check_project_draft(request, session_id)
     try:
         service = get_conversation_service()
         
@@ -3285,7 +3616,7 @@ async def send_message(session_id: str, request: ConversationMessageRequest):
         
         conversation, ai_response = service.add_user_message(
             session_id=session_id,
-            message=request.message,
+            message=body.message,
             provider_id=provider_id,
             model_name=model_name
         )
@@ -3304,8 +3635,9 @@ async def send_message(session_id: str, request: ConversationMessageRequest):
 
 
 @app.get("/api/project-creation/conversations/{session_id}", response_model=ConversationResponse)
-async def get_conversation(session_id: str):
+async def get_conversation(session_id: str, request: Request):
     """Get current conversation state"""
+    _check_project_draft(request, session_id)
     try:
         service = get_conversation_service()
         conversation = service.get_conversation(session_id)
@@ -3324,13 +3656,14 @@ async def get_conversation(session_id: str):
 
 
 @app.put("/api/project-creation/conversations/{session_id}/specification")
-async def update_specification(session_id: str, request: UpdateSpecificationRequest):
+async def update_specification(session_id: str, body: UpdateSpecificationRequest, request: Request):
     """Manually update project specification"""
+    _check_project_draft(request, session_id)
     try:
         service = get_conversation_service()
         conversation = service.update_specification(
             session_id=session_id,
-            specification=request.specification
+            specification=body.specification
         )
         
         return {
@@ -3372,10 +3705,11 @@ async def get_stage_technologies(stage: str):
 
 
 @app.post("/api/project-creation/create")
-async def create_project_from_conversation(request: FinalizeConfigurationRequest):
+async def create_project_from_conversation(body: FinalizeConfigurationRequest, request: Request):
     """Create project from finalized configuration with orchestration"""
+    _require_team_admin(request)
     try:
-        config = request.config
+        config = body.config
         spec = config.specification
         
         # Validate specification
@@ -3405,8 +3739,9 @@ async def create_project_from_conversation(request: FinalizeConfigurationRequest
 
 
 @app.get("/api/project-creation/progress/{session_id}")
-async def get_creation_progress(session_id: str):
+async def get_creation_progress(session_id: str, request: Request):
     """Get project creation progress"""
+    _require_team_admin(request)
     try:
         service = get_orchestration_service()
         orchestration = service.get_orchestration(session_id)
@@ -3452,8 +3787,9 @@ async def get_creation_progress(session_id: str):
 
 
 @app.get("/api/project-creation/progress/{session_id}/stream")
-async def stream_creation_progress(session_id: str):
+async def stream_creation_progress(session_id: str, request: Request):
     """Stream project creation progress via SSE"""
+    _require_team_admin(request)
     try:
         service = get_orchestration_service()
         
@@ -3474,8 +3810,9 @@ async def stream_creation_progress(session_id: str):
 
 
 @app.post("/api/project-creation/cancel/{session_id}")
-async def cancel_creation(session_id: str):
+async def cancel_creation(session_id: str, request: Request):
     """Cancel an ongoing project creation"""
+    _require_team_admin(request)
     try:
         service = get_orchestration_service()
         cancelled = service.cancel_orchestration(session_id)
@@ -3642,20 +3979,22 @@ async def agent_chat(request: dict):
 
 
 @app.get("/api/sdlc/projects/{project_id}/ai-settings")
-async def get_project_ai_settings(project_id: str):
+async def get_project_ai_settings(project_id: str, request: Request):
     """Get AI provider and model settings for a project"""
     project = sdlc_project_manager.get_project(project_id)
     if not project:
         raise HTTPException(404, f"Project {project_id} not found")
+    _require_sdlc_access(request, project_id)
     return project.ai_settings.model_dump()
 
 
 @app.put("/api/sdlc/projects/{project_id}/ai-settings")
-async def update_project_ai_settings(project_id: str, settings: dict):
+async def update_project_ai_settings(project_id: str, settings: dict, request: Request):
     """Update AI provider and model settings for a project"""
     project = sdlc_project_manager.get_project(project_id)
     if not project:
         raise HTTPException(404, f"Project {project_id} not found")
+    _require_sdlc_access(request, project_id)
     
     try:
         # Update AI settings
@@ -3683,7 +4022,7 @@ async def update_project_ai_settings(project_id: str, settings: dict):
         raise HTTPException(400, f"Invalid AI settings: {exc}")
 
 
-@app.get("/api/sdlc/projects/{project_id}/stage-config/{stage}")
+@app.get("/api/sdlc/projects/{project_id}/stage-config/{stage}", dependencies=[Depends(_require_sdlc_access)])
 async def get_stage_provider_config(project_id: str, stage: str):
     """Get the resolved provider and model configuration for a specific stage"""
     project = sdlc_project_manager.get_project(project_id)
@@ -3799,16 +4138,56 @@ def _release_action(action):
         raise HTTPException(409, str(exc)) from exc
 
 
+async def _release_scope(request: Request):
+    """Only expose a release when every included task is in scope."""
+    session = _require_sdlc_session(request)
+    if not session or session["user"].get("is_super_admin"):
+        return None
+    ids = set()
+    for task in await sdlc_task_manager.list_tasks():
+        if accounts.has_permission(session["user"], "release.manage", project_id=task.project_config_id):
+            ids.add(task.base_task.task_id)
+    return ids
+
+
+def _release_visible(release, scope):
+    return scope is None or bool(release.tasks and all(
+        item.workflow == "SDLC" and item.task_id in scope for item in release.tasks
+    ))
+
+
+async def _check_release(request: Request, release_id: str):
+    scope = await _release_scope(request)
+    if not _release_visible(_release_or_404(release_id), scope):
+        raise HTTPException(403, "Release outside your scope.")
+
+
 @app.get("/api/releases/repositories")
-async def list_release_repositories():
+async def list_release_repositories(request: Request):
     """Repositories that have at least one task merged into develop."""
-    return await release_manager.repositories()
+    scope = await _release_scope(request)
+    if scope is None:
+        return await release_manager.repositories()
+    counts = {}
+    for task in await release_manager.integrated_tasks():
+        if task.workflow == "SDLC" and task.task_id in scope:
+            counts[task.repository_id] = counts.get(task.repository_id, 0) + 1
+    return [{**repo, "tasks": counts[repo["id"]]} for repo in await release_manager.repositories()
+            if repo["id"] in counts]
 
 
 @app.get("/api/releases/eligible-tasks")
-async def list_release_tasks(repository_id: str = "", q: str = "", workflow: str = "", status: str = "", eligible_only: bool = False):
+async def list_release_tasks(request: Request, repository_id: str = "", q: str = "", workflow: str = "", status: str = "", eligible_only: bool = False):
     """Tasks merged into develop, with their unreleased changes; searchable by id/title, workflow and task status."""
+    scope = await _release_scope(request)
     rows = await release_manager.eligible_tasks()
+    if scope is not None:
+        rows = [r for r in rows if r["workflow"] == "SDLC" and r["task_id"] in scope]
+        visible = {r.id for r in release_manager.store.list() if _release_visible(r, scope)}
+        for row in rows:
+            if any(r["id"] not in visible for r in row["releases"]):
+                row["releases"] = [r for r in row["releases"] if r["id"] in visible]
+                row["reason"] = ""
     needle = q.strip().lower()
     return [row for row in rows
             if (not repository_id or row["repository_id"] == repository_id)
@@ -3819,23 +4198,32 @@ async def list_release_tasks(repository_id: str = "", q: str = "", workflow: str
 
 
 @app.get("/api/releases/by-task/{task_id}")
-async def releases_of_task(task_id: str):
+async def releases_of_task(request: Request, task_id: str):
     """Release versions a task participates in (any status except cancelled)."""
-    return release_manager.releases_for_task(task_id)
+    scope = await _release_scope(request)
+    return [row for row in release_manager.releases_for_task(task_id)
+            if scope is None or _release_visible(_release_or_404(row["id"]), scope)]
 
 
 @app.get("/api/releases")
-async def list_releases(status: str = "", repository_id: str = "", q: str = ""):
+async def list_releases(request: Request, status: str = "", repository_id: str = "", q: str = ""):
     needle = q.strip().lower()
+    scope = await _release_scope(request)
     return [release for release in release_manager.store.list()
-            if (not status or release.status.value == status)
+            if _release_visible(release, scope) and (not status or release.status.value == status)
             and (not repository_id or release.repository_id == repository_id)
             and (not needle or needle in release.version.lower() or any(needle in task.task_id.lower() for task in release.tasks))]
 
 
 @app.post("/api/releases", status_code=202)
-async def create_release(body: ReleaseCreateRequest, user: str = Depends(require_admin)):
+async def create_release(request: Request, body: ReleaseCreateRequest, user: str = Depends(require_admin)):
     """Create a release from selected tasks and start building/validating its branch in the background."""
+    scope = await _release_scope(request)
+    if scope is not None:
+        matching = [task for task in await release_manager.integrated_tasks()
+                    if task.repository_id == body.repository_id and task.task_id in body.task_ids]
+        if not set(body.task_ids) <= scope or any(t.workflow != "SDLC" for t in matching):
+            raise HTTPException(403, "Task outside your release scope.")
     try:
         return await release_manager.create(body.version, body.repository_id, body.task_ids, user, body.start)
     except ReleaseInputError as exc:
@@ -3844,12 +4232,12 @@ async def create_release(body: ReleaseCreateRequest, user: str = Depends(require
         raise HTTPException(409, str(exc)) from exc
 
 
-@app.get("/api/releases/{release_id}")
+@app.get("/api/releases/{release_id}", dependencies=[Depends(_check_release)])
 async def get_release(release_id: str):
     return _release_or_404(release_id)
 
 
-@app.post("/api/releases/{release_id}/start", status_code=202)
+@app.post("/api/releases/{release_id}/start", dependencies=[Depends(_check_release)], status_code=202)
 async def start_release(release_id: str, _: str = Depends(require_admin)):
     _release_or_404(release_id)
     try:
@@ -3858,26 +4246,26 @@ async def start_release(release_id: str, _: str = Depends(require_admin)):
         raise HTTPException(409, str(exc)) from exc
 
 
-@app.post("/api/releases/{release_id}/approve", status_code=202)
+@app.post("/api/releases/{release_id}/approve", dependencies=[Depends(_check_release)], status_code=202)
 async def approve_release(release_id: str, user: str = Depends(require_admin)):
     """The human release approval: only now is the release branch merged into sandbox (in the background)."""
     _release_or_404(release_id)
     return _release_action(lambda: release_manager.approve(release_id, user))
 
 
-@app.post("/api/releases/{release_id}/retry", status_code=202)
+@app.post("/api/releases/{release_id}/retry", dependencies=[Depends(_check_release)], status_code=202)
 async def retry_release(release_id: str, _: str = Depends(require_admin)):
     _release_or_404(release_id)
     return _release_action(lambda: release_manager.retry(release_id))
 
 
-@app.post("/api/releases/{release_id}/rebuild", status_code=202)
+@app.post("/api/releases/{release_id}/rebuild", dependencies=[Depends(_check_release)], status_code=202)
 async def rebuild_release(release_id: str, _: str = Depends(require_admin)):
     _release_or_404(release_id)
     return _release_action(lambda: release_manager.rebuild(release_id))
 
 
-@app.post("/api/releases/{release_id}/cancel")
+@app.post("/api/releases/{release_id}/cancel", dependencies=[Depends(_check_release)])
 async def cancel_release(release_id: str, _: str = Depends(require_admin)):
     _release_or_404(release_id)
     return _release_action(lambda: release_manager.cancel(release_id))
@@ -3918,7 +4306,7 @@ async def get_mcp_server_info(server_name: str):
         raise HTTPException(404, f"MCP server {server_name} not found")
     return {"server": server_name, **info}
 
-@app.get("/api/sdlc/projects/{project_id}/stages/{stage}/mcp")
+@app.get("/api/sdlc/projects/{project_id}/stages/{stage}/mcp", dependencies=[Depends(_require_sdlc_access)])
 async def get_stage_mcp_config(project_id: str, stage: str):
     """Get MCP configuration for a specific stage"""
     project = sdlc_project_manager.get_project(project_id)
@@ -3936,7 +4324,7 @@ async def get_stage_mcp_config(project_id: str, stage: str):
         "mcp_config": agent_config.mcp_config
     }
 
-@app.put("/api/sdlc/projects/{project_id}/stages/{stage}/mcp")
+@app.put("/api/sdlc/projects/{project_id}/stages/{stage}/mcp", dependencies=[Depends(_project_admin)])
 async def update_stage_mcp_config(project_id: str, stage: str, config: dict):
     """Update MCP configuration for a specific stage"""
     project = sdlc_project_manager.get_project(project_id)
@@ -3965,7 +4353,7 @@ async def update_stage_mcp_config(project_id: str, stage: str, config: dict):
         "mcp_config": agent_config.mcp_config
     }
 
-@app.post("/api/sdlc/projects/{project_id}/stages/{stage}/mcp/{server_name}")
+@app.post("/api/sdlc/projects/{project_id}/stages/{stage}/mcp/{server_name}", dependencies=[Depends(_project_admin)])
 async def add_mcp_server_to_stage(
     project_id: str, 
     stage: str, 
@@ -4013,7 +4401,7 @@ async def add_mcp_server_to_stage(
         "config": agent_config.mcp_config[server_name]
     }
 
-@app.delete("/api/sdlc/projects/{project_id}/stages/{stage}/mcp/{server_name}")
+@app.delete("/api/sdlc/projects/{project_id}/stages/{stage}/mcp/{server_name}", dependencies=[Depends(_project_admin)])
 async def remove_mcp_server_from_stage(project_id: str, stage: str, server_name: str):
     """Remove an MCP server from a stage"""
     project = sdlc_project_manager.get_project(project_id)

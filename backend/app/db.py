@@ -234,6 +234,8 @@ _SCHEMA_STATEMENTS = [
         id text PRIMARY KEY,
         task_id varchar(200) NOT NULL,
         session_name varchar(200) NOT NULL DEFAULT '',
+        owner_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL,
+        shared_team_id uuid REFERENCES teams(id) ON DELETE SET NULL,
         project_path text NOT NULL DEFAULT '',
         branch varchar(255) NOT NULL DEFAULT '',
         base_branch varchar(255) NOT NULL DEFAULT 'main',
@@ -268,6 +270,10 @@ _SCHEMA_STATEMENTS = [
         value integer NOT NULL DEFAULT 0)""",
     "CREATE INDEX IF NOT EXISTS tasks_project_path_idx ON tasks (project_path)",
     "CREATE INDEX IF NOT EXISTS tasks_status_idx ON tasks (status)",
+    "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS owner_user_id uuid REFERENCES app_users(id) ON DELETE SET NULL",
+    "ALTER TABLE tasks ADD COLUMN IF NOT EXISTS shared_team_id uuid REFERENCES teams(id) ON DELETE SET NULL",
+    "CREATE INDEX IF NOT EXISTS tasks_owner_user_idx ON tasks (owner_user_id)",
+    "CREATE INDEX IF NOT EXISTS tasks_shared_team_idx ON tasks (shared_team_id)",
     "CREATE INDEX IF NOT EXISTS sdlc_tasks_project_idx ON sdlc_tasks (project_id)",
     "CREATE INDEX IF NOT EXISTS sdlc_tasks_status_idx ON sdlc_tasks (sdlc_status)",
     "CREATE INDEX IF NOT EXISTS sdlc_tasks_stage_idx ON sdlc_tasks (current_stage)",
@@ -311,6 +317,14 @@ _SCHEMA_STATEMENTS = [
         ('team.settings.manage', 'مدیریت تنظیمات تیم', 'ویرایش مشخصات تیم', 'team'),
         ('release.manage', 'مدیریت انتشار', 'تأیید و انتشار نسخه', 'release')
        ON CONFLICT (key) DO NOTHING""",
+    """CREATE TABLE IF NOT EXISTS conversation_drafts (
+        kind text NOT NULL, id text NOT NULL, owner_id text NOT NULL,
+        project_id text NOT NULL, payload jsonb NOT NULL,
+        updated_at timestamptz NOT NULL DEFAULT now(),
+        PRIMARY KEY (kind, id)
+    )""",
+    """CREATE INDEX IF NOT EXISTS conversation_drafts_history
+       ON conversation_drafts (kind, owner_id, project_id, updated_at DESC)""",
 ]
 
 
@@ -377,15 +391,17 @@ def delete_project(project_id: str) -> None:
 
 _TASK_UPSERT = """
 INSERT INTO tasks (id, task_id, session_name, project_path, branch, base_branch, role,
-                   status, step, agent_type, git_provider, summary, error, payload)
-VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   status, step, agent_type, git_provider, summary, error,
+                   owner_user_id, shared_team_id, payload)
+VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
 ON CONFLICT (id) DO UPDATE SET
     task_id = EXCLUDED.task_id, session_name = EXCLUDED.session_name,
     project_path = EXCLUDED.project_path, branch = EXCLUDED.branch,
     base_branch = EXCLUDED.base_branch, role = EXCLUDED.role, status = EXCLUDED.status,
     step = EXCLUDED.step, agent_type = EXCLUDED.agent_type,
     git_provider = EXCLUDED.git_provider, summary = EXCLUDED.summary,
-    error = EXCLUDED.error, payload = EXCLUDED.payload, updated_at = now()
+    error = EXCLUDED.error, owner_user_id = EXCLUDED.owner_user_id,
+    shared_team_id = EXCLUDED.shared_team_id, payload = EXCLUDED.payload, updated_at = now()
 """
 
 
@@ -396,7 +412,7 @@ def _fingerprint(payload: dict[str, Any]) -> str:
 
 def load_tasks(since: str | None = None) -> dict[str, dict[str, Any]]:
     ensure_schema()
-    query = "SELECT id, payload, updated_at FROM tasks"
+    query = "SELECT id, owner_user_id, shared_team_id, payload, updated_at FROM tasks"
     params: tuple[Any, ...] = ()
     if since:
         query += " WHERE updated_at > %s::timestamptz"
@@ -406,6 +422,8 @@ def load_tasks(since: str | None = None) -> dict[str, dict[str, Any]]:
         result: dict[str, dict[str, Any]] = {}
         for row in cur.fetchall():
             payload = dict(row["payload"])
+            payload["owner_user_id"] = str(row["owner_user_id"]) if row["owner_user_id"] else None
+            payload["shared_team_id"] = str(row["shared_team_id"]) if row["shared_team_id"] else None
             _task_hashes[row["id"]] = _fingerprint(payload)
             payload["_db_updated_at"] = row["updated_at"].isoformat()
             result[row["id"]] = payload
@@ -431,7 +449,9 @@ def save_tasks(payloads: dict[str, dict[str, Any]]) -> None:
                 payload.get("base_branch") or "main", payload.get("role") or None,
                 payload.get("status") or "queued", payload.get("step") or "",
                 payload.get("agent_type") or "codex", payload.get("git_provider") or "auto",
-                payload.get("summary") or "", payload.get("error"), Json(payload),
+                payload.get("summary") or "", payload.get("error"),
+                payload.get("owner_user_id") or None, payload.get("shared_team_id") or None,
+                Json(payload),
             ))
     for run_id, _, fingerprint in changed:
         _task_hashes[run_id] = fingerprint
@@ -621,3 +641,16 @@ def close() -> None:
         if _pool is not None:
             _pool.closeall()
             _pool = None
+
+def save_draft(kind: str, key: str, payload: dict[str, Any]) -> None:
+    execute("""INSERT INTO conversation_drafts(kind,id,owner_id,project_id,payload)
+               VALUES (%s,%s,%s,%s,%s)
+               ON CONFLICT (kind,id) DO UPDATE SET payload=EXCLUDED.payload, updated_at=now()
+               WHERE conversation_drafts.owner_id=EXCLUDED.owner_id
+                 AND conversation_drafts.project_id=EXCLUDED.project_id""",
+            (kind, key, payload.get("owner_user_id") or "", payload.get("project_id") or "", Json(payload)))
+
+
+def load_draft(kind: str, key: str) -> dict[str, Any] | None:
+    row = query_one("SELECT payload FROM conversation_drafts WHERE kind=%s AND id=%s", (kind, key))
+    return row["payload"] if row else None

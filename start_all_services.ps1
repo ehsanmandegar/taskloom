@@ -62,7 +62,7 @@ if ($ollamaRunning) {
 }
 Write-Host ""
 Write-Host "🧪 برای اجرای تست UI:" -ForegroundColor Yellow
-Write-Host "   python test_ui_real_browser.py" -ForegroundColor White
+Write-Host "   python tests/manual/test_ui_real_browser.py" -ForegroundColor White
 Write-Host ""
 Write-Host "⏹️  برای متوقف کردن سرویس‌ها:" -ForegroundColor Yellow
 Write-Host "   Stop-Job $($backendJob.Id), $($frontendJob.Id)" -ForegroundColor White

@@ -28,8 +28,8 @@ PGPASSWORD=YOUR_DATABASE_PASSWORD
 خودکار می‌سازد (`app/db.py`). برای ساخت دستی یا بررسی:
 
 ```powershell
-psql -h db-host -U your_database_user -d database_name -f scripts/create_taskloom_schema.sql
-psql -h db-host -U your_database_user -d database_name -f scripts/test_taskloom_schema.sql
+psql -h db-host -U your_database_user -d database_name -f backend/scripts/create_taskloom_schema.sql
+psql -h db-host -U your_database_user -d database_name -f backend/scripts/test_taskloom_schema.sql
 ```
 
 `create_roles_table.sql` نقش‌های پایه (`analyst`، `developer`، `tester`،
@@ -40,8 +40,8 @@ psql -h db-host -U your_database_user -d database_name -f scripts/test_taskloom_
 روی سیستمی که داده‌های محلی را دارد:
 
 ```powershell
-python scripts/import_taskloom_data.py
-.venv\Scripts\python.exe scripts/import_taskloom_state.py
+python backend/scripts/import_taskloom_data.py
+.venv\Scripts\python.exe backend/scripts/import_taskloom_state.py
 ```
 
 اسکریپت اول پروژه‌ها، مرحله‌های سفارشی و اعضای بازبینی را وارد می‌کند و مقادیر

@@ -20,6 +20,9 @@ from .project_creation_models import (
 from .providers import provider_registry
 
 
+from . import db
+
+
 class ConversationError(Exception):
     """Error during conversation"""
     pass
@@ -37,7 +40,7 @@ class ConversationService:
         self.storage_path = storage_path
         self.storage_path.mkdir(parents=True, exist_ok=True)
     
-    def create_conversation(self, initial_idea: str, language: str = "en") -> ProjectConversation:
+    def create_conversation(self, initial_idea: str, language: str = "en", *, owner: str = "") -> ProjectConversation:
         """Create a new conversation
         
         Args:
@@ -50,6 +53,7 @@ class ConversationService:
         session_id = str(uuid.uuid4())
         conversation = ProjectConversation(
             session_id=session_id,
+            owner_user_id=owner,
             state=ConversationState.gathering_requirements,
         )
         
@@ -80,6 +84,11 @@ class ConversationService:
         Raises:
             ConversationError: If conversation not found
         """
+        if db.is_enabled():
+            row = db.load_draft("project", session_id)
+            if row is None:
+                raise ConversationError("Conversation not found")
+            return ProjectConversation.model_validate(row)
         path = self._conversation_path(session_id)
         if not path.exists():
             raise ConversationError(f"Conversation {session_id} not found")
@@ -365,6 +374,9 @@ Keep your responses clear and concise. Ask specific questions to clarify require
         Args:
             conversation: Conversation to save
         """
+        if db.is_enabled():
+            db.save_draft("project", conversation.session_id, conversation.model_dump(mode="json"))
+            return
         path = self._conversation_path(conversation.session_id)
         path.write_text(
             conversation.model_dump_json(indent=2),

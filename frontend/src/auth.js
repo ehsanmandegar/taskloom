@@ -67,19 +67,32 @@ export async function authJson(path, options = {}) {
 export function isTeamAdmin(session = loadSession()) {
   if (!session) return false;
   if (session.user?.is_super_admin) return true;
-  return (session.memberships || []).some(item => item.membership_role === 'team_admin');
+  return (session.memberships || []).some(item => item.is_active !== false && item.membership_role === 'team_admin');
 }
 
 export function isSuperAdmin(session = loadSession()) {
   return Boolean(session?.user?.is_super_admin);
 }
 
-export function hasPermission(session, permission, { projectId = null, stageId = null } = {}) {
+export function hasAnyPermission(session, permission) {
+  if (!session) return false;
+  if (isSuperAdmin(session) || isTeamAdmin(session)) return true;
+  return (session.access || []).some(row => (row.permissions || []).includes(permission));
+}
+
+export function canAccessProject(session, projectId) {
+  if (!session || !projectId) return false;
+  return hasPermission(session, 'sdlc.view', { projectId, anyStage: true });
+}
+
+export function hasPermission(session, permission, { projectId = null, stageId = null, anyStage = false } = {}) {
   if (!session) return false;
   if (isSuperAdmin(session)) return true;
   const memberships = (session.memberships || []).filter(item => item?.is_active !== false);
   const access = session.access || [];
-  const stageMatches = row => (stageId ? row.stage_id == null || row.stage_id === stageId : row.stage_id == null);
+  const stageMatches = row => (
+    anyStage || (stageId ? row.stage_id == null || row.stage_id === stageId : row.stage_id == null)
+  );
   if (projectId) {
     if ((session.team_admin_projects || []).includes(projectId)) return true;
     const membership = memberships.find(item =>

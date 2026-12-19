@@ -4,7 +4,7 @@ import {
   Check, Folder, KeyRound, Link2, Lock, Pencil, Plus, RefreshCw,
   ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react';
-import { ModalShell, confirmDialog } from './ui.jsx';
+import { ModalShell, confirmDialog, InfoHint } from './ui.jsx';
 import { authJson, isSuperAdmin, isTeamAdmin, revokeSession, saveSession } from './auth.js';
 import './team_admin.css';
 
@@ -119,6 +119,150 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
   );
 }
 
+function MemberUsernameCombobox({ teamId, value, onChange }) {
+  const [options, setOptions] = useState([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setOpen(false);
+    setOptions([]);
+    setActive(-1);
+    setError('');
+  }, [teamId]);
+
+  useEffect(() => {
+    if (!open || !teamId) return undefined;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError('');
+      setActive(-1);
+      const params = new URLSearchParams();
+      if (value.trim()) params.set('q', value.trim());
+      const query = params.toString();
+      authJson(`/api/team/${teamId}/user-options${query ? `?${query}` : ''}`, { signal: controller.signal })
+        .then(rows => {
+          if (controller.signal.aborted) return;
+          setOptions(Array.isArray(rows) ? rows : []);
+          setActive(-1);
+        })
+        .catch(err => {
+          if (controller.signal.aborted) return;
+          setOptions([]);
+          setError(err.message);
+        })
+        .finally(() => {
+          if (!controller.signal.aborted) setLoading(false);
+        });
+    }, value.trim() ? 200 : 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [teamId, value, open]);
+
+  function choose(option) {
+    onChange(option.username);
+    setOpen(false);
+  }
+
+  function handleKeyDown(event) {
+    if (event.key === 'Escape') {
+      setOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (!open) {
+        setOpen(true);
+        setActive(-1);
+        return;
+      }
+      if (!options.length) return;
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      setActive(index => {
+        if (index < 0) return step > 0 ? 0 : options.length - 1;
+        return Math.max(0, Math.min(options.length - 1, index + step));
+      });
+      return;
+    }
+    if (event.key === 'Enter' && open && !loading && active >= 0 && options[active]) {
+      event.preventDefault();
+      choose(options[active]);
+    }
+  }
+
+  return (
+    <div className="team-admin-combobox-field">
+      <label htmlFor="team-member-username">{t('create_task_jira_username')}</label>
+      <div
+        className="team-admin-combobox"
+        onBlur={event => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setOpen(false);
+        }}
+      >
+        <input
+          id="team-member-username"
+          dir="ltr"
+          role="combobox"
+          autoComplete="off"
+          required
+          aria-autocomplete="list"
+          aria-expanded={open}
+          aria-haspopup="listbox"
+          aria-controls="team-member-user-options"
+          aria-activedescendant={open && active >= 0 && options[active] ? `team-member-user-option-${active}` : undefined}
+          value={value}
+          placeholder={t('team_username_placeholder')}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onChange={event => {
+            onChange(event.target.value);
+            setOpen(true);
+          }}
+          onKeyDown={handleKeyDown}
+        />
+        {open && (
+          <div className="team-admin-combobox-dropdown">
+            <div className="team-admin-combobox-heading">{t('team_username_suggestions_heading')}</div>
+            {loading && <p className="team-admin-combobox-status" role="status">{t('team_username_suggestions_loading')}</p>}
+            {error && <p className="sdlc-error" role="alert">{error}</p>}
+            {!loading && !error && !options.length && (
+              <p className="team-admin-combobox-status" role="status">{t('team_username_no_suggestions')}</p>
+            )}
+            <div id="team-member-user-options" role="listbox" aria-label={t('team_username_suggestions_heading')} aria-busy={loading}>
+              {!loading && options.map((option, index) => (
+                <button
+                  key={option.id}
+                  id={`team-member-user-option-${index}`}
+                  type="button"
+                  role="option"
+                  tabIndex={-1}
+                  aria-selected={active === index}
+                  className={`team-admin-combobox-option ${active === index ? 'active' : ''}`}
+                  onMouseDown={event => event.preventDefault()}
+                  onMouseEnter={() => setActive(index)}
+                  onClick={() => choose(option)}
+                >
+                  <span>
+                    <strong dir="ltr">{option.username}</strong>
+                    {option.display_name && option.display_name !== option.username && <small>{option.display_name}</small>}
+                  </span>
+                  {option.is_active === false && <em>{t('disabled')}</em>}
+                </button>
+              ))}
+            </div>
+            <p className="team-admin-combobox-footnote">{t('team_username_existing_or_new_hint')}</p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function TeamAdminPanel({ session, tab: controlledTab, onTabChange }) {
   const [teams, setTeams] = useState([]);
   const [teamId, setTeamId] = useState('');
@@ -200,6 +344,22 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
 
   function refreshAdminUsers() {
     return authJson('/api/admin/users').then(setAdminUsers).catch(() => {});
+  }
+
+  async function toggleAdminUser(user) {
+    setError('');
+    setNotice('');
+    try {
+      const updated = await authJson(`/api/admin/users/${user.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ is_active: user.is_active === false }),
+      });
+      setAdminUsers(rows => rows.map(row => (row.id === user.id ? { ...row, ...updated } : row)));
+      setNotice(tf(user.is_active === false ? 'team_user_enabled_notice' : 'team_user_disabled_notice', user.username));
+    } catch (err) {
+      setError(err.message);
+    }
   }
 
   async function refreshCurrent() {
@@ -350,16 +510,17 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
   async function createMember(event) {
     event.preventDefault();
     setError('');
+    setNotice('');
     try {
-      await authJson(`/api/team/${teamId}/members`, json({
+      const created = await authJson(`/api/team/${teamId}/members`, json({
         username: memberForm.username.trim(),
         display_name: memberForm.display_name.trim(),
-        password: memberForm.password,
+        password: memberForm.password || null,
         membership_role: memberForm.membership_role,
         role_id: memberForm.role_id || null,
       }));
       setMemberForm({ username: '', display_name: '', password: '', membership_role: 'member', role_id: '' });
-      setNotice(t('team_member_created'));
+      setNotice(t(created?.created === false ? 'team_member_attached' : 'team_member_created'));
       await reload();
     } catch (err) {
       setError(err.message);
@@ -554,18 +715,16 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       {superAdmin && tab === 'new-team' && (
         <section className="team-admin-grid">
           <form className="team-admin-card" onSubmit={createTeam}>
-            <h2><Plus size={17}/>{t('team_new_team')}</h2>
+            <h2><Plus size={17}/>{t('team_new_team')}<InfoHint className="team-admin-title-hint" label={t('team_new_team')}>{t('team_admin_credentials_note')}</InfoHint></h2>
             <label>{t('team_team_name')}<input value={newTeamForm.name} onChange={event => setNewTeamForm({ ...newTeamForm, name: event.target.value })} required /></label>
-            <label>{t('team_team_id_optional')}<input dir="ltr" value={newTeamForm.slug} placeholder="delivery" pattern="[a-z0-9-]*"
+            <label><span className="team-admin-label-row">{t('team_team_id_optional')}<InfoHint label={t('team_team_id_optional')}>{t('team_team_id_hint')}</InfoHint></span><input dir="ltr" value={newTeamForm.slug} placeholder="delivery" pattern="[a-z0-9-]*"
                 onChange={event => setNewTeamForm({ ...newTeamForm, slug: event.target.value.toLowerCase() })} />
-              <small className="team-admin-hint">{t('team_team_id_hint')}</small>
             </label>
             <label>{t('team_description')}<textarea rows={2} value={newTeamForm.description} onChange={event => setNewTeamForm({ ...newTeamForm, description: event.target.value })} /></label>
             <label>{t('team_admin_username')}<input dir="ltr" autoComplete="off" value={newTeamForm.owner_username} onChange={event => setNewTeamForm({ ...newTeamForm, owner_username: event.target.value })} required /></label>
             <label>{t('team_admin_display_name')}<input value={newTeamForm.owner_display_name} onChange={event => setNewTeamForm({ ...newTeamForm, owner_display_name: event.target.value })} /></label>
             <label>{t('team_admin_password')}<input dir="ltr" type="password" autoComplete="new-password" minLength={8} value={newTeamForm.owner_password} onChange={event => setNewTeamForm({ ...newTeamForm, owner_password: event.target.value })} required /></label>
             <button className="sdlc-btn sdlc-btn-primary" disabled={creatingTeam}>{creatingTeam ? t('team_creating') : t('team_create_team_and_admin')}</button>
-            <p className="team-admin-hint">{t('team_admin_credentials_note')}</p>
           </form>
           <div className="team-admin-card">
             <h2><Users size={17}/>{t('team_teams_title')}</h2>
@@ -596,14 +755,33 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       {superAdmin && tab === 'users' && (
         <section className="team-admin-grid">
           <div className="team-admin-card team-admin-wide">
-            <h2><UserRound size={17}/>{t('team_users_title')}</h2>
+            <h2><UserRound size={17}/>{t('team_users_title')}<InfoHint className="team-admin-title-hint" label={t('team_users_title')}>{t('team_users_unique_note')}</InfoHint></h2>
             <div className="team-admin-table">
-              <div className="team-admin-row team-admin-row-users team-admin-row-head"><span>{t('team_user')}</span><span>{t('team_type')}</span><span>{t('git_tasks_col_status')}</span></div>
+              <div className="team-admin-row team-admin-row-users team-admin-row-head"><span>{t('team_user')}</span><span>{t('team_user_teams')}</span><span>{t('team_type')}</span><span className="team-admin-col-head">{t('git_tasks_col_status')}<InfoHint label={t('git_tasks_col_status')}>{t('team_member_status_help')}</InfoHint></span><span>{t('table_header_actions')}</span></div>
               {adminUsers.map(user => (
                 <div className="team-admin-row team-admin-row-users" key={user.id}>
                   <span><strong>{user.display_name || user.username}</strong><small dir="ltr">{user.username}</small></span>
+                  <span className="team-admin-user-teams">
+                    {(user.memberships || []).length
+                      ? (user.memberships || []).map(row => (
+                        <span className="team-admin-team-chip" key={row.team_id} title={row.membership_role === 'team_admin' ? t('team_member_team_admin') : t('team_member_regular')}>
+                          {row.team_name || row.team_id}
+                        </span>
+                      ))
+                      : <span className="team-admin-muted">{t('team_user_no_team')}</span>}
+                  </span>
                   <span>{user.is_super_admin ? t('team_role_global_admin') : t('team_user')}</span>
                   <span className={user.is_active === false ? 'team-admin-inactive' : 'team-admin-active'}>{user.is_active === false ? t('disabled') : t('enabled')}</span>
+                  <span className="team-admin-actions">
+                    <button
+                      type="button"
+                      disabled={user.id === session?.user?.id}
+                      onClick={() => toggleAdminUser(user)}
+                      title={user.id === session?.user?.id ? t('team_admin_self_disable_forbidden') : (user.is_active === false ? t('enable') : t('disable'))}
+                    >
+                      {user.is_active === false ? <Check size={14}/> : <X size={14}/>}
+                    </button>
+                  </span>
                 </div>
               ))}
               {!adminUsers.length && <p className="team-admin-empty">{t('team_no_users_yet')}</p>}
@@ -619,10 +797,10 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       {!superAdmin && team && tab === 'members' && (
         <section className="team-admin-grid">
           <form className="team-admin-card" onSubmit={createMember}>
-            <h2><Plus size={17}/>{t('team_new_member')}</h2>
-            <label>{t('create_task_jira_username')}<input dir="ltr" value={memberForm.username} onChange={event => setMemberForm({ ...memberForm, username: event.target.value })} required /></label>
+            <h2><Plus size={17}/>{t('team_new_member')}<InfoHint className="team-admin-title-hint" label={t('team_new_member')}>{t('team_created_member_identity_note')}</InfoHint></h2>
+            <MemberUsernameCombobox teamId={teamId} value={memberForm.username} onChange={username => setMemberForm(form => ({ ...form, username }))} />
             <label>{t('shared_stage_display_name')}<input value={memberForm.display_name} onChange={event => setMemberForm({ ...memberForm, display_name: event.target.value })} /></label>
-            <label>{t('team_initial_password')}<input dir="ltr" type="password" value={memberForm.password} onChange={event => setMemberForm({ ...memberForm, password: event.target.value })} minLength={8} required /></label>
+            <label><span className="team-admin-label-row">{t('team_initial_password')}<InfoHint label={t('team_initial_password')}>{t('team_initial_password_hint')}</InfoHint></span><input dir="ltr" type="password" autoComplete="new-password" value={memberForm.password} onChange={event => setMemberForm({ ...memberForm, password: event.target.value })} minLength={8} /></label>
             <label>{t('team_membership_type')}<select value={memberForm.membership_role} onChange={event => setMemberForm({ ...memberForm, membership_role: event.target.value })}>
                 <option value="member">{t('team_member_regular')}</option>
                 {canGrantTeamAdmin && <option value="team_admin">{t('team_member_team_admin')}</option>}
@@ -634,13 +812,12 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
               </select>
             </label>
             <button className="sdlc-btn sdlc-btn-primary" disabled={loading}><Plus size={15}/>{t('team_create_member')}</button>
-            <p className="team-admin-hint">{t('team_created_member_identity_note')}</p>
           </form>
 
           <div className="team-admin-card">
             <h2><Users size={17}/>{t('team_team_members_title')}</h2>
             <div className="team-admin-table">
-              <div className="team-admin-row team-admin-row-members team-admin-row-head"><span>{t('team_user')}</span><span>{t('team_type')}</span><span>{t('git_tasks_col_status')}</span><span>{t('team_review_identity')}</span><span>{t('table_header_actions')}</span></div>
+              <div className="team-admin-row team-admin-row-members team-admin-row-head"><span>{t('team_user')}</span><span>{t('team_type')}</span><span className="team-admin-col-head">{t('git_tasks_col_status')}<InfoHint label={t('git_tasks_col_status')}>{t('team_member_status_help')}</InfoHint></span><span>{t('team_review_identity')}</span><span>{t('table_header_actions')}</span></div>
               {members.map(member => (
                 <div className="team-admin-row team-admin-row-members" key={member.user_id}>
                   <span><strong>{member.display_name || member.username}</strong><small dir="ltr">{member.username}</small></span>
@@ -682,8 +859,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             </div>
           </div>
           <div className="team-admin-card team-admin-wide">
-            <h2><ShieldCheck size={17}/>{t('team_permissions_of')} {selectedRole ? selectedRole.name : t('team_role')}</h2>
-            {selectedRole?.is_system && <p className="team-admin-hint">{t('team_system_role_readonly')}</p>}
+            <h2><ShieldCheck size={17}/>{t('team_permissions_of')} {selectedRole ? selectedRole.name : t('team_role')}{selectedRole?.is_system && <InfoHint label={t('team_system')}>{t('team_system_role_readonly')}</InfoHint>}</h2>
             <div className="team-admin-permissions">
               {permissions.map(permission => {
                 const checked = Boolean(selectedRole?.permissions?.includes(permission.key));
@@ -709,13 +885,12 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       {!superAdmin && team && tab === 'assignments' && (
         <section className="team-admin-grid">
           <form className="team-admin-card" onSubmit={createAssignment}>
-            <h2><Link2 size={17}/>{t('team_access_scope')}</h2>
+            <h2><Link2 size={17}/>{t('team_access_scope')}<InfoHint className="team-admin-title-hint" label={t('team_access_scope')}>{t('team_scope_hint')}</InfoHint></h2>
             <label>{t('team_member')}<select value={assignmentForm.user_id} onChange={event => setAssignmentForm({ ...assignmentForm, user_id: event.target.value })} required><option value="">{t('team_select_member')}</option>{members.map(member => <option key={member.user_id} value={member.user_id}>{member.display_name || member.username}</option>)}</select></label>
             <label>{t('team_role')}<select value={assignmentForm.role_id} onChange={event => setAssignmentForm({ ...assignmentForm, role_id: event.target.value })} required><option value="">{t('team_select_role')}</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
             <label>{t('create_task_step_project')}<select value={assignmentForm.project_id} onChange={event => setAssignmentForm({ ...assignmentForm, project_id: event.target.value })}><option value="">{t('team_all_team_projects')}</option>{linkedProjects.map(link => <option key={link.project_id} value={link.project_id}>{projects.find(project => project.id === link.project_id)?.name || link.project_id}</option>)}</select></label>
             <label>{t('dashboard_stage_label')}<select value={assignmentForm.stage_id} onChange={event => setAssignmentForm({ ...assignmentForm, stage_id: event.target.value })}><option value="">{t('all_stages')}</option>{stages.map(stage => <option key={stage.id} value={stage.id}>{stage.name || stage.id}</option>)}</select></label>
             <button className="sdlc-btn sdlc-btn-primary" disabled={loading}><Plus size={15}/>{t('team_add_scope')}</button>
-            <p className="team-admin-hint">{t('team_scope_hint')}</p>
           </form>
           <div className="team-admin-card">
             <h2><Link2 size={17}/>{t('team_current_scopes')}</h2>
@@ -757,10 +932,9 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       {!superAdmin && team && tab === 'projects' && (
         <section className="team-admin-grid">
           <form className="team-admin-card" onSubmit={linkProject}>
-            <h2><Plus size={17}/>{t('team_connect_project')}</h2>
+            <h2><Plus size={17}/>{t('team_connect_project')}<InfoHint className="team-admin-title-hint" label={t('team_connect_project')}>{t('team_single_team_only')}</InfoHint></h2>
             <label>{t('create_task_step_project')}<select value={projectToLink} onChange={event => setProjectToLink(event.target.value)}><option value="">{t('select_project')}</option>{availableProjects.map(project => <option key={project.id} value={project.id}>{project.name || project.id}</option>)}</select></label>
             <button className="sdlc-btn sdlc-btn-primary" disabled={!projectToLink || loading}><Link2 size={15}/>{t('team_connect_to_team')}</button>
-            <p className="team-admin-hint">{t('team_single_team_only')}</p>
           </form>
           <div className="team-admin-card">
             <h2><Folder size={17}/>{t('team_team_projects')}</h2>
@@ -785,7 +959,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <div className="team-admin-login-head">
               <span className="team-admin-login-icon"><Pencil size={20}/></span>
               <div>
-                <h2>{t('team_edit_admin')}</h2>
+                <h2>{t('team_edit_admin')}<InfoHint label={t('team_edit_admin')}>{t('team_change_admin_note')}</InfoHint></h2>
                 <p>{t('team_edit_admin_prefix')}{managerEdit.name}{t('team_edit_admin_suffix')}</p>
               </div>
             </div>
@@ -807,13 +981,12 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
                 placeholder={t('team_fill_to_change_password')}
                 onChange={event => setManagerForm({ ...managerForm, password: event.target.value })} />
             </label>
-            <label>{t('team_admin_account_status')}<select value={managerForm.is_active ? 'active' : 'inactive'}
+            <label><span className="team-admin-label-row">{t('team_admin_account_status')}<InfoHint label={t('team_admin_account_status')}>{t('team_admin_status_help')}</InfoHint></span><select value={managerForm.is_active ? 'active' : 'inactive'}
                 onChange={event => setManagerForm({ ...managerForm, is_active: event.target.value === 'active' })}>
                 <option value="active">{t('enabled')}</option>
                 <option value="inactive">{t('disabled')}</option>
               </select>
             </label>
-            <p className="team-admin-hint">{t('team_change_admin_note')}</p>
             {error && <p className="sdlc-error" role="alert">{error}</p>}
             <div className="sdlc-form-row">
               <button className="sdlc-btn sdlc-btn-primary" disabled={savingManager}>{savingManager ? t('team_saving') : t('team_save_changes')}</button>

@@ -17,8 +17,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # Run tests to verify setup
-cd backend
-..\venv\Scripts\python.exe -m pytest tests/
+python -m pytest tests/backend/
 ```
 
 ## Project Structure
@@ -164,22 +163,22 @@ async def test_async_operation():
 
 ```powershell
 # All tests
-..\venv\Scripts\python.exe -m pytest tests/
+python -m pytest tests/backend/
 
 # Specific test file
-..\venv\Scripts\python.exe -m pytest tests/test_api.py
+python -m pytest tests/backend/test_api.py
 
 # Specific test function
-..\venv\Scripts\python.exe -m pytest tests/test_api.py::test_health_check
+python -m pytest tests/backend/test_api.py::test_role_knowledge_rejects_missing_directory
 
 # With coverage
-..\venv\Scripts\python.exe -m pytest --cov=app --cov-report=html tests/
+python -m pytest --cov=backend.app --cov-report=html tests/backend/
 
 # Verbose output
-..\venv\Scripts\python.exe -m pytest -v tests/
+python -m pytest -v tests/backend/
 
 # Stop on first failure
-..\venv\Scripts\python.exe -m pytest -x tests/
+python -m pytest -x tests/backend/
 ```
 
 ## Common Patterns
@@ -403,7 +402,7 @@ with open("file.txt") as f:
 
 For architectural questions, see:
 - `architecture.md` - Backend architecture
-- `../../analysis/docs/architecture/architecture.md` - Overall system architecture
+- `../../docs/analysis/docs/architecture/architecture.md` - Overall system architecture
 
 For testing questions, see:
 - `testing-guide.md` - Testing strategy and guidelines

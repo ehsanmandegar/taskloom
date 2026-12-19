@@ -1,2 +1,0 @@
-[model_providers.internal_gateway]
-base_url = "https://example.test/v1"

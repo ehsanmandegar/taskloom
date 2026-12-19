@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { MessageSquare, Send, Loader2, ChevronRight } from 'lucide-react';
 import { t } from './i18n';
+import { authHeaders } from './auth.js';
 
 const API = import.meta.env.VITE_API_URL || '';
 
@@ -31,7 +32,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
   
   const loadConversation = async () => {
     try {
-      const response = await fetch(`${API}/api/project-creation/conversations/${sessionId}`);
+      const response = await fetch(`${API}/api/project-creation/conversations/${sessionId}`, { headers: authHeaders() });
       if (!response.ok) throw new Error(t('conversation_load_failed'));
       
       const data = await response.json();
@@ -60,7 +61,7 @@ export default function ProjectConversation({ sessionId, onSpecificationComplete
     try {
       const response = await fetch(`${API}/api/project-creation/conversations/${sessionId}/messages`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ message: userMessage })
       });
       

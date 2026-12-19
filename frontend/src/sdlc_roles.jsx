@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Users } from 'lucide-react';
 import { stageLabel } from './sdlc_automation.js';
 import { loadSharedStages, SharedStageEditor } from './workflow_stages.jsx';
 
-export default function SdlcRoles({ t }) {
+export default function SdlcRoles({ t, canManage = true }) {
   const [catalog, setCatalog] = useState(null);
   const [loadError, setLoadError] = useState(false);
   const [loadAttempt, setLoadAttempt] = useState(0);
@@ -29,17 +29,24 @@ export default function SdlcRoles({ t }) {
 
   return (
     <main className="dashboard-page" aria-labelledby="sdlc-roles-heading">
-      <div className="dashboard-heading">
-        <div>
+      <header className="page-hero">
+        <div className="page-hero-main">
+          <div className="page-hero-meta">
+            <span className="page-hero-kicker">{t('sdlc_roles_kicker')}</span>
+            <span className="page-hero-pill"><Users size={12} aria-hidden="true" />{t('roles')}</span>
+          </div>
           <h1 id="sdlc-roles-heading">{t('sdlc_roles_heading')}</h1>
           <p>{t('sdlc_roles_description')}</p>
         </div>
-        <button type="button" className="sdlc-btn sdlc-btn-primary" aria-expanded={creating}
-          disabled={!catalog || creating} onClick={() => { setCreatedRole(null); setCreating(true); }}>
-          <Plus size={16} aria-hidden="true" /> {t('sdlc_roles_add')}
-        </button>
-      </div>
-      {creating && <SharedStageEditor t={t} busy={busy} setBusy={setBusy} onCreate={addRole}
+        {canManage && <div className="page-heading-actions">
+          <button type="button" className="sdlc-btn sdlc-btn-primary" aria-expanded={creating}
+            disabled={!catalog || creating} onClick={() => { setCreatedRole(null); setCreating(true); }}>
+            <Plus size={16} aria-hidden="true" /> {t('sdlc_roles_add')}
+          </button>
+        </div>}
+      </header>
+      {!canManage && <p className="sdlc-readonly-note" role="note">{t('sdlc_roles_readonly')}</p>}
+      {canManage && creating && <SharedStageEditor t={t} busy={busy} setBusy={setBusy} onCreate={addRole}
         onCancel={() => setCreating(false)} heading={t('sdlc_roles_add')} submitLabel={t('sdlc_roles_save')} />}
       {createdRole && <p className="sdlc-role-notice" role="status">
         {t('sdlc_roles_saved').replace('{name}', () => createdRole.name)}

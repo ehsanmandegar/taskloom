@@ -17,6 +17,7 @@ const api = vi.hoisted(() => ({
   projectSources: vi.fn(),
   createSession: vi.fn(),
   combos: vi.fn(),
+  history: vi.fn(),
   session: vi.fn(),
   selectJiraIssue: vi.fn(),
   useNewJiraIssue: vi.fn(),
@@ -60,6 +61,8 @@ async function openChatStep() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  localStorage.clear();
+  api.history.mockResolvedValue([]);
   api.projects.mockResolvedValue([project]);
   api.jiraStatus.mockResolvedValue({
     connected: true, auth_mode: 'token', token_saved: true, account: 'ali', url: 'https://jira.example',
@@ -279,4 +282,43 @@ describe('Analyst chat', () => {
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter', altKey: true });
     expect(api.chat).toHaveBeenCalledTimes(1);
   });
+});
+
+describe('Empty project state', () => {
+  it('tells a member without project permission to ask a team administrator', async () => {
+    localStorage.setItem('taskloom.session.v1', JSON.stringify({
+      token: 'session-token',
+      user: { id: 'u1', is_super_admin: false },
+      memberships: [{ team_id: 'team-a', membership_role: 'member' }],
+    }));
+    api.history.mockResolvedValue([]);
+  api.projects.mockResolvedValue([]);
+    render(<CreateTaskPage />);
+    expect(await screen.findByText('create_task_no_projects_member')).toBeTruthy();
+  });
+
+  it('keeps the create-project hint for a team administrator', async () => {
+    localStorage.setItem('taskloom.session.v1', JSON.stringify({
+      token: 'session-token',
+      user: { id: 'u2', is_super_admin: false },
+      memberships: [{ team_id: 'team-a', membership_role: 'team_admin' }],
+    }));
+    api.history.mockResolvedValue([]);
+  api.projects.mockResolvedValue([]);
+    render(<CreateTaskPage />);
+    expect(await screen.findByText('create_task_no_projects')).toBeTruthy();
+  });
+});
+
+it('resumes a private draft without creating another session', async () => {
+  api.history.mockResolvedValue([{id: 'saved', title: 'Saved analysis', updated_at: '2026-01-01'}]);
+  api.session.mockResolvedValue({id: 'saved', project_id: 'p1', priority: 'medium', status: 'chat_ready',
+    messages: [{role: 'assistant', content: 'Previous answer'}]});
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', {name: 'Demo'});
+  fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  fireEvent.click(await screen.findByRole('button', {name: /Saved analysis/}));
+  await screen.findByText('Previous answer');
+  expect(api.session).toHaveBeenCalledWith('saved');
+  expect(api.createSession).not.toHaveBeenCalled();
 });

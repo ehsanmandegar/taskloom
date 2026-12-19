@@ -35,7 +35,7 @@ Backend tests validate the implementation correctness of TaskLoom's backend comp
 ## Test Organization
 
 ```
-backend/tests/
+tests/backend/
 ├── test_api.py                 # API endpoint tests
 ├── test_command_stdin.py       # Command execution tests
 ├── test_git_flow.py            # Git operations tests
@@ -56,26 +56,26 @@ backend/tests/
 ### All Tests
 
 ```powershell
-# From backend/ directory
-..\venv\Scripts\python.exe -m pytest tests/
+# From the repository root
+python -m pytest tests/backend/
 ```
 
 ### Specific Test File
 
 ```powershell
-..\venv\Scripts\python.exe -m pytest tests/test_api.py
+python -m pytest tests/backend/test_api.py
 ```
 
 ### Specific Test Function
 
 ```powershell
-..\venv\Scripts\python.exe -m pytest tests/test_api.py::test_health_check
+python -m pytest tests/backend/test_api.py::test_role_knowledge_rejects_missing_directory
 ```
 
 ### With Coverage
 
 ```powershell
-..\venv\Scripts\python.exe -m pytest --cov=app --cov-report=html tests/
+python -m pytest --cov=backend.app --cov-report=html tests/backend/
 ```
 
 Coverage report will be in `htmlcov/index.html`.
@@ -84,19 +84,19 @@ Coverage report will be in `htmlcov/index.html`.
 
 ```powershell
 # Verbose output
-..\venv\Scripts\python.exe -m pytest -v tests/
+python -m pytest -v tests/backend/
 
 # Stop on first failure
-..\venv\Scripts\python.exe -m pytest -x tests/
+python -m pytest -x tests/backend/
 
 # Run only failed tests from last run
-..\venv\Scripts\python.exe -m pytest --lf tests/
+python -m pytest --lf tests/backend/
 
 # Show print statements
-..\venv\Scripts\python.exe -m pytest -s tests/
+python -m pytest -s tests/backend/
 
 # Parallel execution (requires pytest-xdist)
-..\venv\Scripts\python.exe -m pytest -n auto tests/
+python -m pytest -n auto tests/backend/
 ```
 
 ## Writing Tests
@@ -456,13 +456,13 @@ async def test_git_commit(tmp_path):
 ### Run with Verbose Output
 
 ```powershell
-..\venv\Scripts\python.exe -m pytest -vv tests/test_api.py::test_failing_test
+python -m pytest -vv tests/backend/test_api.py::test_failing_test
 ```
 
 ### Show Print Statements
 
 ```powershell
-..\venv\Scripts\python.exe -m pytest -s tests/
+python -m pytest -s tests/backend/
 ```
 
 ### Use Debugger
@@ -495,7 +495,7 @@ def test_with_logging(caplog):
 
 ```powershell
 # Run before committing
-..\venv\Scripts\python.exe -m pytest tests/
+python -m pytest tests/backend/
 ```
 
 ### CI Pipeline
@@ -504,7 +504,7 @@ def test_with_logging(caplog):
 # GitHub Actions example
 - name: Run tests
   run: |
-    python -m pytest backend/tests/ --cov=backend/app --cov-report=xml
+    python -m pytest tests/backend/ --cov=backend/app --cov-report=xml
     
 - name: Upload coverage
   uses: codecov/codecov-action@v3
@@ -523,12 +523,12 @@ def test_with_logging(caplog):
 
 - **Development Guide**: `development-guide.md`
 - **Backend Architecture**: `architecture.md`
-- **QA Testing Strategy**: `../../qa/docs/testing-strategy.md` (for comparison)
+- **QA Testing Strategy**: `../../docs/qa/docs/testing-strategy.md` (for comparison)
 
 ## Questions?
 
 For questions about testing strategy or test implementation, review:
 - This guide for backend testing practices
-- `../../qa/docs/testing-strategy.md` for QA testing approach (different purpose)
+- `../../docs/qa/docs/testing-strategy.md` for QA testing approach (different purpose)
 - `development-guide.md` for general development practices
 

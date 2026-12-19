@@ -1,3 +1,4 @@
+import {authHeaders} from './auth.js';
 import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {AlertTriangle, CheckCircle2, GitBranch, GitMerge, Package, RefreshCw, Search, XCircle} from 'lucide-react';
 import './release_management.css';
@@ -18,7 +19,7 @@ function recall(key) { try { return localStorage.getItem(key) || ''; } catch { r
 async function call(path, {method = 'GET', body, token, user} = {}) {
   const response = await fetch(`${API}${path}`, {
     method,
-    headers: adminHeaders(token, user),
+    headers: authHeaders(adminHeaders(token, user)),
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => ({}));
@@ -149,11 +150,19 @@ export default function ReleaseManagement() {
 
   return (
     <main className="dashboard-page rm" aria-label={t('release_management_title')}>
-      <div className="dashboard-heading">
-        <div><span className="dashboard-kicker">{t('release_kicker')}</span><h1>{t('release_management_title')}</h1>
-          <p>{t('release_management_description')}</p></div>
-        <button type="button" className="dashboard-refresh" onClick={() => refresh()} disabled={loading}><RefreshCw size={16} className={loading ? 'spin' : ''} />{loading ? t('release_refreshing') : t('release_refresh')}</button>
-      </div>
+      <header className="page-hero">
+        <div className="page-hero-main">
+          <div className="page-hero-meta">
+            <span className="page-hero-kicker">{t('release_kicker')}</span>
+            <span className="page-hero-pill"><Package size={12} aria-hidden="true" />{t('release_management_title')}</span>
+          </div>
+          <h1>{t('release_management_title')}</h1>
+          <p>{t('release_management_description')}</p>
+        </div>
+        <div className="page-heading-actions">
+          <button type="button" className="dashboard-refresh" onClick={() => refresh()} disabled={loading}><RefreshCw size={16} className={loading ? 'spin' : ''} />{loading ? t('release_refreshing') : t('release_refresh')}</button>
+        </div>
+      </header>
 
       {error && <p className="dashboard-error" role="alert">{error}</p>}
       {notice && <p className="rm-notice" role="status">{notice}</p>}

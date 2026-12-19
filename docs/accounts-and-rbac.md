@@ -173,7 +173,7 @@ Authorization: Bearer <token>
 ## تست
 
 ```bash
-python -m pytest backend/tests/test_accounts.py backend/tests/test_sdlc_lifecycle.py -q
+python -m pytest tests/backend/test_accounts.py tests/backend/test_sdlc_lifecycle.py -q
 ```
 
 تست‌ها با `TASKLOOM_STORAGE=file` و مسیرهای موقت اجرا می‌شوند و به دیتابیس
