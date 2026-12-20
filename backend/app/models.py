@@ -949,6 +949,7 @@ class AgentResult(BaseModel):
 class TaskRepo(BaseModel):
     """A Git repository an SDLC task worked in, and what has been published from it."""
     path: str
+    worktree_path: str = ""
     branch: str
     base_branch: str
     commit_sha: str = ""
@@ -1008,6 +1009,13 @@ class StageReview(BaseModel):
     decision: Literal["pending", "approve", "revise"] = "pending"
 
 
+class TaskPart(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    description: str = Field(min_length=1, max_length=4000)
+    commits: dict[str, str] = Field(default_factory=dict)
+    results: dict[str, AgentResult] = Field(default_factory=dict)
+
+
 class SDLCTask(BaseModel):
     """SDLC-specific task model extending TaskState"""
     # Inherit all TaskState fields
@@ -1018,6 +1026,11 @@ class SDLCTask(BaseModel):
     description: str = ""
     priority: str = "medium"
     tags: list[str] = Field(default_factory=list)
+
+    split_task: bool = False
+    parts: list[TaskPart] = Field(default_factory=list)
+    part_index: int = 0
+    part_push_failed: bool = False
 
     # Task discovery hand-off
     jira_issue_id: str = ""
@@ -1077,6 +1090,7 @@ class SDLCTask(BaseModel):
 
 class SDLCTaskRequest(BaseModel):
     """Request to create a new SDLC task"""
+    split_task: bool = False
     title: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=100000)
     project_id: str = Field(min_length=1)

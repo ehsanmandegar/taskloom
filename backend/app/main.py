@@ -18,7 +18,7 @@ env_path = Path(__file__).resolve().parents[2] / ".env"
 if env_path.exists():
     load_dotenv(env_path)
 
-from fastapi import Depends, FastAPI, HTTPException, Query, Request
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -1779,6 +1779,8 @@ async def create_sdlc_task(body: SDLCTaskRequest, request: Request):
     try:
         task = await sdlc_task_manager.create_task(body, project, base_task_state)
         return task
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
     except Exception as exc:
         raise HTTPException(500, f"Failed to create SDLC task: {exc}") from exc
 
@@ -1804,7 +1806,7 @@ async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest,
             if task.stage_review:
                 raise HTTPException(409, "Use the assigned stage review to continue this task")
             project = sdlc_task_manager.load_project(task.project_config_id)
-            if project and project.workflow.stage_review_roles and transition.stage != task.current_stage:
+            if project and (project.workflow.stage_review_roles or task.split_task) and transition.stage != task.current_stage:
                 raise HTTPException(409, "Use the configured workflow to move between stages")
             if project and transition.stage not in sdlc_task_manager.enabled_stages(project):
                 raise HTTPException(422, "The requested stage is not enabled for this project")
@@ -2239,9 +2241,10 @@ async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _
 
 
 @app.post("/api/task-discovery/sessions/{session_id}/approve", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
-async def approve_discovery_task(session_id: str, _: str = Depends(require_admin)):
+async def approve_discovery_task(session_id: str, _: str = Depends(require_admin),
+                                 split_task: bool = Body(False, embed=True)):
     try:
-        return await task_discovery_service.approve(session_id)
+        return await task_discovery_service.approve(session_id, split_task=split_task)
     except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict, jira_integration.JiraError) as exc:
         raise discovery_http_error(exc) from exc
 
@@ -2253,7 +2256,7 @@ async def stage_for_repository(project, root_text: str) -> str | None:
     """The stage whose configured repository lives at `root_text` (None when no stage manages it)."""
     for name, config in project.agents.items():
         folder = project.stage_path(name)
-        if config.enabled and config.repository.mode.value != "none" and folder:
+        if config.enabled and project.stage_repository(name).mode.value != "none" and folder:
             root = await git_root(Path(folder).expanduser())
             if root is not None and str(root) == root_text:
                 return name
@@ -2271,7 +2274,7 @@ async def integrate_sdlc_task(task: SDLCTask, project: SDLCProjectConfig | None)
         stage = await stage_for_repository(project, key) if project else None
         token = sdlc_project_manager.github_token(project.id, stage) if project and stage else None
         try:
-            await commit_task_work(root, repo.branch, commit_message(task))
+            await commit_task_work(Path(repo.worktree_path or key), repo.branch, commit_message(task))
             result = await integrate_task(root, task.base_task.task_id, repo.branch, token)
             def record(latest, key=key, result=result):
                 record_merge(latest.repos[key].integration, Path(key), result)
@@ -2507,11 +2510,12 @@ async def _github_context(task_id: str, request: GitHubActionRequest, need_repo:
         raise HTTPException(404, f"Project {task.project_config_id} not found")
     config = project.agents.get(request.agent) if request.agent else None
     if config:
-        managed = config.repository.mode.value != "none"
-        saved_url = config.repository.url if managed else str(config.github_config.get("repository_url") or "")
+        repository = project.stage_repository(request.agent)
+        managed = repository.mode.value != "none"
+        saved_url = repository.url if managed else str(config.github_config.get("repository_url") or "")
         repo_url = request.repo_url.strip() or saved_url
-        if config.repository.provider == GitProvider.gitlab:
-            repo_url = gitlab_integration.repository_url(repo_url, config.repository.gitlab_url)
+        if repository.provider == GitProvider.gitlab:
+            repo_url = gitlab_integration.repository_url(repo_url, repository.gitlab_url)
         token = request.github_token.strip() or sdlc_project_manager.github_token(project.id, request.agent)
         folder = project.stage_path(request.agent)
     elif not need_repo:  # validating a URL/token typed into the dashboard

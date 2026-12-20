@@ -17,7 +17,7 @@ from .models import (
     AgentConfig, AgentResult, AgentType, Change, HumanIntervention, RevisionRequest,
     SDLCProjectConfig, SDLCTask, StageRunner, TestResults,
 )
-from .sdlc_git import ensure_workspace, prepare_task_branch, resolve_token
+from .sdlc_git import ensure_workspace, task_workdir, resolve_token
 from .process_tools import process_image
 from .services import (
     _command_started_handler,
@@ -175,7 +175,7 @@ def consult_sections(task: SDLCTask, stage: str) -> list[str]:
     return sections
 
 
-def other_stage_folders(stage: str, project: SDLCProjectConfig) -> dict[str, str]:
+def other_stage_folders(stage: str, project: SDLCProjectConfig, task: SDLCTask | None = None) -> dict[str, str]:
     """Existing folders of the other enabled stages (each stage may have its own repository)."""
     folders = {}
     for other, config in project.agents.items():
@@ -183,14 +183,19 @@ def other_stage_folders(stage: str, project: SDLCProjectConfig) -> dict[str, str
             continue
         path = project.stage_path(other)
         if path and Path(path).expanduser().is_dir():
-            folders[other] = str(Path(path).expanduser().resolve())
+            resolved = Path(path).expanduser().resolve()
+            for repo in task.repos.values() if task else ():
+                if repo.worktree_path and resolved.is_relative_to(repo.path):
+                    resolved = Path(repo.worktree_path) / resolved.relative_to(repo.path)
+                    break
+            folders[other] = str(resolved)
     return folders
 
 
-def readable_dirs(stage: str, project: SDLCProjectConfig, config: AgentConfig, workdir: Path) -> list[str]:
+def readable_dirs(stage: str, project: SDLCProjectConfig, config: AgentConfig, workdir: Path, task: SDLCTask | None = None) -> list[str]:
     """Directories outside the working folder the agent needs to read: other stages and the knowledge path."""
     dirs = []
-    candidates = [*other_stage_folders(stage, project).values()]
+    candidates = [*other_stage_folders(stage, project, task).values()]
     if config.knowledge_path:
         candidates.append(config.knowledge_path)
     for path in candidates:
@@ -248,12 +253,14 @@ def build_stage_prompt(stage: str, task: SDLCTask, project: SDLCProjectConfig, c
         )
     else:
         testing = "You may not be allowed to run shell commands, and no test command is configured for this stage; review tests by reading them."
-    others = other_stage_folders(stage, project)
+    others = other_stage_folders(stage, project, task)
     if others:
         sections.append(
             "## Other stages' folders (read them, never change them)\n"
             + "\n".join(f"- {name}: `{path}`" for name, path in others.items())
         )
+    if task.split_task and not report_only_stage(stage, config):
+        work = "Implement and test only the current part. If this stage has no work for it, report that without editing files."
     sections.append(
         "## Rules\n"
         f"- Your working folder is `{workdir}`. Only create or modify files inside it.\n"
@@ -281,7 +288,23 @@ def build_stage_prompt(stage: str, task: SDLCTask, project: SDLCProjectConfig, c
         "\"revision_target\": \"stage to send back to, only for needs_revision\", "
         "\"revision_reason\": \"only for needs_revision\"}"
     )
+    if task.split_task:
+        sections.append(part_instructions(task, stage))
     return "\n\n".join(sections)
+
+
+def part_instructions(task: SDLCTask, stage: str) -> str:
+    if not task.split_task:
+        return ""
+    if stage == "analysis" and not task.consult_question_id and task.part_index == 0:
+        return ('Split the full task into ordered, independently testable increments covering all requirements. '
+                'Plan only. Include "parts": [{"title":"...", "description":"scope and acceptance criteria"}] '
+                'in the final JSON. Use 1-50 parts, titles up to 200 characters and descriptions up to 4000.\n')
+    if task.part_index < len(task.parts):
+        part = task.parts[task.part_index]
+        return (f"Work ONLY on part {task.part_index + 1}/{len(task.parts)}: {part.title}\n"
+                f"{part.description}\nPreserve completed parts. Leave later parts for their own iterations.\n")
+    return ""
 
 
 def parse_agent_report(response: str) -> dict:
@@ -361,10 +384,8 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
         raise RuntimeError(f"Project folder for stage '{stage}' does not exist: {workdir}")
 
     executable = agent_executable(agent_type)
-    # In a Git repository every task works on its own branch (sdlc/<task-id>), started from the
-    # freshly fetched remote base branch when the repository has an origin.
-    base_branch = repository.default_branch if has_repo else str(config.github_config.get("branch") or "main")
-    await prepare_task_branch(task, workdir, base_branch, resolve_token(repo_token) if has_repo else None, auto_stash=has_repo)
+    workdir = await task_workdir(task, workdir, resolve_token(repo_token) if has_repo else None,
+                                 require_git=task.split_task and not report_only_stage(stage, config))
     prompt = build_stage_prompt(stage, task, project, config, workdir)
     state = task.base_task
     state.step = f"{display_name} is running the {stage} stage"
@@ -372,7 +393,7 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
     before = snapshot_folder(workdir)
     token = _command_started_handler.set(record_agent_process(pid_file, stage) if pid_file else None)
     try:
-        args = initial_agent_args(agent_type, executable, prompt, readable_dirs(stage, project, config, workdir), SDLC_ALLOWED_TOOLS, model=model_name)
+        args = initial_agent_args(agent_type, executable, prompt, readable_dirs(stage, project, config, workdir, task), SDLC_ALLOWED_TOOLS, model=model_name)
         code, output = await run_agent_command(agent_type, args, workdir, state, config.cli_timeout_seconds)
     finally:
         _command_started_handler.reset(token)
@@ -425,7 +446,8 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
         tests=tests,
         recommendations=_recommendations(report.get("recommendations")),
         issues=issues,
-        raw_output=response[-20_000:] or output[-20_000:],
+        raw_output=(json.dumps(report, ensure_ascii=False) if task.split_task and stage == "analysis" and report
+                    else response[-20_000:] or output[-20_000:]),
     )
     if status == "needs_human":
         question = str(report.get("question_for_human") or result.summary)
@@ -466,24 +488,8 @@ async def run_ollama_stage(stage: str, task: SDLCTask, project: SDLCProjectConfi
     if not workdir.is_dir():
         raise RuntimeError(f"Project folder for stage '{stage}' does not exist: {workdir}")
 
-    # In a Git repository every task works on its own branch (sdlc/<task-id>)
-    base_branch = repository.default_branch if has_repo else str(config.github_config.get("branch") or "main")
-    # --- diagnostics: record exactly what happens during branch preparation so a
-    # silently-missing branch is debuggable from the task's log in the dashboard.
-    log = task.base_task.logs.append
-    git_path = shutil.which("git")
-    log(f"[diag] git executable: {git_path or 'NOT FOUND ON PATH'}")
-    code, top = await command(["git", "rev-parse", "--show-toplevel"], workdir)
-    log(f"[diag] rev-parse in {workdir} -> exit {code}: {top.strip()[:200] or '(no output)'}")
-    try:
-        recorded_repo = await prepare_task_branch(task, workdir, base_branch, resolve_token(repo_token) if has_repo else None, auto_stash=has_repo)
-        log(f"[diag] prepare_task_branch -> {recorded_repo if recorded_repo else 'None (no repository detected)'}")
-    except Exception as exc:
-        log(f"[diag] prepare_task_branch FAILED: {type(exc).__name__}: {str(exc)[:300]}")
-        # A failed fetch (offline machine) must not silently swallow the branch:
-        # re-raise so the stage fails loudly instead of completing without a branch.
-        raise
-    
+    workdir = await task_workdir(task, workdir, resolve_token(repo_token) if has_repo else None,
+                                 require_git=task.split_task and not report_only_stage(stage, config))
     state = task.base_task
     state.step = f"Ollama is running the {stage} stage"
     
@@ -610,12 +616,9 @@ async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfi
             raw_output="",
         )
     
-    # Prepare Git branch
-    base_branch = repository.default_branch if has_repo else str(config.github_config.get("branch") or "main")
     try:
-        await prepare_task_branch(task, workdir, base_branch, 
-                                resolve_token(repo_token) if has_repo else None, 
-                                auto_stash=has_repo)
+        workdir = await task_workdir(task, workdir, resolve_token(repo_token) if has_repo else None,
+                                 require_git=task.split_task and not report_only_stage(stage, config))
     except Exception as exc:
         task.base_task.logs.append(f"[error] prepare_task_branch failed: {exc}")
         return AgentResult(
@@ -652,7 +655,7 @@ async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfi
             project=project,
             prompt=prompt,
             workdir=workdir,
-            extra_read_dirs=readable_dirs(stage, project, config, workdir),
+            extra_read_dirs=readable_dirs(stage, project, config, workdir, task),
         )
         
         # Snapshot after execution

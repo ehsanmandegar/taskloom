@@ -245,3 +245,93 @@ def test_managed_repo_sets_aside_uncommitted_leftovers_instead_of_failing(tmp_pa
     assert git(repo, "status", "--porcelain") == ""
     assert "taskloom: auto-stash" in git(repo, "stash", "list")
     assert any("Set aside uncommitted changes" in line for line in task.base_task.logs)
+
+
+def test_concurrent_worktrees_preserve_dirty_checkout(tmp_path):
+    root = make_repo(tmp_path / "source")
+    (root / "app.py").write_text("private")
+    tasks = [make_task("SDLC-1001"), make_task("SDLC-1002")]
+
+    async def prepare():
+        return await asyncio.gather(*(sdlc_git.task_workdir(task, root) for task in tasks))
+
+    a, b = run(prepare())
+    (a / "app.py").write_text("first")
+    assert a != b and (b / "app.py").read_text().strip() == "x = 1"
+    assert (root / "app.py").read_text() == "private"
+    assert git(root, "branch", "--show-current") == "main"
+    assert run(sdlc_git.task_workdir(tasks[0], root)) == a
+    assert (a / "app.py").read_text() == "first"
+
+
+def test_split_pipeline_pushes_each_part_before_next_stage(tmp_path, monkeypatch):
+    from backend.app import sdlc_runner
+    from backend.app.models import SDLCTaskRequest
+
+    root = make_repo(tmp_path / "source")
+    pushed = []
+    attempts = []
+    from backend.app import services
+    command = services.command
+
+    async def transport(args, cwd, *args2, **kwargs):
+        if "push" in args:
+            assert args[-1] == "HEAD:refs/heads/SDLC-1001"
+            attempts.append(git(cwd, "rev-parse", "HEAD"))
+            if len(attempts) == 1:
+                return 1, "remote unavailable"
+            pushed.append(attempts[-1])
+            return 0, ""
+        return await command(args, cwd, *args2, **kwargs)
+
+    monkeypatch.setattr(services, "command", transport)
+    manager = SDLCTaskManager(tmp_path / "tasks")
+    stages = ["analysis", "frontend", "qa"]
+    project = SDLCProjectConfig(id="p", name="shop", workflow={"stages": stages},
+                                agents={s: AgentConfig(project_path=str(root), runner="codex") for s in stages})
+    calls = []
+
+    async def fake_stage(stage, task, project, config, *args):
+        path = await sdlc_git.task_workdir(task, root)
+        prompt = sdlc_runner.build_stage_prompt(stage, task, project, config, path)
+        calls.append(stage)
+        if stage == "analysis":
+            git(root, "remote", "add", "origin", str(tmp_path / "remote.git"))
+            assert '"parts"' in prompt
+            raw = '{"parts":[{"title":"button","description":"red"},{"title":"header","description":"blue"}]}'
+        else:
+            assert f"ONLY on part {task.part_index + 1}/2" in prompt
+            if stage == "frontend":
+                if task.part_index:
+                    assert pushed == [task.parts[0].commits[str(root)]]
+                    assert "qa" not in task.agent_results
+                (path / task.parts[task.part_index].title).write_text("done")
+            raw = ""
+        return AgentResult(agent=stage, status="completed", raw_output=raw)
+
+    monkeypatch.setattr(sdlc_runner, "run_cli_stage", fake_stage)
+
+    monkeypatch.setattr(manager, "load_project", lambda _: project)
+
+    async def execute():
+        request = SDLCTaskRequest(project_id="p", title="Design", split_task=True)
+        await manager.create_task(request, project, make_task("SDLC-1001").base_task)
+        while manager.task_workers:
+            await asyncio.gather(*manager.task_workers.values())
+        failed = await manager.load_task("SDLC-1001")
+        assert failed.sdlc_status.value == "failed" and failed.part_index == 0, failed.transition_reason
+        assert calls == stages and not pushed
+        assert await manager.transition_to_next_stage("SDLC-1001")
+        while manager.task_workers:
+            await asyncio.gather(*manager.task_workers.values())
+        return await manager.load_task("SDLC-1001")
+
+    task = run(execute())
+    assert attempts[0] == attempts[1]
+    assert task.sdlc_status.value == "done", task.transition_reason
+    assert task.part_index == 2 and calls == stages + stages[1:]
+    assert pushed == [part.commits[str(root)] for part in task.parts]
+    assert git(root, "rev-list", "--count", "sandbox..SDLC-1001") == "2"
+    assert git(root, "show", "SDLC-1001:button") == "done"
+    assert git(root, "show", "SDLC-1001:header") == "done"
+    assert git(root, "branch", "--show-current") == "main"

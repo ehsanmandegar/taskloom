@@ -322,3 +322,19 @@ it('resumes a private draft without creating another session', async () => {
   expect(api.session).toHaveBeenCalledWith('saved');
   expect(api.createSession).not.toHaveBeenCalled();
 });
+
+it('only requests automatic part pushes when the user checks the review option', async () => {
+  api.history.mockResolvedValue([{id: 'plan', title: 'Review design', status: 'reviewing'}]);
+  api.session.mockResolvedValue({id: 'plan', project_id: 'p1', priority: 'medium', status: 'reviewing', messages: [],
+    draft: {title: 'Design', final_text: 'Update buttons and headers'}});
+  api.approve.mockResolvedValue({id: 'plan', pipeline_task_id: 'SDLC-1001'});
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', {name: 'Demo'});
+  fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  fireEvent.click(await screen.findByRole('button', {name: /Review design/}));
+  const option = await screen.findByRole('checkbox', {name: 'split_task_option'});
+  expect(option.checked).toBe(false);
+  fireEvent.click(option);
+  fireEvent.click(screen.getByRole('button', {name: 'create_task_approve'}));
+  await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan', true));
+});

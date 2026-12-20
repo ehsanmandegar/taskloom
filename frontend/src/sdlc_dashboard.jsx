@@ -580,6 +580,7 @@ export default function SDLCDashboard() {
           description: newTask.description.trim(),
           project_id: newTask.project_id,
           priority: newTask.priority,
+          split_task: Boolean(newTask.split_task),
           tags: newTask.tags
         })
       });
@@ -1020,6 +1021,10 @@ export default function SDLCDashboard() {
                 </div>
               </div>
 
+              <label className="task-split-option">
+                <input type="checkbox" checked={Boolean(newTask.split_task)} onChange={e => setNewTask({...newTask, split_task: e.target.checked})} />
+                {t('split_task_option')}
+              </label>
               {newTask.project_id && (() => {
                 const proj = visibleProjects.find(p => p.id === newTask.project_id);
                 if (!proj) return null;
@@ -1541,6 +1546,11 @@ export default function SDLCDashboard() {
                 )}
                 {canTransitionTask(selectedTask.project_config_id) && selectedTask.sdlc_status === 'failed' && (
                   <>
+                    {selectedTask.part_push_failed && (
+                      <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleTransition(selectedTask.base_task.task_id, selectedTask.current_stage)}>
+                        <RefreshCw size={14} /> {t('split_task_retry')}
+                      </button>
+                    )}
                     {selectedTask.current_stage && (
                       <button type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleRetryStage(selectedTask)}>
                         <RefreshCw size={14} /> {t('sdlc_rerun_stage')} {selectedTask.current_stage}
@@ -1617,6 +1627,20 @@ export default function SDLCDashboard() {
               )}
 
               {/* Description */}
+              {selectedTask.parts?.length > 0 && (
+                <section>
+                  <h4>{t('split_task_progress')} {selectedTask.part_index}/{selectedTask.parts.length}</h4>
+                  <ol>{selectedTask.parts.map((part, i) => (
+                    <li key={i} aria-current={i === selectedTask.part_index ? 'step' : undefined}>
+                      <details open={i === selectedTask.part_index}>
+                        <summary>{i < selectedTask.part_index ? '✓ ' : ''}{part.title}</summary>
+                        <p dir="auto">{part.description}</p>
+                        {Object.values(part.commits || {}).map(sha => <code key={sha}> {sha.slice(0, 10)} </code>)}
+                      </details>
+                    </li>
+                  ))}</ol>
+                </section>
+              )}
               {selectedTask.description && (
                 <div className="sdlc-detail-section">
                   <h4>{t('task_description_field')}<UiTag id="M3-C" name="Description"/></h4>
@@ -1695,7 +1719,7 @@ export default function SDLCDashboard() {
                     <div className="sdlc-task-repos">
                       {Object.values(selectedTask.repos).map(repo => (
                         <div key={repo.path} className="sdlc-task-repo" dir="ltr">
-                          <code>{repo.path}</code>
+                          <code>{repo.worktree_path || repo.path}</code>
                           <span>{repo.branch} ← {repo.base_branch}</span>
                           {repo.commit_sha && <span>commit {repo.commit_sha.slice(0, 8)}{repo.pushed ? ` (${t('sdlc_pushed')})` : ''}</span>}
                           {repo.pr_url && <a href={repo.pr_url} target="_blank" rel="noreferrer">PR #{repo.pr_number}</a>}

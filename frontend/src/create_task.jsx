@@ -143,6 +143,7 @@ export default function CreateTaskPage({ onCreated }) {
   const [message, setMessage] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
   const chatRef = useRef(null);
+  const [splitTask, setSplitTask] = useState(false);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftText, setDraftText] = useState('');
   const [done, setDone] = useState(false);
@@ -334,6 +335,7 @@ export default function CreateTaskPage({ onCreated }) {
     if (!projectId) return;
     setBusy(true); setError('');
     try {
+      setSplitTask(false);
       setSession(await taskDiscoveryApi.createSession({ project_id: projectId, priority, knowledge_sources: selectedSources }));
       setStep('jira');
     } catch (err) { setError(err.message); }
@@ -405,6 +407,7 @@ export default function CreateTaskPage({ onCreated }) {
       const draft = await taskDiscoveryApi.session(id);
       const next = {jira_pending: 'jira', runner_pending: 'runner', chat_ready: 'chat', reviewing: 'review'}[draft.status];
       if (!next || draft.project_id !== projectId) throw Error(t('create_task_err_load_session'));
+      setSplitTask(false);
       setSession(draft);
       setMessage('');
       setDraftTitle(draft.draft?.title || '');
@@ -475,7 +478,7 @@ export default function CreateTaskPage({ onCreated }) {
     setBusy(true); setError('');
     try {
       await taskDiscoveryApi.updateDraft(session.id, { title: draftTitle.trim(), final_text: draftText.trim() });
-      const updated = await taskDiscoveryApi.approve(session.id);
+      const updated = await taskDiscoveryApi.approve(session.id, splitTask);
       setSession(updated);
       setDone(true);
       setStep('review');
@@ -701,6 +704,10 @@ export default function CreateTaskPage({ onCreated }) {
         <input id="discovery-title" maxLength={200} value={draftTitle} onChange={event => setDraftTitle(event.target.value)} />
         <label htmlFor="discovery-final-text">{t('create_task_final_text')}</label>
         <textarea id="discovery-final-text" className="create-task-final-text" rows={18} value={draftText} onChange={event => setDraftText(event.target.value)} />
+        <label className="task-split-option">
+          <input type="checkbox" checked={splitTask} disabled={busy} onChange={event => setSplitTask(event.target.checked)} />
+          {t('split_task_option')}
+        </label>
         <button type="button" className="create-task-submit" disabled={busy || !draftTitle.trim() || draftText.trim().length < 10} onClick={approve}>
           {busy ? t('create_task_approving') : t('create_task_approve')}
         </button>

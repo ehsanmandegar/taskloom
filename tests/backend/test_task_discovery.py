@@ -489,7 +489,8 @@ def test_new_issue_is_created_once_and_the_pipeline_task_waits_for_a_human_start
     assert task.base_task.logs == []  # nothing was enqueued or executed
 
 
-def test_jira_can_be_skipped_for_a_simple_conversation(api, monkeypatch):
+@pytest.mark.parametrize("split", [False, True])
+def test_jira_can_be_skipped_for_a_simple_conversation(api, monkeypatch, split):
     client, service, tasks = api
     prompts = []
 
@@ -516,11 +517,13 @@ def test_jira_can_be_skipped_for_a_simple_conversation(api, monkeypatch):
 
     monkeypatch.setattr(service, "_run_analyst", _fake_analyst({"title": "Simple change"}, final=True))
     assert client.post(f"/api/task-discovery/sessions/{session['id']}/final").status_code == 200
-    approved = client.post(f"/api/task-discovery/sessions/{session['id']}/approve")
+    options = {"json": {"split_task": True}} if split else {}
+    approved = client.post(f"/api/task-discovery/sessions/{session['id']}/approve", **options)
     assert approved.status_code == 200, approved.text
 
     task = asyncio.run(tasks.load_task(approved.json()["pipeline_task_id"]))
     assert task is not None
+    assert task.split_task is split
     assert task.jira_issue_id == ""
     assert task.jira_issue_key == ""
     assert task.jira_issue_url == ""

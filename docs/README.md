@@ -4,6 +4,8 @@
 
 [کتاب دانش فارسی](knowledge/README.md) · [درخت پروژه](knowledge/tree.md)
 
+[اجرای هم‌زمان و تقسیم تسک‌های SDLC](guides/sdlc-task-parts.md)
+
 > **Note**: Most documentation has been moved to Stage-specific directories as part of TaskLoom's Monorepo architecture.
 
 ## Finding Documentation

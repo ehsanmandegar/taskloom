@@ -405,3 +405,41 @@ def test_running_agent_output_is_visible_on_loaded_task(setup):
     task = manager.with_live_output(run(manager.load_task("t1")))
 
     assert task.base_task.live_output == "Editing cart.py"
+
+
+def test_invalid_split_report_cannot_start_development(setup):
+    manager, project, launched = setup
+    task = make_task()
+    task.split_task = True
+    run(manager.save_task(task))
+    result = AgentResult(agent="analysis", status="completed", raw_output='{"parts":[{"title":"  "}]}')
+    run(manager._route_result(task, "analysis", result, project))
+    saved = run(manager.load_task("t1"))
+    assert saved.sdlc_status == SDLCStatus.failed
+    assert not saved.parts and not launched
+
+
+def test_split_final_gate_waits_for_all_pushes(setup, monkeypatch):
+    from backend.app import sdlc_git
+    from backend.app.models import TaskPart
+
+    manager, project, launched = setup
+    project.workflow.require_final_human_approval = True
+    task = make_task("qa")
+    task.split_task = True
+    task.parts = [TaskPart(title=name, description="design") for name in ("button", "header")]
+    task.agent_results["analysis"] = AgentResult(agent="analysis", status="completed")
+    run(manager.save_task(task))
+
+    async def publish(current, project, token):
+        current.parts[current.part_index].commits["repo"] = f"sha{current.part_index}"
+
+    monkeypatch.setattr(sdlc_git, "push_part", publish)
+    run(manager._advance_or_complete(task, project))
+    task = run(manager.load_task("t1"))
+    assert launched == ["backend"] and task.part_index == 1
+    assert task.sdlc_status == SDLCStatus.backend_running
+    task.current_stage = "qa"
+    run(manager._advance_or_complete(task, project))
+    task = run(manager.load_task("t1"))
+    assert task.part_index == 2 and task.sdlc_status == SDLCStatus.pending_approval

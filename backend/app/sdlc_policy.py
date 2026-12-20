@@ -58,7 +58,10 @@ def assess_risk(task: SDLCTask) -> RiskAssessment:
     files, deleted = {}, 0
     tests_executed = tests_failed = False
     issues = 0
-    for result in task.agent_results.values():
+    results = list(task.agent_results.values())
+    for part in task.parts[:-1]:
+        results.extend(part.results.values())
+    for result in results:
         for change in result.changes:
             files[change.file] = change.kind
             deleted += change.kind == "deleted"

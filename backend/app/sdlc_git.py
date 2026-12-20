@@ -1,7 +1,7 @@
 """Git branches and GitHub publishing for SDLC tasks.
 
-Every SDLC task works on its own branch, ``sdlc/<task-id>``, in each Git repository its stages
-touch. Commit, push and pull-request creation are explicit human actions from the dashboard.
+New SDLC tasks use one worktree per repository and task branch. Split tasks publish
+each completed part before continuing to the next one.
 GitHub tokens are used per request and never written to disk or to a Git remote.
 """
 
@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from .git_flow import (  # noqa: F401  (auth_args / redact_auth are re-exported for existing callers)
-    DEVELOP, SANDBOX, GitHubConnectionToken, GitRepo, assert_not_protected, auth_args, create_task_branch, redact_auth,
+    DEVELOP, SANDBOX, GitHubConnectionToken, GitRepo, assert_not_protected, auth_args, commit_task_work, create_task_branch, redact_auth,
     task_branch_name,
 )
 from .models import SDLCTask, TaskRepo
@@ -49,6 +49,50 @@ async def git_root(path: Path) -> Path | None:
     """Return the repository root containing `path`, or None when it is not inside a Git repository."""
     code, output = await command(["git", "rev-parse", "--show-toplevel"], path)
     return Path(output.strip()).resolve() if code == 0 and output.strip() else None
+
+
+_workspace_locks: dict[Path, asyncio.Lock] = {}
+
+
+async def task_workdir(task: SDLCTask, workdir: Path, token: str | None = None, *, require_git: bool = False) -> Path:
+    """Keep the original root as repository identity and isolate files by task."""
+    root = await git_root(workdir)
+    if root is None:
+        if require_git:
+            raise RuntimeError(f"Split implementation requires a Git repository at {workdir}")
+        return workdir
+    key = str(root)
+    recorded = task.repos.get(key)
+    branch = recorded.branch if recorded else task_branch(task)
+    git = GitRepo(root, token)
+    async with _workspace_locks.setdefault(root, asyncio.Lock()):
+        if recorded and not recorded.worktree_path:
+            # Existing in-flight tasks may still have uncommitted edits here.
+            if await git.out("branch", "--show-current") != branch:
+                raise RuntimeError(f"Restore the original task branch {branch} before resuming")
+            return workdir
+        path = root.parent / f".{root.name}-taskloom" / branch
+        if recorded and Path(recorded.worktree_path) != path:
+            raise RuntimeError(f"Unexpected task worktree path for {branch}")
+        if not recorded:
+            info = await create_task_branch(git, task.base_task.task_id, branch)
+        if not path.exists():
+            if recorded:
+                raise RuntimeError(f"Missing task worktree: {path}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            await git.run("worktree", "add", str(path), branch, check=True)
+        linked = GitRepo(path, token)
+        if (await git_root(path) != path or await linked.out("branch", "--show-current") != branch
+                or (path / await linked.out("rev-parse", "--git-common-dir")).resolve()
+                != (root / await git.out("rev-parse", "--git-common-dir")).resolve()):
+            raise RuntimeError(f"Unexpected worktree or branch at {path}")
+        target = (path / workdir.relative_to(root)).resolve()
+        if not target.is_relative_to(path) or not target.is_dir():
+            raise RuntimeError(f"Stage folder missing from task worktree: {target}")
+        if not recorded:
+            task.repos[key] = TaskRepo(path=key, worktree_path=str(path), branch=branch,
+                                       base_branch=SANDBOX, base_commit_sha=info.base_sha)
+        return target
 
 
 async def prepare_task_branch(task: SDLCTask, workdir: Path, base_branch: str = SANDBOX,
@@ -181,6 +225,12 @@ async def heal_local_repository(path: Path, project, stage: str, base: str) -> N
 
 
 async def ensure_workspace(project, stage: str, token: str | None, persist=None, log=None) -> Path:
+    path = Path(project.stage_path(stage)).expanduser().resolve()
+    async with _workspace_locks.setdefault(path, asyncio.Lock()):
+        return await _ensure_workspace(project, stage, token, persist, log)
+
+
+async def _ensure_workspace(project, stage: str, token: str | None, persist=None, log=None) -> Path:
     """Make sure the stage's repository exists locally before the stage runs.
 
     existing: clone `repository.url` into the workspace once (later tasks fetch it).
@@ -191,13 +241,6 @@ async def ensure_workspace(project, stage: str, token: str | None, persist=None,
     In monorepo mode: sets up the shared repository for all stages.
     In multi-repository mode: sets up the stage-specific repository.
     """
-    from .models import RepositoryStrategy
-    
-    # For monorepo, initialize the shared repository once
-    if project.repository_strategy == RepositoryStrategy.monorepo:
-        return await ensure_monorepo_workspace(project, token, persist, log)
-    
-    # For multi-repository, initialize stage-specific repository (existing behavior)
     repository = project.stage_repository(stage)
     path = Path(project.stage_path(stage)).expanduser()
     is_gitlab = repository.provider.value == "gitlab"
@@ -408,16 +451,54 @@ async def validate_repository(repo_url: str, token: str | None) -> dict:
 
 def commit_message(task: SDLCTask) -> str:
     lines = [f"feat({task.base_task.task_id}): {task.title}"[:120], ""]
-    if task.description:
+    if task.part_index < len(task.parts):
+        part = task.parts[task.part_index]
+        lines = [f"feat({task.base_task.task_id}): [{task.part_index + 1}/{len(task.parts)}] {part.title}",
+                 "", part.description, ""]
+    elif task.description:
         lines += [task.description.strip(), ""]
     lines += [f"- {stage}: {result.summary.strip().splitlines()[0][:200]}" for stage, result in task.agent_results.items() if result.summary.strip()]
     lines += ["", "Generated by the Taskloom SDLC pipeline."]
     return "\n".join(lines).strip() + "\n"
 
 
+async def push_part(task: SDLCTask, project, agent_token) -> None:
+    """Retry a local commit after push failure without manufacturing empty commits."""
+    part = task.parts[task.part_index]
+    for key, repo in task.repos.items():
+        if not repo.worktree_path:
+            raise GitHubError("Automatic publishing requires an isolated task worktree")
+        root = Path(repo.worktree_path)
+        git = GitRepo(root)
+        previous = next((p.commits[key] for p in reversed(task.parts[:task.part_index])
+                         if key in p.commits), repo.base_commit_sha)
+        if not await git.out("status", "--porcelain") and await git.rev("HEAD") == part.commits.get(key, previous):
+            continue
+        token = None
+        for stage in project.agents:
+            folder = project.stage_path(stage)
+            if folder and Path(folder).expanduser().resolve().is_relative_to(key):
+                token = agent_token(project.id, stage)
+                if token:
+                    break
+        if not await git.has_origin():
+            raise GitHubError(f"No origin configured for {key}")
+        repo.pushed = False
+        async with _workspace_locks.setdefault(Path(key), asyncio.Lock()):
+            repo.commit_sha = await commit_task_work(root, repo.branch, commit_message(task))
+        if repo.commit_sha == previous:
+            continue
+        git.token = token or GitHubConnectionToken(resolve_token(None))
+        await git.run("push", "origin", f"HEAD:refs/heads/{repo.branch}", network=True, check=True)
+        repo.pushed = True
+        part.commits[key] = repo.commit_sha
+    if not part.commits:
+        raise GitHubError("No Git changes to publish for this part")
+
+
 async def commit_and_push(task: SDLCTask, repo: TaskRepo, repo_url: str, token: str | None) -> dict:
     """Commit everything on the task branch and push it to `repo_url`."""
-    root = Path(repo.path)
+    root = Path(repo.worktree_path or repo.path)
     token = resolve_token(token)
     if isinstance(token, GitHubConnectionToken):
         repo_url = clean_github_url(repo_url)

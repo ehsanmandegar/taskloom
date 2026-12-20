@@ -952,7 +952,7 @@ class TaskDiscoveryService:
         self._save(session)
         return issue
 
-    async def approve(self, session_id: str) -> TaskDiscoverySession:
+    async def approve(self, session_id: str, *, split_task: bool = False) -> TaskDiscoverySession:
         async with self._lock(session_id):
             session = self.load(session_id)
             if session.pipeline_task_id and session.status == DiscoveryStatus.completed:
@@ -964,6 +964,11 @@ class TaskDiscoveryService:
             if not stages:
                 raise DiscoveryConflict("The project has no enabled execution stages.")
             try:
+                if split_task:
+                    try:
+                        self.task_manager.validate_split(project)
+                    except ValueError as exc:
+                        raise DiscoveryConflict(str(exc)) from exc
                 tags = [f"discovery:{session.id}"]
                 jira_issue_id = jira_issue_key = jira_issue_url = ""
                 if session.jira_mode != JiraMode.skip:
@@ -986,6 +991,7 @@ class TaskDiscoveryService:
                     messages=[ChatMessage(role="user", content=session.draft.final_text[:8000])],
                 )
                 request = SDLCTaskRequest(
+                    split_task=split_task,
                     title=session.draft.title,
                     description=session.draft.final_text,
                     project_id=session.project_id,

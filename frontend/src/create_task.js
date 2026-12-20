@@ -155,9 +155,9 @@ export const taskDiscoveryApi = {
     );
   },
 
-  async approve(sessionId) {
+  async approve(sessionId, splitTask = false) {
     return read(
-      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/approve`, json('POST', {})),
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/approve`, json('POST', { split_task: splitTask })),
       t('create_task_err_create_issue'),
     );
   },

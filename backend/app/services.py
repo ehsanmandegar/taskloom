@@ -1451,9 +1451,11 @@ from .config import OLLAMA_BASE_URL, OLLAMA_MODEL
 
 def _feedback_text(task: SDLCTask, stage: str) -> str:
     """Revision requests and human answers for a stage, as plain prompt text (shared with CLI stages)."""
-    from .sdlc_runner import stage_feedback
+    from .sdlc_runner import part_instructions, stage_feedback
 
     sections = stage_feedback(task, stage)
+    if task.split_task:
+        sections.append(part_instructions(task, stage))
     return "\n\n".join(sections) + "\n\n" if sections else ""
 
 
@@ -1999,12 +2001,12 @@ class SDLCProjectManager:
 
     def github_token(self, project_id: str, agent: str) -> str:
         project = self.get_project(project_id)
-        config = project.agents.get(agent) if project else None
-        if config and config.repository.provider.value == "gitlab":
+        repository = project.stage_repository(agent) if project else None
+        if repository and repository.provider.value == "gitlab":
             from .gitlab_integration import token_for
-            return token_for(self.secrets, config.repository.gitlab_url)
+            return token_for(self.secrets, repository.gitlab_url)
         token = self.secrets.get(self._token_name(project_id, agent)) or ""
-        if not token and config and config.repository.mode.value != "none":
+        if not token and repository and repository.mode.value != "none":
             from .github_integration import token_for
             return token_for(self.secrets)
         return token
@@ -2184,13 +2186,14 @@ class SDLCTaskManager:
         if self.read_only and not self.claim_data_dir():
             raise ValueError(f"Another Taskloom server owns {self.data_dir}; create the task from that server")
         
-        # Generate unique task ID
-        task_id = self.generate_task_id()
+        if request.split_task:
+            self.validate_split(project_config)
         
         # Create SDLC task
         sdlc_task = SDLCTask(
             base_task=base_task_state,
             title=request.title,
+            split_task=request.split_task,
             description=request.description,
             priority=request.priority,
             tags=request.tags,
@@ -2323,6 +2326,12 @@ class SDLCTaskManager:
             print(f"Error loading task {task_id}: {e}")
             return None
     
+    @classmethod
+    def validate_split(cls, project: SDLCProjectConfig) -> None:
+        stages = cls.enabled_stages(project)
+        if stages[:1] != ["analysis"] or len(stages) < 2:
+            raise ValueError("Splitting requires analysis first and at least one execution stage.")
+
     async def enqueue_task(self, task: SDLCTask, project: Optional[SDLCProjectConfig] = None) -> None:
         """Start at the first enabled stage in the project's chosen order."""
         project = project or self.load_project(task.project_config_id)
@@ -2436,7 +2445,7 @@ class SDLCTaskManager:
         """Mark the task as running `stage` and start that stage's agent in the background."""
         if self.read_only and not self.claim_data_dir():
             raise ValueError(f"Another Taskloom server owns {self.data_dir}; run SDLC stages from that server")
-        if self.is_running(task_id):
+        if self.is_running(task_id) and self.task_workers[task_id] is not asyncio.current_task():
             raise ValueError(f"Task {task_id} already has a stage running")
         task = await self.load_task(task_id)
         if not task:
@@ -2450,7 +2459,14 @@ class SDLCTaskManager:
             await self.save_task(task)
             return
 
+        if task.split_task:
+            self.validate_split(project)
+            if stage != "analysis" and not task.parts:
+                raise ValueError("Complete the split plan first")
+            if task.parts and task.part_index >= len(task.parts):
+                raise ValueError("All parts have already been pushed")
         task.current_stage = stage
+        task.part_push_failed = False
         task.stage_review = None
         task.current_agent = stage
         task.sdlc_status = self.STAGE_STATUS.get(stage, SDLCStatus.stage_running)
@@ -2466,7 +2482,7 @@ class SDLCTaskManager:
     async def _run_agent_async(self, task_id: str, stage: str,
                                project: SDLCProjectConfig) -> None:
         """Background coroutine: run one stage with its configured runner and route the result."""
-        from .sdlc_runner import resolve_project_runner, run_cli_stage
+        from .sdlc_runner import report_only_stage, resolve_project_runner, run_cli_stage, run_ollama_stage
 
         task = await self.load_task(task_id)
         if not task:
@@ -2478,7 +2494,11 @@ class SDLCTaskManager:
             print(f"[SDLC] Running {stage} for {task_id} with {runner.value}", flush=True)
             self.live_states[task_id] = task.base_task
 
-            if runner == StageRunner.ollama:
+            if (runner == StageRunner.ollama and task.split_task and not report_only_stage(stage, agent_cfg)
+                    and project.stage_path(stage)):
+                result = await run_ollama_stage(stage, task, project, agent_cfg, None,
+                                                self.agent_token(project.id, stage), self.persist_project, model_name)
+            elif runner == StageRunner.ollama:
                 loop = asyncio.get_running_loop()
                 if stage == "analysis":
                     result = await loop.run_in_executor(None, _ollama_runner.run_analysis, task, project)
@@ -2491,8 +2511,9 @@ class SDLCTaskManager:
 
             print(f"[SDLC] {stage} finished for {task_id}: {result.status} - {result.summary[:120]}", flush=True)
 
-            # The worker must not count as "running" while it schedules the next stage.
-            self.task_workers.pop(task_id, None)
+            # Keep ownership during part publication. Only this worker can schedule its successor.
+            if not task.split_task:
+                self.task_workers.pop(task_id, None)
             self.live_states.pop(task_id, None)
             for attempt in range(5):
                 # Reload: the task may have changed (e.g. a GitHub action) while the agent ran.
@@ -2543,6 +2564,22 @@ class SDLCTaskManager:
                 and result.status in ("completed", "needs_human")):
             await self._finish_analyst_consult(task, result, question, project)
         elif result.status == "completed":
+            if task.split_task and stage == "analysis" and not task.part_index:
+                from .sdlc_runner import parse_agent_report
+                from .models import TaskPart
+                try:
+                    report = parse_agent_report(result.raw_output) or json.loads(result.raw_output)
+                    parts = report.get("parts")
+                    if not isinstance(parts, list) or not 1 <= len(parts) <= 50:
+                        raise ValueError
+                    task.parts = [TaskPart(title=item["title"].strip(), description=item["description"].strip())
+                                  for item in parts]
+                except (ValueError, KeyError, TypeError, AttributeError):
+                    result.status = "failed"
+                    task.parts = []
+                    await self._fail_or_retry(task, stage, project, "Analysis must return a valid ordered parts list")
+                    return
+                result.summary += "\n" + "\n".join(f"{n}. {p.title}: {p.description}" for n, p in enumerate(task.parts, 1))
             policy.record_event(task, "stage_completed", result.summary.strip().splitlines()[0][:200] if result.summary.strip() else "",
                                 stage, actor=stage, duration_seconds=policy.stage_duration(task, stage))
             if stage not in project.workflow.stage_review_roles:
@@ -2677,7 +2714,7 @@ class SDLCTaskManager:
         if role and not task.stage_review:
             task.stage_review = StageReview(
                 id=uuid.uuid4().hex, stage=stage, role=role, member_id=project.workflow.review_role_members[role],
-                final=stage == self.enabled_stages(project)[-1],
+                final=stage == self.enabled_stages(project)[-1] and task.part_index + 1 >= len(task.parts),
             )
             task.previous_status = task.sdlc_status
             task.sdlc_status = SDLCStatus.human_review
@@ -2721,6 +2758,40 @@ class SDLCTaskManager:
             print(f"[SDLC] Advancing {task.base_task.task_id} to {next_stage}", flush=True)
             await self.execute_stage(task.base_task.task_id, next_stage, project)
             return
+
+        if task.split_task and task.part_index < len(task.parts):
+            from .sdlc_git import push_part
+            self.validate_split(project)
+            try:
+                await push_part(task, project, self.agent_token)
+            except RuntimeError as exc:
+                task.sdlc_status = SDLCStatus.failed
+                task.part_push_failed = True
+                task.transition_reason = f"Part {task.part_index + 1} could not be published: {exc}"
+                task.stage_review = None
+                policy.record_event(task, "stage_failed", task.transition_reason, stage)
+                await self.save_task(task)
+                return
+            task.part_push_failed = False
+            part = task.parts[task.part_index]
+            part.results = {k: v for k, v in task.agent_results.items() if k != "analysis"}
+            task.part_index += 1
+            policy.record_event(task, "part_pushed", f"{task.part_index}/{len(task.parts)}: {part.title}", stage)
+            if task.part_index < len(task.parts):
+                task.agent_results = {"analysis": task.agent_results["analysis"]}
+                task.stage_attempts.clear()
+                task.test_results.clear()
+                task.revision_count = 0
+                task.stage_review = None
+                task.base_task.codex_thread_id = ""
+                task.current_stage = task.current_agent = self.enabled_stages(project)[1]
+                task.sdlc_status = self.STAGE_STATUS.get(task.current_stage, SDLCStatus.stage_running)
+                task.transition_reason = f"Part {task.part_index + 1}/{len(task.parts)}"
+                await self.save_task(task)
+                await self.execute_stage(task.base_task.task_id, task.current_stage, project)
+                return
+            if task.stage_review and self.assigned_final_approver is not None:
+                await self.save_task(task)
 
         if task.stage_review and task.stage_review.final and self.assigned_final_approver is not None:
             await self.assigned_final_approver(task.base_task.task_id, task.stage_review.id)
@@ -2769,13 +2840,24 @@ class SDLCTaskManager:
             return False
         if task.stage_review or self.is_running(task_id):
             raise ValueError("Wait for the current stage and its review to finish")
-        if project.workflow.stage_review_roles:
+        if project.workflow.stage_review_roles or task.split_task:
             result = task.agent_results.get(task.current_stage)
             if result is None or result.status != "completed" or task.sdlc_status == SDLCStatus.human_review:
                 raise ValueError("The current stage has not completed")
             if task.sdlc_status in (SDLCStatus.done, SDLCStatus.pending_approval):
                 raise ValueError("The project stages have already completed")
-        await self._advance_or_complete(task, project)
+        if not task.split_task:
+            await self._advance_or_complete(task, project)
+            return True
+
+        # A manual publication retry must not race another retry or a stage restart.
+        owner = asyncio.current_task()
+        self.task_workers[task_id] = owner
+        try:
+            await self._advance_or_complete(task, project)
+        finally:
+            if self.task_workers.get(task_id) is owner:
+                self.task_workers.pop(task_id, None)
         return True
 
     async def decide_stage_review(self, task_id: str, review_id: str, member_id: str, actor: str,
@@ -2901,6 +2983,8 @@ class SDLCTaskManager:
         task = await self.load_task(task_id)
         if not task:
             raise ValueError(f"Task {task_id} not found")
+        if task.parts and task.part_index == len(task.parts):
+            raise ValueError("All parts were pushed. Create a follow-up task for further changes.")
         if task.stage_review:
             raise ValueError("Use the assigned stage review to request changes")
         if any(repo.integration and repo.integration.merged_into_develop for repo in task.repos.values()):
