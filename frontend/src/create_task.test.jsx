@@ -334,6 +334,8 @@ it('only requests automatic part pushes when the user checks the review option',
   fireEvent.click(await screen.findByRole('button', {name: /Review design/}));
   const option = await screen.findByRole('checkbox', {name: 'split_task_option'});
   expect(option.checked).toBe(false);
+  expect(option.closest('label')?.textContent).toContain('split_task_option_title');
+  expect(option.closest('label')?.textContent).toContain('split_task_option');
   fireEvent.click(option);
   fireEvent.click(screen.getByRole('button', {name: 'create_task_approve'}));
   await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan', true));

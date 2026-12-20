@@ -26,6 +26,7 @@ export const EVENT_LABELS = {
   stage_review_approve: {get label() { return t('sdlc_event_reviewer_approved'); }, tone: 'green'},
   stage_review_revise: {get label() { return t('sdlc_event_reviewer_requested_changes'); }, tone: 'violet'},
   stage_failed: {get label() { return t('sdlc_event_stage_failed'); }, tone: 'red'},
+  part_pushed: {get label() { return t('sdlc_event_part_pushed'); }, tone: 'green'},
   auto_retry: {get label() { return t('sdlc_event_auto_retry'); }, tone: 'amber'},
   escalated: {get label() { return t('sdlc_event_escalated'); }, tone: 'orange'},
   human_response: {get label() { return t('sdlc_event_human_comment'); }, tone: 'violet'},

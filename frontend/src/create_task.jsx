@@ -705,8 +705,11 @@ export default function CreateTaskPage({ onCreated }) {
         <label htmlFor="discovery-final-text">{t('create_task_final_text')}</label>
         <textarea id="discovery-final-text" className="create-task-final-text" rows={18} value={draftText} onChange={event => setDraftText(event.target.value)} />
         <label className="task-split-option">
-          <input type="checkbox" checked={splitTask} disabled={busy} onChange={event => setSplitTask(event.target.checked)} />
-          {t('split_task_option')}
+          <input type="checkbox" aria-label={t('split_task_option')} checked={splitTask} disabled={busy} onChange={event => setSplitTask(event.target.checked)} />
+          <span className="task-split-option-body">
+            <strong>{t('split_task_option_title')}</strong>
+            <small>{t('split_task_option')}</small>
+          </span>
         </label>
         <button type="button" className="create-task-submit" disabled={busy || !draftTitle.trim() || draftText.trim().length < 10} onClick={approve}>
           {busy ? t('create_task_approving') : t('create_task_approve')}

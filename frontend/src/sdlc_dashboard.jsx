@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
-  BarChart3, ClipboardList, RefreshCw, Users, Play, Pause, CheckCircle, XCircle, 
-  Clock, AlertCircle, FileCode, GitBranch, GitPullRequest, MessageCircle, Eye,
+  BarChart3, ClipboardList, RefreshCw, Users, Play, Pause, Check, CheckCircle, XCircle,
+  Clock, AlertCircle, FileCode, GitBranch, GitCommit, GitPullRequest, MessageCircle, Eye,
   ChevronRight, ChevronDown, Filter, Gauge, Search, Download, Upload, Settings, Plus, X, Square, Send, ArrowRight
 } from 'lucide-react';
 import { canSendBack, stageLabel } from './sdlc_automation.js';
@@ -1022,8 +1022,11 @@ export default function SDLCDashboard() {
               </div>
 
               <label className="task-split-option">
-                <input type="checkbox" checked={Boolean(newTask.split_task)} onChange={e => setNewTask({...newTask, split_task: e.target.checked})} />
-                {t('split_task_option')}
+                <input type="checkbox" aria-label={t('split_task_option')} checked={Boolean(newTask.split_task)} onChange={e => setNewTask({...newTask, split_task: e.target.checked})} />
+                <span className="task-split-option-body">
+                  <strong>{t('split_task_option_title')}</strong>
+                  <small>{t('split_task_option')}</small>
+                </span>
               </label>
               {newTask.project_id && (() => {
                 const proj = visibleProjects.find(p => p.id === newTask.project_id);
@@ -1626,21 +1629,53 @@ export default function SDLCDashboard() {
                 </div>
               )}
 
-              {/* Description */}
-              {selectedTask.parts?.length > 0 && (
-                <section>
-                  <h4>{t('split_task_progress')} {selectedTask.part_index}/{selectedTask.parts.length}</h4>
-                  <ol>{selectedTask.parts.map((part, i) => (
-                    <li key={i} aria-current={i === selectedTask.part_index ? 'step' : undefined}>
-                      <details open={i === selectedTask.part_index}>
-                        <summary>{i < selectedTask.part_index ? '✓ ' : ''}{part.title}</summary>
-                        <p dir="auto">{part.description}</p>
-                        {Object.values(part.commits || {}).map(sha => <code key={sha}> {sha.slice(0, 10)} </code>)}
-                      </details>
-                    </li>
-                  ))}</ol>
-                </section>
-              )}
+              {/* Analyst-planned parts, each published on the same task branch */}
+              {selectedTask.parts?.length > 0 && (() => {
+                const parts = selectedTask.parts;
+                const pushed = Math.min(selectedTask.part_index, parts.length);
+                const percent = Math.round((pushed / parts.length) * 100);
+                const isDone = selectedTask.sdlc_status === 'done';
+                return (
+                  <div className="sdlc-detail-section sdlc-parts">
+                    <h4>
+                      {t('split_task_progress')} <span className="sdlc-parts-count">{pushed}/{parts.length}</span>
+                      <UiTag id="M3-P" name="TaskParts"/>
+                    </h4>
+                    <div className="sdlc-parts-body">
+                      <div className="sdlc-parts-progress" role="progressbar" aria-label={t('split_task_progress')}
+                        aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={pushed}>
+                        <span style={{width: `${percent}%`}} />
+                      </div>
+                      <ol className="sdlc-parts-list">
+                        {parts.map((part, i) => {
+                          const done = i < pushed;
+                          const failed = i === pushed && selectedTask.part_push_failed;
+                          const current = i === pushed && !failed && !isDone;
+                          const key = failed ? 'split_task_part_failed' : done ? 'split_task_part_done' : current ? 'split_task_part_current' : 'split_task_part_waiting';
+                          const state = failed ? 'failed' : done ? 'done' : current ? 'current' : 'waiting';
+                          const commits = [...new Set(Object.values(part.commits || {}).filter(Boolean))];
+                          return (
+                            <li key={i} className={`sdlc-part sdlc-part-${state}`} aria-current={current ? 'step' : undefined}>
+                              <span className="sdlc-part-marker" aria-hidden="true">{done ? <Check size={14}/> : failed ? <X size={14}/> : i + 1}</span>
+                              <div className="sdlc-part-content">
+                                <div className="sdlc-part-head">
+                                  <strong>{part.title}</strong>
+                                  <span className="sdlc-part-state">{t(key)}</span>
+                                </div>
+                                <p dir="auto">{part.description}</p>
+                                {commits.length > 0 && <div className="sdlc-part-commits">
+                                  <GitCommit size={13} aria-hidden="true"/>
+                                  {commits.map(sha => <code key={sha} dir="ltr">{sha.slice(0, 10)}</code>)}
+                                </div>}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    </div>
+                  </div>
+                );
+              })()}
               {selectedTask.description && (
                 <div className="sdlc-detail-section">
                   <h4>{t('task_description_field')}<UiTag id="M3-C" name="Description"/></h4>
