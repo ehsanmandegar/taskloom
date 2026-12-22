@@ -1,0 +1,23 @@
+.role-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  gap: 16px;
+  padding: 20px;
+  margin-block: 16px;
+  border: 1px solid var(--gray-6);
+  border-radius: 14px;
+  background: var(--gray-2);
+}
+.role-editor label { display: grid; gap: 6px; font-size: 13px; }
+.role-editor :is(input, select, textarea) {
+  min-width: 0;
+  color: var(--gray-12);
+  background-color: var(--gray-1);
+  border: 1px solid var(--gray-7);
+  border-radius: 8px;
+  padding: 9px;
+  font: inherit;
+}
+.role-editor label:has(textarea), .role-editor > div { grid-column: 1 / -1; }
+.role-editor > div, .role-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.role-actions { margin-block-start: 14px; }

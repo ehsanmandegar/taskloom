@@ -1,0 +1,4 @@
+[tool.pytest.ini_options]
+testpaths = ["tests/backend"]
+pythonpath = ["."]
+norecursedirs = ["manual", "browser", "node_modules", ".cache", ".venv", ".git"]

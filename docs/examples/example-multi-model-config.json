@@ -1,0 +1,130 @@
+{
+  "id": "example-project",
+  "name": "Example Multi-Model Project",
+  "description": "نمونه پیکربندی برای استفاده از چندین مدل AI در مراحل مختلف",
+  
+  "ai_settings": {
+    "default_provider": "ollama",
+    "default_model": "qwen3:4b",
+    
+    "stage_providers": {
+      "analysis": {
+        "provider": "codex",
+        "model": "codex",
+        "inherit_from_project": false,
+        "description": "استفاده از Codex برای تحلیل دقیق و جامع"
+      },
+      "backend": {
+        "provider": "claude",
+        "model": "claude-sonnet-4-5",
+        "inherit_from_project": false,
+        "description": "استفاده از Claude Sonnet برای توسعه بک‌اند"
+      },
+      "frontend": {
+        "provider": "ollama",
+        "model": "opencode-hermes",
+        "inherit_from_project": false,
+        "description": "استفاده از OpenCode Hermes (محلی) برای فرانت‌اند"
+      },
+      "n8n": {
+        "provider": "avalai",
+        "model": "gpt-6.1-terra",
+        "inherit_from_project": false,
+        "description": "استفاده از AVALAI GPT برای اتوماسیون N8N"
+      },
+      "qa": {
+        "provider": "ollama",
+        "model": "qwen3.5:0.8b",
+        "inherit_from_project": false,
+        "description": "استفاده از Qwen (سریع و سبک) برای تست"
+      }
+    }
+  },
+  
+  "agents": {
+    "analysis": {
+      "enabled": true,
+      "runner": "auto",
+      "cli_timeout_seconds": 3600,
+      "max_retries": 3,
+      "system_prompt": "You are an expert software analyst. Provide detailed, structured analysis.",
+      "description": "مرحله تحلیل با Codex - تحلیل دقیق و کامل"
+    },
+    "backend": {
+      "enabled": true,
+      "runner": "auto",
+      "cli_timeout_seconds": 2400,
+      "max_retries": 2,
+      "system_prompt": "You are an expert backend developer. Write clean, production-ready code.",
+      "description": "مرحله بک‌اند با Claude Sonnet - کد با کیفیت بالا"
+    },
+    "frontend": {
+      "enabled": true,
+      "runner": "auto",
+      "cli_timeout_seconds": 2400,
+      "max_retries": 2,
+      "system_prompt": "You are an expert frontend developer. Create responsive, accessible UIs.",
+      "description": "مرحله فرانت‌اند با OpenCode Hermes - محلی و سریع"
+    },
+    "n8n": {
+      "enabled": true,
+      "runner": "auto",
+      "cli_timeout_seconds": 1800,
+      "max_retries": 2,
+      "system_prompt": "You are an expert in N8N workflow automation. Create efficient, maintainable workflows.",
+      "description": "مرحله N8N با AVALAI GPT - اتوماسیون هوشمند"
+    },
+    "qa": {
+      "enabled": true,
+      "runner": "auto",
+      "cli_timeout_seconds": 1800,
+      "max_retries": 2,
+      "system_prompt": "You are a QA engineer. Write comprehensive tests and identify issues.",
+      "description": "مرحله تست با Qwen - سریع و کارآمد"
+    }
+  },
+  
+  "git_config": {
+    "enabled": true,
+    "auto_commit": true,
+    "commit_message_template": "[{stage}] {description}"
+  },
+  
+  "execution_profile": "balanced",
+  
+  "notes": {
+    "fa": {
+      "title": "راهنمای استفاده از چند مدل",
+      "providers": {
+        "codex": "Codex CLI - برای تحلیل دقیق و پیچیده",
+        "claude": "Claude CLI - برای کدنویسی با کیفیت بالا",
+        "avalai": "AVALAI API - دسترسی به مدل‌های GPT از طریق API ایرانی",
+        "ollama": "Ollama Local - اجرای محلی مدل‌های متن‌باز"
+      },
+      "models": {
+        "codex": "مدل پیش‌فرض Codex",
+        "claude-sonnet-4-5": "Claude Sonnet 4.5 - متعادل و قدرتمند",
+        "gpt-6.1-terra": "GPT 6.1 Terra از AVALAI",
+        "opencode-hermes": "OpenCode Hermes - مدل متن‌باز برای کدنویسی",
+        "qwen3.5:0.8b": "Qwen 3.5 کوچک - سریع و کارآمد"
+      },
+      "setup": [
+        "1. برای AVALAI: AVALAI_API_KEY را در فایل .env تنظیم کنید",
+        "2. برای Codex: نصب و پیکربندی Codex CLI",
+        "3. برای Claude: نصب و پیکربندی Claude CLI",
+        "4. برای Ollama: نصب Ollama و دانلود مدل‌ها با ollama pull"
+      ],
+      "usage": "این پیکربندی به شما امکان می‌دهد از بهترین مدل برای هر مرحله استفاده کنید"
+    },
+    "en": {
+      "title": "Multi-Model Configuration Guide",
+      "description": "This configuration demonstrates how to use different AI models for different stages",
+      "benefits": [
+        "Cost optimization - use local models where possible",
+        "Quality optimization - use best model for critical stages",
+        "Speed optimization - use fast models for testing",
+        "Flexibility - easy to change providers per stage"
+      ]
+    }
+  }
+}

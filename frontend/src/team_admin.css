@@ -1,0 +1,1175 @@
+.topbar-user {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  height: 35px;
+  padding: 0 11px;
+  border: 1px solid var(--accent-6);
+  border-radius: 9px;
+  background: var(--color-panel-solid);
+  color: var(--accent-11);
+  font: 700 11px/1 Vazirmatn, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.topbar-user strong {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-logout-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  height: 35px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-6);
+  border-radius: 9px;
+  background: var(--color-panel-solid);
+  color: var(--red-11);
+  font: 700 11px/1 Vazirmatn, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.topbar-logout-btn:hover {
+  border-color: var(--red-6);
+  background: var(--red-3);
+}
+
+.team-admin-page {
+  width: 100%;
+  max-width: 1480px;
+  min-width: 0;
+  padding: 32px clamp(18px, 3vw, 44px) 64px;
+}
+
+.team-admin-heading {
+  display: flex;
+  align-items: stretch;
+  flex-wrap: wrap;
+  gap: 0;
+  height: auto;
+  margin: 0 0 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.team-admin-hero {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  padding: 22px 24px;
+  border: 1px solid var(--accent-6);
+  border-radius: 18px;
+  background:
+    radial-gradient(120% 160% at 100% 0%, var(--accent-4) 0%, transparent 60%),
+    linear-gradient(135deg, var(--color-panel-solid), var(--gray-2));
+  box-shadow: 0 12px 30px #30442c0e;
+}
+
+.team-admin-hero::before {
+  content: '';
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--accent-9), var(--accent-6));
+}
+
+.team-admin-hero-main {
+  flex: 1 1 360px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.team-admin-hero-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.team-admin-kicker {
+  display: inline-block;
+  color: var(--gray-9);
+  font: 700 11px/1.4 ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: .08em;
+}
+
+.team-admin-role-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--accent-6);
+  border-radius: 999px;
+  background: var(--accent-3);
+  color: var(--accent-11);
+  font: 700 11px/1 Vazirmatn, system-ui, sans-serif;
+  white-space: nowrap;
+}
+
+.team-admin-role-pill svg {
+  flex: none;
+}
+
+.team-admin-heading h1 {
+  margin: 0;
+  color: var(--accent-11);
+  font-size: clamp(24px, 2.6vw, 30px);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.team-admin-heading p {
+  margin: 0;
+  max-width: 86ch;
+  color: var(--gray-11);
+  font-size: 13.5px;
+  line-height: 1.8;
+}
+
+.team-admin-heading-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  flex: none;
+  gap: 10px;
+}
+
+.team-admin-heading-actions .sdlc-btn {
+  height: 40px;
+  padding: 0 16px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.team-admin-team-picker {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+  color: var(--gray-11);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.team-admin-team-picker select {
+  width: min(280px, 100%);
+  min-height: 42px;
+  padding-block: 8px;
+  padding-inline: 12px 34px;
+  border: 1px solid var(--accent-6);
+  border-radius: 10px;
+  background-color: var(--color-panel-solid);
+  color: var(--gray-12);
+  font: 13px/1.5 Vazirmatn, system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.team-admin-team-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 18px;
+  padding: 8px 12px;
+  border: 1px solid var(--accent-5);
+  border-radius: 10px;
+  background: var(--accent-2);
+  color: var(--accent-11);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.team-admin-team-name strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-team-name span {
+  color: var(--gray-10);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-notice {
+  margin: 0 0 16px;
+  padding: 11px 14px;
+  border: 1px solid var(--green-6);
+  border-radius: 10px;
+  background: var(--green-2);
+  color: var(--green-11);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.team-admin-page > .sdlc-error {
+  margin: 0 0 16px;
+}
+
+.team-admin-tabs {
+  display: none;
+  gap: 8px;
+  overflow-x: auto;
+  margin-bottom: 20px;
+  padding: 2px 2px 4px;
+  scrollbar-width: thin;
+}
+
+.admin-menu-collapsed .team-admin-tabs {
+  display: flex;
+}
+
+.team-admin-tab {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 42px;
+  padding: 0 15px;
+  border: 1px solid var(--accent-6);
+  border-radius: 10px;
+  background: var(--color-panel-solid);
+  color: var(--gray-11);
+  font: 700 13px/1 Vazirmatn, system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+
+.team-admin-tab svg {
+  flex: none;
+}
+
+.team-admin-tab:hover {
+  background: var(--accent-3);
+}
+
+.team-admin-tab.active {
+  border-color: var(--accent-8);
+  background: var(--accent-4);
+  color: var(--accent-11);
+}
+
+.team-admin-grid {
+  display: grid;
+  grid-template-columns: minmax(280px, 340px) minmax(0, 1fr);
+  align-items: start;
+  gap: 20px;
+}
+
+.team-admin-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid var(--accent-6);
+  border-radius: 14px;
+  background: var(--gray-2);
+  box-shadow: 0 10px 28px #30442c0e;
+}
+
+.team-admin-card.team-admin-wide {
+  grid-column: 1 / -1;
+}
+
+.team-admin-card h2 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--accent-11);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.team-admin-card h2 svg {
+  flex: none;
+}
+
+.team-admin-card label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  color: var(--gray-11);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.team-admin-card input:not([type="checkbox"]):not([type="radio"]),
+.team-admin-card select,
+.team-admin-card textarea,
+.team-admin-login input:not([type="checkbox"]):not([type="radio"]),
+.team-admin-login select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  margin: 0;
+  padding: 9px 11px;
+  border: 1px solid var(--accent-6);
+  border-radius: 10px;
+  background-color: var(--color-panel-solid);
+  color: var(--gray-12);
+  font: 13px/1.5 Vazirmatn, system-ui, sans-serif;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.team-admin-card select,
+.team-admin-login select {
+  padding-inline: 11px 34px;
+  cursor: pointer;
+}
+
+.team-admin-card textarea {
+  min-height: 96px;
+  resize: vertical;
+  line-height: 1.8;
+}
+
+.team-admin-card input:focus,
+.team-admin-card select:focus,
+.team-admin-card textarea:focus,
+.team-admin-login input:focus,
+.team-admin-login select:focus {
+  outline: none;
+  border-color: var(--accent-9);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-9) 20%, transparent);
+}
+
+.team-admin-card > .sdlc-btn {
+  align-self: stretch;
+  justify-content: center;
+  height: 42px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.team-admin-card.team-admin-wide > .sdlc-btn {
+  align-self: flex-start;
+  min-width: 190px;
+}
+
+.team-admin-hint {
+  margin: 0;
+  color: var(--gray-10);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.team-admin-card h2 .team-admin-title-hint {
+  margin-inline-start: auto;
+}
+
+.team-admin-login-head h2 .ui-hint {
+  margin-inline-start: 6px;
+}
+
+.team-admin-label-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.team-admin-col-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.team-admin-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+
+.team-admin-item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 13px 14px;
+  border: 1px solid var(--gray-5);
+  border-radius: 12px;
+  background: var(--color-panel-solid);
+  color: var(--gray-12);
+  font-size: 12.5px;
+  line-height: 1.65;
+  transition: border-color .15s, box-shadow .15s;
+}
+
+.team-admin-item:hover {
+  border-color: var(--accent-7);
+  box-shadow: 0 6px 18px #30442c12;
+}
+
+.team-admin-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.team-admin-item-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.team-admin-item-title strong {
+  color: var(--gray-12);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-item-title small {
+  margin-top: 2px;
+  color: var(--gray-10);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-item-title small[dir="ltr"] {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.team-admin-item-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(110px, 100%), 1fr));
+  gap: 8px 12px;
+  margin: 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--gray-4);
+}
+
+.team-admin-item-fields > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.team-admin-item-fields .team-admin-field-wide {
+  grid-column: 1 / -1;
+}
+
+.team-admin-item-fields dt {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--gray-10);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.6;
+}
+
+.team-admin-item-fields dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--gray-12);
+  font-size: 12.5px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-item-fields dd strong {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-item-fields dd small {
+  display: block;
+  margin-top: 2px;
+  color: var(--gray-10);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-item-fields dd small[dir="ltr"],
+.team-admin-item-fields dd bdi {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 11.5px;
+}
+
+.team-admin-user-teams {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.team-admin-team-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--accent-6);
+  border-radius: 999px;
+  background: var(--accent-2);
+  color: var(--accent-11);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.7;
+}
+
+.team-admin-muted {
+  color: var(--gray-10);
+}
+
+.team-admin-combobox-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+}
+
+.team-admin-combobox {
+  position: relative;
+  min-width: 0;
+}
+
+.team-admin-combobox-dropdown {
+  position: absolute;
+  z-index: 40;
+  inset-inline: 0;
+  top: calc(100% + 4px);
+  max-height: 260px;
+  overflow-y: auto;
+  padding: 6px;
+  border: 1px solid var(--accent-6);
+  border-radius: 10px;
+  background: var(--color-panel-solid);
+  box-shadow: 0 14px 34px rgba(15, 23, 18, 0.18);
+}
+
+.team-admin-combobox-heading {
+  padding: 4px 8px 6px;
+  color: var(--gray-10);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.team-admin-combobox-status {
+  margin: 0;
+  padding: 8px;
+  color: var(--gray-10);
+  font-size: 12px;
+}
+
+.team-admin-combobox-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gray-12);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.team-admin-combobox-option.active,
+.team-admin-combobox-option:hover {
+  background: var(--accent-3);
+  color: var(--accent-11);
+}
+
+.team-admin-combobox-option > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.team-admin-combobox-option strong {
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-combobox-option small {
+  color: var(--gray-10);
+  font-size: 11.5px;
+}
+
+.team-admin-combobox-option em {
+  color: var(--red-11);
+  font-size: 11px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+.team-admin-combobox-footnote {
+  margin: 4px 4px 2px;
+  padding-top: 6px;
+  border-top: 1px solid var(--gray-5);
+  color: var(--gray-10);
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.team-admin-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 2px 9px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.8;
+}
+
+.team-admin-status::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.team-admin-status-active {
+  border-color: var(--green-6);
+  background: var(--green-2);
+  color: var(--green-11);
+}
+
+.team-admin-status-inactive {
+  border-color: var(--red-6);
+  background: var(--red-2);
+  color: var(--red-11);
+}
+
+.team-admin-actions {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 6px;
+}
+
+.team-admin-actions button,
+.team-admin-icon-danger {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border: 1px solid var(--gray-5);
+  border-radius: 9px;
+  background: var(--gray-2);
+  color: var(--gray-11);
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+
+.team-admin-actions button:hover,
+.team-admin-icon-danger:hover {
+  background: var(--accent-3);
+  color: var(--accent-11);
+}
+
+.team-admin-actions button:disabled {
+  opacity: .45;
+  cursor: not-allowed;
+}
+
+.team-admin-icon-danger:hover {
+  border-color: var(--red-6);
+  background: var(--red-3);
+  color: var(--red-11);
+}
+
+.team-admin-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 18px 14px;
+  border: 1px dashed var(--gray-6);
+  border-radius: 10px;
+  background: var(--gray-1);
+  color: var(--gray-10);
+  font-size: 12.5px;
+  line-height: 1.8;
+  text-align: center;
+}
+
+.team-admin-role-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.team-admin-role-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px;
+  border: 1px solid var(--gray-5);
+  border-radius: 11px;
+  background: var(--color-panel-solid);
+}
+
+.team-admin-role-row.active {
+  border-color: var(--accent-8);
+  background: var(--accent-3);
+}
+
+.team-admin-role-pick {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--gray-12);
+  text-align: start;
+  cursor: pointer;
+}
+
+.team-admin-role-pick:hover {
+  background: var(--accent-2);
+}
+
+.team-admin-role-pick > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.team-admin-role-pick strong {
+  font-size: 13.5px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-role-pick small {
+  color: var(--gray-10);
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+
+.team-admin-role-pick svg {
+  flex: none;
+  color: var(--accent-10);
+}
+
+.team-admin-permissions {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
+  gap: 10px;
+}
+
+.team-admin-card .team-admin-permission {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--gray-5);
+  border-radius: 11px;
+  background: var(--color-panel-solid);
+  color: var(--gray-12);
+  font-size: 12.5px;
+  font-weight: 400;
+  line-height: 1.7;
+  cursor: pointer;
+}
+
+.team-admin-card .team-admin-permission:hover {
+  border-color: var(--accent-7);
+  background: var(--accent-2);
+}
+
+.team-admin-card .team-admin-permission input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  min-width: 17px;
+  min-height: 0;
+  margin: 3px 0 0;
+  padding: 0;
+  flex: none;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  accent-color: var(--accent-9);
+  cursor: pointer;
+}
+
+.team-admin-permission > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.team-admin-permission strong {
+  color: var(--gray-12);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-permission small,
+.team-admin-permission em {
+  color: var(--gray-10);
+  font-size: 11.5px;
+  font-style: normal;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-permission small {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.team-admin-login {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: min(600px, 100%);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 24px;
+  border: 1px solid var(--accent-6);
+  border-radius: 16px;
+  background: var(--gray-2);
+  box-shadow: 0 24px 60px #0005;
+}
+
+.team-admin-login > * {
+  flex-shrink: 0;
+}
+
+.team-admin-login-roles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.team-admin-login-role {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 74px;
+  padding: 10px 6px;
+  border: 1px solid var(--accent-6);
+  border-radius: 12px;
+  background: var(--color-panel-solid);
+  color: var(--gray-11);
+  font: 700 12.5px/1.4 Vazirmatn, system-ui, sans-serif;
+  text-align: center;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s, box-shadow .15s;
+}
+
+.team-admin-login-role svg {
+  flex: none;
+  color: var(--accent-10);
+}
+
+.team-admin-login-role:hover {
+  border-color: var(--accent-8);
+  background: var(--accent-2);
+  color: var(--accent-11);
+}
+
+.team-admin-login-role.active {
+  border-color: var(--accent-9);
+  background: var(--accent-3);
+  color: var(--accent-11);
+  box-shadow: 0 0 0 3px #4b825726;
+}
+
+.team-admin-login-role strong {
+  max-width: 100%;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.team-admin-login-role:focus-visible {
+  outline: 2px solid var(--accent-9);
+  outline-offset: 2px;
+}
+
+.team-admin-login-role:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.team-admin-login label {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  min-width: 0;
+  color: var(--gray-11);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.team-admin-login input:not([type="checkbox"]):not([type="radio"]),
+.team-admin-login select {
+  min-height: 44px;
+  padding-block: 10px;
+  padding-inline: 12px 34px;
+  border-radius: 10px;
+  font-size: 13.5px;
+}
+
+.team-admin-login .sdlc-form-row {
+  gap: 10px;
+}
+
+.team-admin-login .sdlc-form-row .sdlc-btn {
+  flex: 1;
+  justify-content: center;
+  height: 42px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.team-admin-login .sdlc-error {
+  margin: 0;
+}
+
+.login-gate-page {
+  min-height: 100vh;
+  background: var(--gray-1);
+}
+
+.team-admin-login-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 4px;
+}
+
+.team-admin-login-head > div {
+  min-width: 0;
+}
+
+.team-admin-login-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 12px;
+  background: var(--accent-4);
+  color: var(--accent-11);
+}
+
+.team-admin-login-head h2 {
+  margin: 0 0 4px;
+  color: var(--accent-11);
+  font-size: 18px;
+  line-height: 1.45;
+}
+
+.team-admin-login-head p {
+  margin: 0;
+  color: var(--gray-11);
+  font-size: 12.5px;
+  line-height: 1.8;
+}
+
+@media (max-width: 1280px) {
+  .team-admin-grid {
+    grid-template-columns: minmax(260px, 320px) minmax(0, 1fr);
+    gap: 16px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .team-admin-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .team-admin-card.team-admin-wide {
+    grid-column: auto;
+  }
+}
+
+@media (max-width: 900px) {
+  .topbar-user strong {
+    display: none;
+  }
+}
+
+@media (max-width: 420px) {
+  .app-topbar .clock {
+    display: none;
+  }
+}
+
+@media (max-width: 768px) {
+  .team-admin-login .sdlc-form-row .sdlc-btn {
+    flex: none;
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .team-admin-login-role {
+    gap: 5px;
+    min-height: 68px;
+    padding: 8px 4px;
+    font-size: 11.5px;
+  }
+
+  .team-admin-login-role svg {
+    width: 17px;
+    height: 17px;
+  }
+}
+
+@media (max-width: 650px) {
+  .team-admin-page {
+    padding: 20px 12px 48px;
+  }
+
+  .team-admin-login {
+    gap: 14px;
+    padding: 18px;
+  }
+
+  .team-admin-heading {
+    margin-bottom: 18px;
+  }
+
+  .team-admin-hero {
+    gap: 14px;
+    padding: 18px;
+    border-radius: 16px;
+  }
+
+  .team-admin-hero-main {
+    flex: none;
+    width: 100%;
+  }
+
+  .team-admin-heading h1 {
+    font-size: 22px;
+  }
+
+  .team-admin-heading-actions {
+    width: 100%;
+  }
+
+  .team-admin-heading-actions .sdlc-btn {
+    flex: 1;
+  }
+
+  .team-admin-card {
+    padding: 16px;
+  }
+
+  .team-admin-tabs {
+    margin-bottom: 16px;
+  }
+
+  .team-admin-team-picker select {
+    width: 100%;
+  }
+
+  .topbar-user,
+  .topbar-logout-btn {
+    padding: 0 8px;
+  }
+}
+
+/* Readable card typography (Vazirmatn, 1.7 line-height) */
+.team-admin-item {
+  gap: 11px;
+  padding: 15px 16px;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.team-admin-item-title strong {
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.team-admin-item-title small {
+  font-size: 12px;
+}
+
+.team-admin-item-fields {
+  gap: 10px 14px;
+  padding-top: 11px;
+}
+
+.team-admin-item-fields dt {
+  font-size: 11.5px;
+}
+
+.team-admin-item-fields dd,
+.team-admin-item-fields dd strong {
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.team-admin-item-fields dd small {
+  font-size: 12px;
+}
+
+.team-admin-status {
+  padding: 2px 10px;
+  font-size: 11.5px;
+}
+
+.team-admin-role-pill {
+  height: 25px;
+  font-size: 11.5px;
+}
+
+.topbar-user,
+.topbar-logout-btn {
+  font-size: 12.5px;
+}

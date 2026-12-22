@@ -1,0 +1,11 @@
+.conversation-history { min-width: 0; }
+.conversation-history summary { display:flex; align-items:center; gap:6px; cursor:pointer; padding-block:6px; color:var(--gray-11); font-size:12px; }
+.conversation-history .history-fields { display:flex; flex-wrap:wrap; gap:6px; margin-block:6px; }
+.conversation-history .history-fields :is(input, select) { flex:1 1 130px; min-width:0; max-width:100%; }
+.conversation-history .history-fields :is(input, select, button) { color:var(--gray-12); background:var(--gray-2); border:1px solid var(--gray-6); border-radius:9px; padding:6px 9px; font-size:12px; }
+.conversation-history .history-fields button[aria-pressed=true] { color:var(--accent-11); }
+.conversation-history .history-fields button:disabled { opacity:.55; }
+.conversation-history small[role=alert] { color:var(--red-11); }
+@media (max-width:650px) {
+  .session-controls .conversation-history { grid-column:1/-1; }
+}

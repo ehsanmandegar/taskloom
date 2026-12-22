@@ -1,0 +1,43 @@
+﻿## Refresh: metrics_automation_refresh="Refresh" ;; refresh="Refresh" ;; git_tasks_refresh_aria="Refresh Git tasks" ;; ai_config_refresh_models="Refresh model list" ;; ai_config_error_refresh="Error refreshing models"
+## Total: total_tasks="Total Tasks" ;; metrics_success_rate_hint="Completed of total" ;; dashboard_stats_total="Total Tasks"
+## Available: create_task_jira_saved="A saved Jira credential is available." ;; create_task_runner_unavailable="unavailable" ;; create_task_no_runner="No runner and model combination is available." ;; sdlc_roles_description="Roles are available when configuring a project's workflow and assigning reviewers." ;; ai_config_provider_available="Provider is available"
+## Needs Config: -
+## Loading: create_task_loading="Loading…" ;; loading="Loading..." ;; git_tasks_loading="Loading branches…" ;; execution_preview_loading="Loading execution preview…" ;; ai_config_error_loading="Error loading providers"
+## No combos: -
+## Missing: -
+## Apply to Project: -
+## Select a project: select_project="Select a project" ;; combo_select_project="Select a project..."
+## Runtime + Model: -
+## Quick Model: -
+## Choose who: -
+## How would you like: -
+## AI-Assisted: -
+## Have a conversation: -
+## Quick Create: -
+## Fill a simple: -
+## Tell me about: -
+## Describe your project: -
+## Start Conversation: -
+## Starting: release_starting="Starting…" ;; main_todo_queue_empty_hint="After starting your first task, log ideas here so they run in order."
+## Close: close_menu="Close menu" ;; close="Close" ;; project_builder_close="Close" ;; main_close_file_view="Close file view" ;; main_close_named="Close {0}"
+## Back: create_task_back="Back" ;; hint_analysis_approval="Approve to start development, or write feedback to re-run the analysis." ;; stage_backend_running="Backend Development" ;; agent_backend_developer="Backend Developer" ;; stage_name_backend="Backend"
+## AI Runtime: -
+## Git hosting: -
+## Agent delivery: -
+## Explorer: -
+## Git changes: main_load_git_changes_failed="Failed to read Git changes"
+## Todo queue: main_todo_queue_ready="Todo queue is ready" ;; main_todo_queue_continue_condition="The Todo queue continues only after tests pass and all selected steps succeed."
+## Jira issue: create_task_subtitle="Turn an idea or a Jira issue into a final task with an analyst's help." ;; create_task_done_hint="The Jira issue and the internal pipeline task are ready." ;; create_task_jira_issue="Jira issue"
+## GitHub Repository URL: -
+## settings/tokens: -
+## TASKLOOM: taskloom="Taskloom" ;; create_task_runner_hint="The analyst session uses Taskloom's existing runtime and model catalog." ;; approval_final_automatic_hint="No final human approval or risk limit is required. Taskloom may approve and merge into develop automatically; failed tests still block automatic approval." ;; project_builder_dir_optional="(Optional; defaults to ~/taskloom-projects)" ;; release_admin_token_hint="Only if server runs with TASKLOOM_ADMIN_TOKEN"
+## file(s): -
+## Current Project: -
+## Applied combo: -
+## Failed to load combos: -
+## Failed to apply: -
+## Profile: main_load_profiles_failed="Failed to load profiles" ;; main_enter_profile_name_prompt="Enter the project profile name:" ;; main_save_profile_failed="Failed to save the profile" ;; main_profile_saved="Project profile saved." ;; main_delete_profile_failed="Failed to delete the profile"
+## Provider: ai_provider="AI Provider" ;; ai_provider_settings="AI Provider Settings" ;; provider="Provider" ;; default_provider="Default Provider" ;; execution_preview_source_invalid="Invalid provider"
+## Local: git_tasks_location_both="Local and origin" ;; git_tasks_location_local="Local" ;; ai_provider_ollama_local="Ollama (Local)" ;; ai_config_provider_ollama="Ollama (local)" ;; gitlab_analysis_repo_hint="After saving and preparing, the analysis agent inspects the repository files in its local folder."
+## Select a project to apply: -
+## Execution Combo: -

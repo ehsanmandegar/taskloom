@@ -1,0 +1,111 @@
+/* Shared native scrollbars: page, dialogs, tables, chat and editor panes. */
+@media (forced-colors: none) {
+  :root {
+    --scrollbar-thumb: #a0aaa4;
+    --scrollbar-hover: #78877e;
+    --scrollbar-active: #526e5c;
+    --scrollbar-tip: #b7c4bc;
+    --scrollbar-track: #78877e0d;
+  }
+
+  :root[data-theme="dark"] {
+    --scrollbar-thumb: #505b54;
+    --scrollbar-hover: #718277;
+    --scrollbar-active: #91aa99;
+    --scrollbar-tip: #66776c;
+    --scrollbar-track: #91aa990d;
+  }
+
+  .radix-themes {
+    --scrollbar-thumb: color-mix(in srgb, var(--gray-8) 78%, var(--accent-8));
+    --scrollbar-tip: color-mix(in srgb, var(--gray-7) 70%, var(--accent-7));
+    --scrollbar-hover: var(--accent-9);
+    --scrollbar-active: var(--accent-9);
+    --scrollbar-track: var(--gray-a3);
+  }
+
+  /* The editor keeps its dark background in either application theme. */
+  .project-sidebar,
+  .code-preview,
+  .codex-cli-history,
+  .sdlc-live-output,
+  .rm-validation pre,
+  .rm-logs pre {
+    --scrollbar-thumb: #56615c;
+    --scrollbar-tip: #3e4843;
+    --scrollbar-hover: color-mix(in srgb, var(--accent-9, #91aa99) 65%, #a9b8af);
+    --scrollbar-active: color-mix(in srgb, var(--accent-9, #91aa99) 80%, #d4dfd8);
+    --scrollbar-track: #ffffff08;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+
+  @media (hover: hover) {
+    *:hover {
+      scrollbar-color: var(--scrollbar-hover) transparent;
+    }
+  }
+
+  /* Use rounded thumbs where supported; keep the standard fallback elsewhere. */
+  @supports selector(::-webkit-scrollbar) {
+    *,
+    *:hover {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+
+    ::-webkit-scrollbar {
+      width: 12px;
+      height: 12px;
+    }
+
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+
+    ::-webkit-scrollbar-track {
+      margin-block: 8px;
+      margin-inline: 8px;
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-track:hover {
+      background-color: var(--scrollbar-track);
+    }
+
+    ::-webkit-scrollbar-thumb {
+      min-height: 40px;
+      min-width: 40px;
+      border: 3px solid transparent;
+      border-radius: 999px;
+      background: linear-gradient(180deg, var(--scrollbar-tip), var(--scrollbar-thumb));
+      background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:horizontal {
+      background-image: linear-gradient(90deg, var(--scrollbar-tip), var(--scrollbar-thumb));
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+      border-width: 2px;
+      background-image: none;
+      background-color: var(--scrollbar-hover);
+    }
+
+    ::-webkit-scrollbar-thumb:active {
+      border-width: 2px;
+      background-image: none;
+      background-color: var(--scrollbar-active);
+    }
+
+    ::-webkit-scrollbar-button {
+      display: none;
+    }
+  }
+}

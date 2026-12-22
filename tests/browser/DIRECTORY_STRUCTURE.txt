@@ -1,0 +1,78 @@
+TaskLoom Test Suite - Directory Structure
+══════════════════════════════════════════
+
+taskloomtest/
+│
+├── 📋 Configuration Files
+│   ├── playwright.config.js         # Playwright configuration (timeouts, browser, server)
+│   ├── package.json                 # Dependencies and test scripts
+│   ├── package-lock.json            # Locked dependency versions
+│   └── .gitignore                   # Git ignore patterns
+│
+├── 🧪 Test Files (39 tests)
+│   └── tests/
+│       ├── app.spec.js              # Application tests (10 tests)
+│       ├── api.spec.js              # API tests (9 tests)
+│       ├── ui-interaction.spec.js   # UI interaction tests (10 tests)
+│       └── performance.spec.js      # Performance tests (10 tests)
+│
+├── 📚 Documentation
+│   ├── README.md                    # Comprehensive guide (500+ lines)
+│   ├── QUICK_START.md               # Quick reference
+│   ├── PROJECT_OVERVIEW.md          # Project architecture
+│   ├── TEST_RESULTS_SUMMARY.md      # Initial test results analysis
+│   └── DIRECTORY_STRUCTURE.txt      # This file
+│
+├── 🛠️ Utilities
+│   ├── generate-report.js           # Custom test summary generator
+│   └── .github-workflows-example.yml # CI/CD integration template
+│
+└── 🗂️ Generated (during test runs)
+    ├── node_modules/                # Dependencies (not in git)
+    ├── test-results/                # Test artifacts and screenshots
+    ├── playwright-report/           # HTML test reports
+    └── TEST_SUMMARY.txt             # Generated summary report
+
+════════════════════════════════════════════════════════════
+
+📊 Test Statistics
+──────────────────
+   Total Tests:        39
+   Test Files:         4
+   Test Categories:    Application, API, UI, Performance
+   Documentation:      5 files
+   Scripts:           10 npm commands
+
+🎯 Key Files to Know
+────────────────────
+   Start Here:        QUICK_START.md
+   Full Docs:         README.md
+   Test Results:      TEST_RESULTS_SUMMARY.md
+   Configuration:     playwright.config.js
+
+🚀 Common Commands
+──────────────────
+   npm test                  # Run all tests
+   npm run test:ui           # Interactive mode
+   npm run test:headed       # Watch browser
+   npm run test:report       # View HTML report
+   npm run test:summary      # Generate summary
+
+📈 Test Coverage Areas
+──────────────────────
+   ✓ Homepage loading
+   ✓ Navigation
+   ✓ Responsive design
+   ✓ API endpoints
+   ✓ User interactions
+   ✓ Performance metrics
+   ✓ Accessibility
+   ✓ Error handling
+   ✓ State management
+   ✓ RTL/Persian support
+
+════════════════════════════════════════════════════════════
+
+Created: December 9, 2026
+Version: 1.0.0
+Status: Ready for Use

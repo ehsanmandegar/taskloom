@@ -1,0 +1,20 @@
+.gitlab-project-combobox { position: relative; }
+.gitlab-project-input { display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 1px solid var(--gray-7); border-radius: 9px; background: var(--color-background); color: var(--gray-11); }
+.gitlab-project-input:focus-within { border-color: var(--accent-9); box-shadow: 0 0 0 2px var(--accent-3); }
+.gitlab-project-input > svg { flex-shrink: 0; pointer-events: none; }
+.sdlc-form-body .gitlab-project-input input { min-width: 0; flex: 1; border: 0; background: transparent; box-shadow: none; padding: 11px 0; outline: none; }
+.gitlab-project-dropdown { position: absolute; z-index: 20; top: 100%; inset-inline: 0; margin-top: 4px; max-height: 320px; overflow-y: auto; border: 1px solid var(--gray-7); border-radius: 10px; background: var(--color-background); box-shadow: 0 12px 30px #0002; }
+.gitlab-project-dropdown-heading { padding: 10px 12px; color: var(--gray-11); border-bottom: 1px solid var(--gray-5); font-size: 11px; }
+.gitlab-project-dropdown > p { padding: 8px 12px; font-size: 12px; }
+.gitlab-project-option { display: flex; align-items: center; gap: 9px; width: 100%; padding: 10px 12px; border: 0; border-bottom: 1px solid var(--gray-4); background: transparent; color: var(--gray-12); cursor: pointer; text-align: start; font: inherit; }
+.gitlab-project-option.active, .gitlab-project-option:hover { background: var(--accent-3); }
+.gitlab-project-option[aria-selected="true"] { color: var(--accent-11); }
+.gitlab-project-option > svg { flex-shrink: 0; }
+.gitlab-project-option > span { flex: 1; min-width: 0; }
+.gitlab-project-option strong { display: block; font-size: 12px; overflow-wrap: anywhere; text-align: left; }
+.gitlab-project-option small { display: block; font-size: 10px; color: var(--gray-11); margin-top: 3px; text-align: left; }
+.gitlab-project-more { margin: 8px 12px; }
+.gitlab-project-selected { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--accent-6); border-radius: 8px; background: var(--accent-2); }
+.gitlab-project-selected strong { font-size: 12px; color: var(--accent-11); }
+.gitlab-project-selected a { font-size: 12px; overflow-wrap: anywhere; text-align: left; }
+.gitlab-project-selected small { color: var(--gray-11); line-height: 1.8; }
