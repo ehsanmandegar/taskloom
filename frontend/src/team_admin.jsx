@@ -82,9 +82,9 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
     }
   }
 
-  return (
-    <ModalShell label={tf('team_enter_panel_named', activeRole.label)} onClose={gate ? () => {} : onClose}>
-      <form className="team-admin-login" onSubmit={submit}>
+  const label = tf('team_enter_panel_named', activeRole.label);
+  const form = (
+      <form className="team-admin-login" aria-label={label} onSubmit={submit}>
         <div className="team-admin-login-head">
           <span className="team-admin-login-icon"><ActiveIcon size={21}/></span>
           <div>
@@ -105,7 +105,7 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
             );
           })}
         </div>
-        <label>{t('create_task_jira_username')}<input dir="ltr" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required autoFocus />
+        <label>{t('create_task_jira_username')}<input dir="ltr" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required autoFocus={!gate} />
         </label>
         <label>{t('create_task_jira_password')}<input dir="ltr" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required />
         </label>
@@ -115,8 +115,11 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
           {!gate && <button className="sdlc-btn sdlc-btn-secondary" type="button" onClick={onClose}>{t('dialog_cancel_button')}</button>}
         </div>
       </form>
-    </ModalShell>
   );
+
+  // The sign-in page has no underlying workspace to lock or hide.
+  if (gate) return form;
+  return <ModalShell label={label} onClose={onClose}>{form}</ModalShell>;
 }
 
 function MemberUsernameCombobox({ teamId, value, onChange }) {

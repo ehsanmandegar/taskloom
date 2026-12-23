@@ -501,7 +501,8 @@ test('shows an undismissable login gate with three role panels before the app lo
   assert.match(source, /useState\('admin'\)/);
   assert.match(source, /if\(!session\)return .*login-gate-page.*<AdminLoginModal mode=\{loginMode\} gate /);
   assert.match(source, /function completeLogin\(next,loginType\)/);
-  assert.match(modal, /onClose=\{gate \? \(\) => \{\} : onClose\}/);
+  assert.match(modal, /if \(gate\) return form;/);
+  assert.match(modal, /autoComplete="username".*autoFocus=\{!gate\}/);
   assert.match(modal, /const LOGIN_ROLES = \[/);
   assert.match(modal, /t\('team_global_admin_panel'\)/);
   assert.match(source, /const adminArea=superAdmin\?t\('team_area_system'\):t\('team_area_team'\)/);

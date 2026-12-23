@@ -8,6 +8,7 @@ import '@fontsource/vazirmatn/600.css';
 import '@fontsource/vazirmatn/700.css';
 import '@radix-ui/themes/styles.css';
 import {Theme} from '@radix-ui/themes';
+import * as Dialog from '@radix-ui/react-dialog';
 import {DirectionProvider} from '@radix-ui/react-direction';
 import {TranslationProvider, useTranslation} from './translation_context';
 import {LanguageSelector} from './language_selector';
@@ -31,6 +32,8 @@ import SDLCDashboard from './sdlc_dashboard.jsx';
 import CreateTaskPage from './create_task.jsx';
 import TeamAdminPanel, {AdminLoginModal} from './team_admin.jsx';
 import {authHeaders, authJson, clearSession, hasAnyPermission, isSuperAdmin, isTeamAdmin, loadSession, revokeSession, saveSession} from './auth.js';
+
+import './responsive.css';
 
 // Initialize language on app load
 initializeLanguage();
@@ -109,7 +112,7 @@ function TreeNode({node,onOpen,selectedPath,depth=0}){
 }
 function WorkspaceSidebar({projectPath,refreshKey,active}){
   const {direction}=useTranslation();
-  const [section,setSection]=useState('files'),[tree,setTree]=useState([]),[rootName,setRootName]=useState(''),[changes,setChanges]=useState([]),[selection,setSelection]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(false);
+  const [section,setSection]=useState('files'),[tree,setTree]=useState([]),[rootName,setRootName]=useState(''),[changes,setChanges]=useState([]),[selection,setSelection]=useState(null),[loading,setLoading]=useState(false),[error,setError]=useState(''),[collapsed,setCollapsed]=useState(()=>window.innerWidth<=1520);
   const [previewWidth,setPreviewWidth]=useState(null),resizeState=useRef(null);
   async function loadWorkspace(){const project=projectPath.trim();if(!project){setTree([]);setChanges([]);setRootName('');return}setLoading(true);setError('');try{const query=encodeURIComponent(project),[treeResponse,changesResponse]=await Promise.all([fetch(`${API}/api/workspace/tree?project_path=${query}`,{headers:authHeaders()}),fetch(`${API}/api/workspace/changes?project_path=${query}`,{headers:authHeaders()})]),treeData=await treeResponse.json(),changesData=await changesResponse.json();if(!treeResponse.ok)throw Error(apiError(treeData.detail,t('main_load_project_files_failed')));if(!changesResponse.ok)throw Error(apiError(changesData.detail,t('main_load_git_changes_failed')));setTree(treeData.tree||[]);setRootName(treeData.root||'PROJECT');setChanges(changesData.changes||[])}catch(err){setError(err.message)}finally{setLoading(false)}}
   useEffect(()=>{setSelection(null)},[projectPath]);
@@ -301,6 +304,8 @@ function TaskWorkspace({workspaceId,onIdentityChange,active}){
   </div>
 }
 
+const compactMenuQuery='(max-width: 960px)';
+
 function App(){
   const [workspaces,setWorkspaces]=useState(loadWorkspaces);
   const [activeWorkspace,setActiveWorkspace]=useState(()=>localStorage.getItem(workspaceStorageKey()+'-active')||loadWorkspaces()[0].id);
@@ -309,7 +314,19 @@ function App(){
   const [adminTab,setAdminTab]=useState(()=>isSuperAdmin(loadSession())?'new-team':'members');
   const [loginMode,setLoginMode]=useState('admin');
   const [theme,setTheme]=useState(()=>getInitialTheme(localStorage));
-  const [menuCollapsed,setMenuCollapsed]=useState(()=>{const saved=localStorage.getItem('taskloom-admin-menu-collapsed');return saved===null?window.innerWidth<=760:saved==='true'});
+  const [menuCollapsed,setMenuCollapsed]=useState(()=>localStorage.getItem('taskloom-admin-menu-collapsed')==='true');
+  const [drawerOpen,setDrawerOpen]=useState(false);
+  const [compact,setCompact]=useState(()=>window.matchMedia(compactMenuQuery).matches);
+  useEffect(()=>{
+    const query=window.matchMedia(compactMenuQuery);
+    function syncMenu(){
+      setCompact(query.matches);
+      setDrawerOpen(false);
+    }
+    syncMenu();
+    query.addEventListener('change',syncMenu);
+    return ()=>query.removeEventListener('change',syncMenu);
+  },[]);
   const {t, language, direction} = useTranslation();
   useEffect(()=>{const saved=loadSession();if(!saved?.token)return;let active=true;authJson('/api/auth/me').then(fresh=>{if(!active)return;const next={...saved,...fresh,token:saved.token};saveSession(next);setSession(next)}).catch(()=>{if(!active)return;clearSession();setSession(null)});return()=>{active=false}},[]);
   function completeLogin(next,loginType){saveSession(next);const tabs=loadWorkspaces();setWorkspaces(tabs);setActiveWorkspace(localStorage.getItem(workspaceStorageKey()+'-active')||tabs[0].id);setSession(next);const isSuper=isSuperAdmin(next);const target=isSuper?'super':loginType||(isTeamAdmin(next)?'admin':'member');setAdminTab(isSuper?'new-team':'members');setView(target==='member'?'sdlc':'team-admin')}
@@ -318,6 +335,11 @@ function App(){
   useEffect(()=>{localStorage.setItem(workspaceStorageKey(),JSON.stringify(workspaces.map(({id,title})=>({id,title}))));if(!workspaces.some(item=>item.id===activeWorkspace))setActiveWorkspace(workspaces[0].id)},[workspaces,activeWorkspace]);
   useEffect(()=>{localStorage.setItem(workspaceStorageKey()+'-active',activeWorkspace)},[activeWorkspace]);
   useEffect(()=>{localStorage.setItem('taskloom-admin-menu-collapsed',String(menuCollapsed))},[menuCollapsed]);
+  useEffect(()=>{
+    if(view==='tasks'){
+      document.querySelector('.workspace-tab.active')?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    }
+  },[activeWorkspace,view]);
   function addWorkspace(){const next=newWorkspace(workspaces.length+1);setWorkspaces(current=>[...current,next]);setActiveWorkspace(next.id)}
   function closeWorkspace(id,e){e.stopPropagation();if(workspaces.length===1)return;const index=workspaces.findIndex(item=>item.id===id),remaining=workspaces.filter(item=>item.id!==id);setWorkspaces(remaining);localStorage.removeItem(`${workspaceStorageKey()}-${id}-state`);localStorage.removeItem(`${workspaceStorageKey()}-${id}-active-session`);if(activeWorkspace===id)setActiveWorkspace(remaining[Math.max(0,index-1)].id)}
   function updateIdentity(id,title,status){setWorkspaces(current=>current.map(item=>item.id===id&&(item.title!==title||item.status!==status)?{...item,title,status}:item))}
@@ -339,17 +361,49 @@ function App(){
   useEffect(()=>{if(superAdmin)setAdminTab(current=>['new-team','users','projects'].includes(current)?current:'new-team');else if(teamAdmin)setAdminTab(current=>['members','roles','assignments','projects'].includes(current)?current:'members')},[session?.token,session?.user?.is_super_admin]);
   useEffect(()=>{if(superAdmin&&view!=='team-admin')setView('team-admin')},[superAdmin,view]);
   if(!session)return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><div className="login-gate-page" dir={direction}><AdminLoginModal mode={loginMode} gate onSuccess={completeLogin} onSwitchMode={setLoginMode}/></div></DirectionProvider></Theme>;
-  return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><div className={`taskloom-browser ${menuCollapsed?'admin-menu-collapsed':''}`} dir={direction}>
-    <header className="app-topbar"><div className="app-topbar-title"><span className="app-topbar-icon"><Sparkles size={17}/></span><nav className="app-breadcrumb" aria-label={t('nav_breadcrumb')}><span className="app-breadcrumb-area">{breadcrumbArea}</span><ChevronLeft size={14} className="app-breadcrumb-sep" aria-hidden="true"/><strong className="app-breadcrumb-page" aria-current="page">{breadcrumbPage}</strong></nav></div><div className="app-topbar-actions"><Clock/><div className="theme-color-picker"><button type="button" className={`theme-color-btn ${accentColor==='green'?'active':''}`} style={{background:'var(--green-9)'}} onClick={()=>setAccentColor('green')} title={t('theme_green')} aria-label={t('theme_green')}/><button type="button" className={`theme-color-btn ${accentColor==='blue'?'active':''}`} style={{background:'var(--blue-9)'}} onClick={()=>setAccentColor('blue')} title={t('theme_blue')} aria-label={t('theme_blue')}/><button type="button" className={`theme-color-btn ${accentColor==='orange'?'active':''}`} style={{background:'var(--orange-9)'}} onClick={()=>setAccentColor('orange')} title={t('theme_orange')} aria-label={t('theme_orange')}/><button type="button" className={`theme-color-btn ${accentColor==='red'?'active':''}`} style={{background:'var(--red-9)'}} onClick={()=>setAccentColor('red')} title={t('theme_red')} aria-label={t('theme_red')}/><button type="button" className={`theme-color-btn ${accentColor==='purple'?'active':''}`} style={{background:'var(--purple-9)'}} onClick={()=>setAccentColor('purple')} title={t('theme_purple')} aria-label={t('theme_purple')}/></div><button className="theme-toggle" type="button" onClick={()=>setTheme(nextTheme(theme))} aria-label={theme==='dark'?t('enable_light_theme'):t('enable_dark_theme')} aria-pressed={theme==='dark'}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}<span>{theme==='dark'?t('light'):t('dark')}</span></button><LanguageSelector className="language-selector"/><div className="topbar-user"><UserRound size={15}/><strong>{session.user?.display_name||session.user?.username}</strong></div><button type="button" className="topbar-logout-btn" onClick={logout} title={t('team_logout')} aria-label={t('team_logout')}><LogOut size={15}/><span>{t('team_logout')}</span></button></div></header>
-    <aside className="admin-menu" aria-label={t('main_menu')}>
-      <div className="admin-menu-header"><span className="admin-menu-mark"><Bot size={19}/></span><div className="admin-menu-name"><strong>Taskloom</strong><small className="admin-menu-role"><RoleIcon size={11} aria-hidden="true"/>{roleLabel}</small></div><button type="button" className="admin-menu-toggle" onClick={()=>setMenuCollapsed(value=>!value)} aria-label={menuCollapsed?t('open_menu'):t('close_menu')} aria-expanded={!menuCollapsed} title={menuCollapsed?t('open_menu'):t('close_menu')}><Menu size={20}/></button></div>
+  const palette=<div className="theme-color-picker">
+    <button type="button" className={`theme-color-btn ${accentColor==='green'?'active':''}`} style={{background:'var(--green-9)'}} onClick={()=>setAccentColor('green')} title={t('theme_green')} aria-label={t('theme_green')}/>
+    <button type="button" className={`theme-color-btn ${accentColor==='blue'?'active':''}`} style={{background:'var(--blue-9)'}} onClick={()=>setAccentColor('blue')} title={t('theme_blue')} aria-label={t('theme_blue')}/>
+    <button type="button" className={`theme-color-btn ${accentColor==='orange'?'active':''}`} style={{background:'var(--orange-9)'}} onClick={()=>setAccentColor('orange')} title={t('theme_orange')} aria-label={t('theme_orange')}/>
+    <button type="button" className={`theme-color-btn ${accentColor==='red'?'active':''}`} style={{background:'var(--red-9)'}} onClick={()=>setAccentColor('red')} title={t('theme_red')} aria-label={t('theme_red')}/>
+    <button type="button" className={`theme-color-btn ${accentColor==='purple'?'active':''}`} style={{background:'var(--purple-9)'}} onClick={()=>setAccentColor('purple')} title={t('theme_purple')} aria-label={t('theme_purple')}/>
+  </div>;
+  const userBadge=<div className="topbar-user"><UserRound size={15}/><strong>{session.user?.display_name||session.user?.username}</strong></div>;
+  const navigation=<>
+      <div className="admin-menu-header"><span className="admin-menu-mark"><Bot size={19}/></span><div className="admin-menu-name"><strong>Taskloom</strong><small className="admin-menu-role"><RoleIcon size={11} aria-hidden="true"/>{roleLabel}</small></div>{compact
+          ? <Dialog.Close className="admin-menu-toggle" aria-label={t('close_menu')}><X size={21}/></Dialog.Close>
+          : <button type="button" className="admin-menu-toggle" onClick={()=>setMenuCollapsed(value=>!value)} aria-label={menuCollapsed?t('open_menu'):t('close_menu')} aria-expanded={!menuCollapsed} title={menuCollapsed?t('open_menu'):t('close_menu')}><Menu size={20}/></button>}</div>
       <nav className="admin-menu-nav" aria-label={t('dashboard_sections')}>
         {(superAdmin||teamAdmin)&&<span className="admin-menu-section">{adminArea}</span>}
-        {(superAdmin||teamAdmin)&&panelTabs.map(([tabId,label,Icon])=><button key={tabId} type="button" className={`admin-menu-item ${view==='team-admin'&&adminTab===tabId?'active':''}`} aria-current={view==='team-admin'&&adminTab===tabId?'page':undefined} title={label} onClick={()=>{setAdminTab(tabId);setView('team-admin')}}><Icon size={19}/><span>{label}</span></button>)}
+        {(superAdmin||teamAdmin)&&panelTabs.map(([tabId,label,Icon])=><button key={tabId} type="button" className={`admin-menu-item ${view==='team-admin'&&adminTab===tabId?'active':''}`} aria-current={view==='team-admin'&&adminTab===tabId?'page':undefined} title={label} onClick={()=>{setDrawerOpen(false);setAdminTab(tabId);setView('team-admin')}}><Icon size={19}/><span>{label}</span></button>)}
         {!superAdmin&&<span className="admin-menu-section admin-menu-section-secondary">{workspaceArea}</span>}
-        {!superAdmin&&sdlcMenu.map(([id,label,Icon])=><button key={id} type="button" className={`admin-menu-item ${view===id?'active':''}`} aria-current={view===id?'page':undefined} title={label} onClick={()=>setView(id)}><Icon size={19}/><span>{label}</span></button>)}
+        {!superAdmin&&sdlcMenu.map(([id,label,Icon])=><button key={id} type="button" className={`admin-menu-item ${view===id?'active':''}`} aria-current={view===id?'page':undefined} title={label} onClick={()=>{setDrawerOpen(false);setView(id)}}><Icon size={19}/><span>{label}</span></button>)}
       </nav>
-    </aside>
+      {compact&&<div className="menu-preferences">{userBadge}{palette}</div>}
+    </>;
+  return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><div className={`taskloom-browser ${!compact&&menuCollapsed?'admin-menu-collapsed':''}`} dir={direction}>
+    <header className="app-topbar">
+      {compact&&<Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
+        <Dialog.Trigger className="admin-menu-toggle" aria-label={t('open_menu')}><Menu size={21}/></Dialog.Trigger>
+        <Dialog.Overlay className="menu-backdrop"/>
+        <Dialog.Content className="admin-menu mobile-menu" dir={direction} aria-describedby={undefined}>
+          <Dialog.Title className="sr-only">{t('main_menu')}</Dialog.Title>
+          {navigation}
+        </Dialog.Content>
+      </Dialog.Root>}
+      <div className="app-topbar-title">
+        <span className="app-topbar-icon"><Sparkles size={17}/></span><nav className="app-breadcrumb" aria-label={t('nav_breadcrumb')}><span className="app-breadcrumb-area">{breadcrumbArea}</span><ChevronLeft size={14} className="app-breadcrumb-sep" aria-hidden="true"/><strong className="app-breadcrumb-page" aria-current="page">{breadcrumbPage}</strong></nav>
+      </div>
+      <div className="app-topbar-actions">
+        <Clock/>
+        {!compact&&palette}
+        <button className="theme-toggle" type="button" onClick={()=>setTheme(nextTheme(theme))} aria-label={theme==='dark'?t('enable_light_theme'):t('enable_dark_theme')} aria-pressed={theme==='dark'}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}<span>{theme==='dark'?t('light'):t('dark')}</span></button>
+        <LanguageSelector className="language-selector"/>
+        {!compact&&userBadge}
+        <button type="button" className="topbar-logout-btn" onClick={logout} title={t('team_logout')} aria-label={t('team_logout')}><LogOut size={15}/><span>{t('team_logout')}</span></button>
+      </div>
+    </header>
+    {!compact&&<aside className="admin-menu" aria-label={t('main_menu')}>{navigation}</aside>}
     {view!=='tasks'&&<div className="dashboard-pane">{view==='create-task'?<CreateTaskPage onCreated={()=>setView('sdlc')}/>:view==='sdlc'?<SDLCDashboard/>:view==='releases'?<ReleaseManagement/>:view==='roles'?<SdlcRoles t={t} canManage={teamAdmin}/>:view==='team-admin'?<TeamAdminPanel session={session} tab={adminTab} onTabChange={setAdminTab}/>:<DashboardOverview/>}</div>}
     <div className="tasks-shell" hidden={view!=='tasks'}>
       <nav className="workspace-tabbar" aria-label={t('main_work_tabs')}>{workspaces.map(item=><button type="button" key={item.id} className={`workspace-tab ${activeWorkspace===item.id?'active':''}`} onClick={()=>setActiveWorkspace(item.id)} aria-selected={activeWorkspace===item.id}><i className={item.status||'draft'}/><span>{item.title}</span>{workspaces.length>1&&<X className="workspace-tab-close" size={14} onClick={e=>closeWorkspace(item.id,e)} aria-label={tf('main_close_named', item.title)}/>}</button>)}<button type="button" className="workspace-tab-add" onClick={addWorkspace} title={t('main_new_work_tab')} aria-label={t('main_new_work_tab')}><Plus size={17}/></button></nav>

@@ -1,0 +1,328 @@
+/* Application frame. The desktop rail and the modal navigation share the same links. */
+body { min-width: 0; }
+.taskloom-browser { min-height: 100dvh; }
+.admin-menu-nav { overflow-y: auto; overscroll-behavior: contain; }
+.admin-menu-item {
+  flex: none;
+  min-height: 44px;
+  height: auto;
+  padding-block: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.language-selector-dropdown { left: auto; inset-inline-end: 0; }
+.language-selector-option { text-align: start; }
+.taskloom-browser > .dashboard-pane {
+  margin-inline: var(--admin-menu-width) 0;
+  min-width: 0;
+}
+.taskloom-browser > .tasks-shell {
+  --gutter: clamp(6px, 1.5vw, 16px);
+  width: auto;
+  margin-inline: calc(var(--admin-menu-width) + var(--gutter)) var(--gutter);
+}
+.app-topbar-title, .app-topbar-actions { gap: clamp(6px, 1vw, 14px); }
+@media (min-width: 961px) and (max-width: 1280px) {
+  .app-topbar .clock, .app-breadcrumb-area, .app-breadcrumb-sep { display: none; }
+  .app-topbar .theme-color-picker { display: flex; }
+  .app-topbar .topbar-user strong { max-width: 96px; }
+  .app-topbar .theme-toggle { min-width: 36px; padding: 0 8px; }
+  .app-topbar .theme-toggle span, .topbar-logout-btn span { display: none; }
+}
+@media (max-width: 960px) {
+  .taskloom-browser, .taskloom-browser.admin-menu-collapsed { --admin-menu-width: 0px; }
+  .app-topbar { padding-inline: 10px; gap: 8px; }
+  .menu-backdrop { position: fixed; inset: 0; z-index: 51; background: #0a140c80; }
+  .taskloom-browser .admin-menu.mobile-menu {
+    z-index: 52;
+    width: min(320px, 88vw);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .mobile-menu .admin-menu-nav { flex: none; overflow: visible; padding-block: 12px; }
+  .menu-preferences {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    margin-top: auto;
+    border-top: 1px solid var(--gray-6);
+    padding: 14px;
+  }
+  .menu-preferences .topbar-user strong { display: block; max-width: 60vw; }
+  .menu-preferences .theme-color-picker { display: flex; flex-wrap: wrap; }
+  .menu-preferences .theme-color-btn { width: 40px; height: 40px; }
+  .app-topbar :is(.admin-menu-toggle, .theme-toggle, .topbar-logout-btn, .language-selector-btn) {
+    min-width: 42px;
+    height: 42px;
+    padding-inline: 8px;
+    justify-content: center;
+  }
+  .app-topbar > .admin-menu-toggle { background: var(--accent-3); color: var(--accent-11); }
+}
+@media (max-width: 650px) {
+  .app-topbar .clock, .app-breadcrumb-area, .app-breadcrumb-sep,
+  .topbar-logout-btn span, .language-selector-btn svg { display: none; }
+  .app-topbar, .app-topbar-actions { gap: 5px; }
+  .app-topbar { padding-inline: 7px; }
+  .app-topbar-title strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+}
+
+/* Workspace. Keep the explorer on the left in both languages, inside the work area. */
+.tasks-shell { container: workspace / inline-size; }
+.tasks-shell .app {
+  display: grid;
+  grid-template-areas: "head head" "files main";
+  grid-template-columns: var(--files-width, 336px) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+}
+.tasks-shell .app[dir=rtl] {
+  grid-template-areas: "head head" "main files";
+  grid-template-columns: minmax(0, 1fr) var(--files-width, 336px);
+}
+.tasks-shell .app:has(.project-sidebar.collapsed) { --files-width: 48px; }
+.tasks-shell .app > header { grid-area: head; padding-inline: clamp(12px, 3cqi, 32px); }
+.tasks-shell .app > main {
+  grid-area: main;
+  min-width: 0;
+  padding: clamp(12px, 2cqi, 28px);
+  container: task-main / inline-size;
+}
+.tasks-shell .project-sidebar {
+  grid-area: files;
+  justify-self: left;
+  position: sticky;
+  align-self: start;
+  top: 64px;
+  bottom: auto;
+  height: calc(100dvh - 64px);
+  max-width: 100cqi;
+  grid-template-rows: minmax(0, 1fr);
+}
+.tasks-shell .project-sidebar.preview-open { max-width: calc(100cqi - 6px); }
+.workspace-tabbar { direction: inherit; scroll-padding-inline-end: 48px; }
+.workspace-tabbar .workspace-tab { flex-shrink: 0; }
+.workspace-tab-close { margin-inline: auto 0; }
+.tasks-shell .grid { grid-template-columns: minmax(320px, 36%) minmax(0, 1fr); }
+.workspace-tabbar .workspace-tab-add { position: sticky; inset-inline-end: 0; flex: none; }
+.workspace { container: session / inline-size; }
+.delivery { grid-template-columns: minmax(0, 1fr); }
+.delivery > div, .status, .session-sharing label { flex-wrap: wrap; }
+.session-sharing select { flex-basis: 145px; }
+.status > div { flex-basis: 135px; }
+@container task-main (max-width: 840px) {
+  .tasks-shell .grid { grid-template-columns: minmax(0, 1fr); }
+  .tasks-shell .workspace { min-height: 320px; }
+}
+@container session (max-width: 540px) {
+  .session-controls { display: flex; flex-wrap: wrap; }
+  .session-controls :is(.conversation-history, .session-picker) { flex: 1 0 100%; }
+  .session-controls button, .delivery button { min-height: 40px; height: auto; white-space: normal; }
+  .codex-status-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@container workspace (max-width: 1050px) {
+  .tasks-shell .app[dir] {
+    grid-template-areas: "head" "files" "main";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+  }
+  .tasks-shell .project-sidebar, .tasks-shell .project-sidebar.preview-open {
+    position: relative;
+    top: auto;
+    width: 100% !important; /* Override a width previously set by dragging on desktop. */
+    max-width: 100%;
+    height: clamp(240px, 56dvh, 560px);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 44px minmax(0, 1fr);
+    box-shadow: none;
+  }
+  .tasks-shell .project-sidebar.collapsed { height: 44px; grid-template-rows: 44px; }
+  .project-sidebar.preview-open .sidebar-explorer, .preview-resizer { display: none; }
+  .sidebar-activity { flex-direction: row; border-right: 0; }
+  .sidebar-activity button { height: 44px; }
+  .sidebar-activity button:last-child { margin: 0 0 0 auto; transform: rotate(90deg); }
+  .tree-row, .git-changes > button { height: 38px; }
+  .editor-tabs .editor-tab-actions { flex: none; padding-inline: 2px; }
+  .diff-editor { grid-template: repeat(2,minmax(0,1fr)) / minmax(0,1fr); }
+  .diff-editor .code-pane { min-height: 0; }
+  .diff-editor .code-lines { max-height: none; }
+}
+@container workspace (max-width: 600px) {
+  .tasks-shell .app > header { height: auto; min-height: 62px; gap: 8px; flex-wrap: wrap; padding-block: 8px; }
+  .tasks-shell .brand small, .tasks-shell .online { display: none; }
+  .tasks-shell .card { padding: 14px; border-radius: 14px; }
+  .tasks-shell .row, .tasks-shell .provider-controls { grid-template-columns: minmax(0, 1fr); }
+  .tasks-shell .grid { gap: 12px; }
+  .profile-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .profile-picker select { grid-column: 1 / -1; }
+  .workspace-tabbar :is(.workspace-tab, .workspace-tab-add) { height: 42px; }
+  .workspace-tab-close { width: 30px; height: 30px; padding: 6px; }
+  .branch-manager-title { flex-wrap: wrap; }
+  .profile-picker button { padding-inline: 5px; white-space: normal; }
+}
+
+/* Keep long project identifiers and native form controls inside their tracks. */
+:where(.taskloom-browser, .sdlc-modal-overlay) :is(input, select, textarea) {
+  min-width: 0;
+  max-width: 100%;
+}
+.dashboard-pane, .sdlc-modal-overlay, .tasks-shell .card { overflow-wrap: anywhere; }
+:is(.sdlc-form-row, .sdlc-form-body, .sdlc-form-group, .sdlc-repo-fields, .sdlc-agent-fields,
+    .sdlc-filter-group, .team-admin-grid, .team-admin-card, .rm-form-row, .rm-filters,
+    .page-heading-actions, .create-task-card, .team-admin-team-picker) > * { min-width: 0; }
+.page-heading-actions, .team-admin-heading-actions, .page-hero-pill, .team-admin-role-pill,
+.sdlc-btn, .sdlc-action-btn, .rm-btn, .sdlc-stage-chip { max-width: 100%; }
+.sdlc-btn, .sdlc-form-actions .sdlc-btn, .team-admin-heading-actions .sdlc-btn {
+  height: auto;
+  min-height: 40px;
+  padding-block: 7px;
+  white-space: normal;
+  justify-content: center;
+}
+.page-hero-pill, .team-admin-role-pill {
+  height: auto;
+  min-height: 26px;
+  white-space: normal;
+}
+.sdlc-filters, .sdlc-form-actions, .sdlc-wizard-nav, .sdlc-project-header,
+.dashboard-section-heading, .rm-card-title, .prep-actions, .ui-dialog-actions,
+.sdlc-review-row, .sdlc-projects-header-actions, .create-task-jira-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.sdlc-filters .sdlc-search { flex: 1 1 200px; min-width: 0; }
+.sdlc-filter-group { flex: 1 1 420px; min-width: 0; }
+.sdlc-filter-group select, .rm-filters select { flex: 1 1 150px; min-width: 0; }
+.sdlc-filters { flex-direction: row; }
+.sdlc-review-row > span:first-child { flex-shrink: 1; }
+.sdlc-review-row > :last-child { min-width: 0; text-align: end; }
+.sdlc-stat-card, .dashboard-stats article { min-width: 0; }
+.sdlc-stats-grid, .dashboard-stats { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+
+/* Wide data stays scrollable within the table, board or tab strip. */
+.sdlc-tasks-table, .dashboard-board, .dashboard-table-wrap, .rm-table-wrap,
+.git-task-table-wrap, .workflow-flow-scroll, .sdlc-tabs, .sdlc-agent-tabs, .ai-provider-tabs,
+.tabs, .team-admin-tabs, .workspace-tabbar {
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+:is(.sdlc-tabs, .sdlc-agent-tabs, .ai-provider-tabs, .tabs, .team-admin-tabs) > button {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  min-height: 42px;
+  margin-bottom: 0;
+}
+.ai-provider-tab { flex-grow: 1; }
+.sdlc-tasks-table table { min-width: 640px; }
+:is(.sdlc-tasks-table, .dashboard-table-wrap, .rm-table-wrap) table { overflow-wrap: normal; }
+:is(.sdlc-tasks-table, .dashboard-table-wrap, .rm-table-wrap) td { max-width: 42ch; overflow-wrap: break-word; }
+.team-admin-item-head, .team-admin-actions { flex-wrap: wrap; }
+.team-admin-item-title { flex: 1 1 130px; }
+.team-admin-actions { max-width: 100%; }
+.sdlc-tasks-table :is(td, th) { text-align: start; }
+.rm-meta, .rm-git-panel dl { grid-template-columns: minmax(0, max-content) minmax(0, 1fr); }
+.rm-form-row { grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); }
+.rm-check { white-space: normal; max-width: 100%; }
+.rm-search { min-width: 0; }
+.sdlc-stage-card, .sdlc-stage-group, .sdlc-pipeline-stage { min-width: 0; }
+.sdlc-stage-header, .sdlc-task-header, .sdlc-task-meta, .sdlc-intervention-header,
+.sdlc-agent-panel-header, .sdlc-selected-stages li, .sdlc-gitlab-heading,
+.sdlc-project-detail, .sdlc-task-actions { flex-wrap: wrap; }
+.sdlc-projects-header-actions { margin-top: 12px; }
+.sdlc-projects-header-actions > label { min-width: 0; max-width: 100%; }
+.sdlc-project-details { grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); }
+@media (max-width: 1360px) {
+  .sdlc-stats-grid, .dashboard-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .dashboard-stats, .sdlc-stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .dashboard-stats article, .sdlc-stat-card { padding: 12px; gap: 8px; }
+  .sdlc-filters .sdlc-search { max-width: none; }
+  .sdlc-filters, .sdlc-filter-group { gap: 8px; }
+  .sdlc-tab, .sdlc-agent-tab { padding-inline: 12px; }
+  .rm-meta, .rm-git-panel dl { grid-template-columns: minmax(0, 1fr); }
+  .dashboard-board { grid-template-columns: repeat(4, min(82%, 280px)); scroll-snap-type: inline proximity; }
+  .dashboard-lane { min-width: 0; scroll-snap-align: start; }
+  .team-admin-team-name { flex-wrap: wrap; }
+  .team-admin-grid { grid-template-columns: minmax(0, 1fr); }
+  .team-admin-heading-actions .sdlc-btn, .page-heading-actions .sdlc-btn { flex: 1 1 130px; }
+  .sdlc-project-actions .sdlc-action-btn, .rm-title-actions > button { flex: 1 1 115px; justify-content: center; }
+}
+@media (max-width: 480px) {
+  .dashboard-page, .sdlc-dashboard, .create-task-page, .team-admin-page { padding: 14px 10px 32px; }
+  .page-hero, .team-admin-hero { padding: 14px; gap: 12px; margin-bottom: 14px; }
+  .team-admin-heading { margin-bottom: 0; }
+  .page-hero-main h1, .team-admin-heading h1 { font-size: 20px; }
+  .page-hero-main p, .team-admin-hero-main p { font-size: 13px; }
+  .dashboard-stats article, .sdlc-stat-card { flex-direction: column; align-items: flex-start; }
+  .dashboard-stats svg, .sdlc-stat-card > svg { width: 30px; height: 30px; padding: 6px; }
+  .team-admin-card, .team-admin-item, .sdlc-project-card, .role-editor, .dashboard-roles article { padding: 12px; }
+  .sdlc-filter-group select, .rm-filters select { flex-basis: 100%; }
+  .sdlc-project-actions .sdlc-action-btn { white-space: normal; }
+  .create-task-done dl, .sdlc-agent-suggest-input { grid-template-columns: minmax(0, 1fr); }
+  .sdlc-agent-panel-body, .sdlc-gitlab-panel, .sdlc-gitlab-heading { padding: 10px; }
+  .team-admin-login .sdlc-form-row .sdlc-btn { height: auto; min-height: 44px; white-space: normal; }
+  .sdlc-projects-header-actions > .sdlc-btn { width: 100%; }
+  .rm-card-title, .sdlc-review-row { align-items: flex-start; }
+  .sdlc-review-row { padding: 10px; gap: 6px; }
+}
+
+/* Dialogs use the visible viewport, including short landscape windows. */
+.sdlc-modal-overlay {
+  --dialog-space: clamp(8px, 2.5vmin, 20px);
+  padding: var(--dialog-space);
+}
+.sdlc-modal-overlay > [role=dialog] {
+  min-width: 0;
+  max-width: 100%;
+  max-height: calc(100dvh - 2 * var(--dialog-space));
+  overscroll-behavior: contain;
+}
+.sdlc-form-header { gap: 10px; }
+.sdlc-form-close { flex: none; min-width: 40px; min-height: 40px; }
+.sdlc-wizard-steps { margin-bottom: 8px; }
+.sdlc-wizard-step { flex: 1; padding-inline: 8px; justify-content: center; }
+.sdlc-wizard-step span { min-width: 0; }
+.sdlc-modal-overlay .sdlc-form-header { margin-bottom: 0; }
+.sdlc-wizard-nav .sdlc-btn { flex: 0 1 auto; }
+.create-task-page-chat { height: calc(100dvh - 64px); padding-block: 14px; }
+@media (max-width: 700px), (max-height: 620px) {
+  .create-task-page-chat { height: auto; }
+  .create-task-page-chat .create-task-card { flex: none; overflow: visible; }
+  .create-task-page-chat .create-task-chat { flex: none; max-height: max(180px, 48dvh); }
+  .sdlc-modal-overlay :is(.sdlc-form-header, .sdlc-form-body, .sdlc-form-actions) { padding: 12px; }
+  .sdlc-modal-overlay .sdlc-wizard-nav { padding: 10px 0 0; }
+  .sdlc-wizard-step { min-height: 46px; gap: 4px; padding: 6px 2px; flex-direction: column; font-size: 11px; text-align: center; }
+  .sdlc-wizard-step:not(.active) span { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+  .sdlc-wizard-step.active { flex: 2; }
+  .sdlc-form-actions .sdlc-btn, .sdlc-wizard-nav .sdlc-btn { flex: 1 1 100px; padding-inline: 10px; }
+  .create-task-card, .create-task-page-chat .create-task-card { padding: 14px; }
+  .create-task-steps { gap: 5px; }
+  .create-task-steps li { padding: 5px 8px; }
+  .create-task-chat article { max-width: 95%; }
+  .create-task-chat-form .create-task-submit { padding-inline: 12px; }
+  .create-task-chat-form textarea { min-width: 0; }
+  .ai-project-config, .ai-stages-config, .ai-stage-config, .ai-stage-header, .ai-provider-tab { padding: 12px; }
+  .ai-stage-header, .ai-model-selector { flex-wrap: wrap; }
+  .ai-stage-title, .ai-model-selector select, .stage-name { min-width: 0; }
+  .prep-heading { flex-wrap: wrap; }
+}
+@media (max-height: 520px) {
+  .sdlc-modal-overlay :is(.sdlc-form-header, .sdlc-form-actions, .sdlc-wizard-nav) { position: static; }
+  .sdlc-modal-overlay .sdlc-task-detail-modal { display: block; overflow-y: auto; }
+  .sdlc-dashboard > .prep-console { position: static; width: 100%; }
+}
+@media (pointer: coarse) {
+  :is(.sdlc-action-btn, .rm-btn, .team-admin-actions button, .create-task-secondary, .create-task-submit,
+    .branch-controls button, .profile-picker button, .sdlc-form-group select) { min-height: 42px; }
+  .radix-themes :is(input:not([type=checkbox],[type=radio]), textarea, select):focus { font-size: 16px; }
+}

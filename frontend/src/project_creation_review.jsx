@@ -324,7 +324,8 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         
         .review-data {
           display: grid;
-          grid-template-columns: auto 1fr;
+          grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
+          overflow-wrap: anywhere;
           gap: 8px 16px;
           margin: 0;
         }
@@ -337,6 +338,11 @@ export default function ProjectCreationReview({ specification, onApprove, onEdit
         .review-data dd {
           margin: 0;
           color: #6b7280;
+        }
+
+        @media (max-width: 520px) {
+          .review-data { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+          .review-data dd { margin-bottom: 8px; }
         }
         
         .stage-list {
