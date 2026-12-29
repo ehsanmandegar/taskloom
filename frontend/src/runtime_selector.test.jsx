@@ -165,4 +165,36 @@ describe('RuntimeSelector', () => {
       expect(ollamaRadio.checked).toBe(true);
     });
   });
+
+  it('should show backend error and configuration statuses accurately', async () => {
+    ExecutionAPI.getRuntimes.mockResolvedValueOnce({
+      runtimes: [
+        {
+          id: 'ollama',
+          name: 'Ollama API',
+          status: 'error',
+          version: 'unknown',
+          supported_providers: ['ollama'],
+          error: 'Cannot connect to Ollama at http://localhost:11434'
+        },
+        {
+          id: 'codex',
+          name: 'Codex CLI',
+          status: 'not_configured',
+          version: '',
+          supported_providers: ['openai'],
+          error: null
+        }
+      ]
+    });
+
+    render(<RuntimeSelector value=ollama onChange={() => {}} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('خطا')).toBeTruthy();
+      expect(screen.getByText('پیکربندی نشده')).toBeTruthy();
+      expect(screen.getByText(/Cannot connect to Ollama/)).toBeTruthy();
+    });
+    expect(screen.queryByText(/unknown/i)).toBeNull();
+  });
 });

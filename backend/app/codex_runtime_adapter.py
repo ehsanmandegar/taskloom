@@ -7,6 +7,7 @@ isolating all Codex-specific logic from the SDLC orchestrator.
 
 import asyncio
 import os
+import re
 import shutil
 import time
 from pathlib import Path
@@ -72,6 +73,8 @@ class CodexRuntimeAdapter(RuntimeAdapter):
     - Sandbox mode (limited file access)
     """
     
+    _VERSION_TIMEOUT_SECONDS = 2
+
     def __init__(self):
         self._executable = "codex"
         self._cached_version: Optional[str] = None
@@ -88,7 +91,12 @@ class CodexRuntimeAdapter(RuntimeAdapter):
     # ========== Availability ==========
     
     async def get_info(self) -> RuntimeInfo:
-        """Get complete Codex CLI information and status."""
+        """Get complete Codex CLI information and status.
+
+        An installed CLI is available on its own. Codex App Server account
+        information is optional: it is not read here, so a slow or failing
+        app-server neither downgrades the status nor delays the response.
+        """
         executable_path = shutil.which(self._executable)
         
         if not executable_path:
@@ -106,27 +114,15 @@ class CodexRuntimeAdapter(RuntimeAdapter):
                 }
             )
         
-        # Get version
         version = await self._get_version_internal()
-        
-        # Check account status
-        try:
-            account = await codex_account_status(timeout=10)
-            self._cached_account = account
-            
-            status = RuntimeStatus.available
-            error_msg = ""
-        except Exception as exc:
-            status = RuntimeStatus.not_configured
-            error_msg = str(exc)
         
         return RuntimeInfo(
             runtime_id=self.runtime_id(),
             display_name=self.display_name(),
-            status=status,
+            status=RuntimeStatus.available,
             version=version,
             executable_path=executable_path,
-            error_message=error_msg,
+            error_message="",
             supported_providers=["openai"],
             capabilities={
                 "streaming": True,
@@ -138,20 +134,8 @@ class CodexRuntimeAdapter(RuntimeAdapter):
         )
     
     async def is_available(self) -> bool:
-        """Quick check if Codex is available."""
-        if not shutil.which(self._executable):
-            return False
-        
-        # If we have cached account info, trust it
-        if self._cached_account:
-            return True
-        
-        # Otherwise do a quick check
-        try:
-            await codex_account_status(timeout=5)
-            return True
-        except Exception:
-            return False
+        """Quick check if Codex is available: an installed CLI is enough."""
+        return shutil.which(self._executable) is not None
     
     async def get_version(self) -> str:
         """Get Codex CLI version."""
@@ -165,13 +149,15 @@ class CodexRuntimeAdapter(RuntimeAdapter):
             code, output = await command(
                 [self._executable, "--version"],
                 Path.cwd(),
-                timeout=10
+                timeout=self._VERSION_TIMEOUT_SECONDS
             )
             if code == 0:
-                # Output format: "2.1.0" or "codex version 2.1.0"
-                version = output.strip().split()[-1]
-                self._cached_version = version
-                return version
+                # Output format: "0.179.0" or "codex-cli 0.179.0"; warnings on
+                # stderr are merged into output, so pick the version pattern.
+                match = re.search(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", output)
+                if match:
+                    self._cached_version = match.group(0)
+                    return self._cached_version
         except Exception:
             pass
         return "unknown"

@@ -1,6 +1,11 @@
 import { t } from './i18n';
 import React, { useState, useEffect } from 'react';
 import { ExecutionAPI } from './api_client.js';
+import {
+  displayableRuntimeVersion,
+  runtimeStatusColors,
+  runtimeStatusLabelKey,
+} from './runtime_status_map.js';
 
 /**
  * Runtime Selector Component
@@ -48,22 +53,16 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
   }
 
   function getStatusBadge(runtime) {
-    const statusColors = {
-      available: '#10b981',
-      not_installed: '#ef4444',
-      unavailable: '#f59e0b'
-    };
-    const color = statusColors[runtime.status] || '#6b7280';
+    const badgeColors = runtimeStatusColors(runtime.status).badge;
     return (
       <span style={{
         fontSize: '10px',
         padding: '2px 6px',
         borderRadius: '4px',
-        background: color,
-        color: '#fff',
+        ...badgeColors,
         fontWeight: 600
       }}>
-        {runtime.status === 'available' ? t('runtime_available') : runtime.status === 'not_installed' ? t('runtime_not_installed') : t('runtime_unavailable')}
+        {t(runtimeStatusLabelKey(runtime.status))}
       </span>
     );
   }
@@ -83,12 +82,12 @@ export default function RuntimeSelector({ value, onChange, scope = 'project', di
       }}>
         <div style={{ marginBottom: '4px', fontWeight: 600, color: '#0369a1' }}>{t('runtime_selected_label')} {runtime.name}
         </div>
-        <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>{t('status_colon')} {runtime.status === 'available' ? t('runtime_available') : t('runtime_unavailable')}
+        <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>{t('status_colon')} {t(runtimeStatusLabelKey(runtime.status))}
         </div>
         <div style={{ color: '#0c4a6e', marginBottom: '2px' }}>{t('provider_colon')} {runtime.supported_providers?.join(', ')}
         </div>
-        {runtime.version && (
-          <div style={{ color: '#0c4a6e' }}>{t('version_colon')} {runtime.version}
+        {displayableRuntimeVersion(runtime.version) && (
+          <div style={{ color: '#0c4a6e' }}>{t('version_colon')} {displayableRuntimeVersion(runtime.version)}
           </div>
         )}
         {runtime.error && (
