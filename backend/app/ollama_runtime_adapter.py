@@ -61,92 +61,93 @@ class OllamaRuntimeAdapter(RuntimeAdapter):
     
     # ========== Availability ==========
     
+    _STATUS_TIMEOUT_SECONDS = 2.0
+
     async def get_info(self) -> RuntimeInfo:
-        """Get complete Ollama API information and status."""
+        """Get complete Ollama API information and status.
+
+        Ollama is only available when its HTTP API actually answers; an
+        unreachable server is reported as an error with a clear message instead
+        of an available runtime with an unknown version.
+        """
         try:
-            # Try to connect to Ollama API
             version = await self._get_version_internal()
-            models = await self._list_models_internal()
-            
-            return RuntimeInfo(
-                runtime_id=self.runtime_id(),
-                display_name=self.display_name(),
-                status=RuntimeStatus.available,
-                version=version,
-                executable_path=self._base_url,
-                error_message="",
-                supported_providers=["ollama"],
-                capabilities={
-                    "streaming": True,
-                    "session_continuation": False,  # Ollama API is stateless
-                    "tool_calling": True,  # Some models support it
-                    "local_execution": True,
-                    "model_management": True,
-                }
-            )
+        except urllib.error.HTTPError as exc:
+            if exc.code != 404:
+                return self._unreachable_info(exc)
+            # Older Ollama versions may not have /api/version but still answer
+            version = "unknown"
         except Exception as exc:
-            return RuntimeInfo(
-                runtime_id=self.runtime_id(),
-                display_name=self.display_name(),
-                status=RuntimeStatus.error,
-                version="",
-                executable_path=self._base_url,
-                error_message=f"Cannot connect to Ollama at {self._base_url}: {exc}",
-                supported_providers=["ollama"],
-                capabilities={
-                    "streaming": True,
-                    "session_continuation": False,
-                    "tool_calling": True,
-                    "local_execution": True,
-                    "model_management": True,
-                }
-            )
-    
+            return self._unreachable_info(exc)
+
+        await self._list_models_internal()
+        return RuntimeInfo(
+            runtime_id=self.runtime_id(),
+            display_name=self.display_name(),
+            status=RuntimeStatus.available,
+            version=version,
+            executable_path=self._base_url,
+            error_message="",
+            supported_providers=["ollama"],
+            capabilities=self._capabilities()
+        )
+
+    def _unreachable_info(self, exc: Exception) -> RuntimeInfo:
+        return RuntimeInfo(
+            runtime_id=self.runtime_id(),
+            display_name=self.display_name(),
+            status=RuntimeStatus.error,
+            version="",
+            executable_path=self._base_url,
+            error_message=f"Cannot connect to Ollama at {self._base_url}: {exc}",
+            supported_providers=["ollama"],
+            capabilities=self._capabilities()
+        )
+
+    def _capabilities(self) -> dict:
+        return {
+            "streaming": True,
+            "session_continuation": False,  # Ollama API is stateless
+            "tool_calling": True,  # Some models support it
+            "local_execution": True,
+            "model_management": True,
+        }
+
     async def is_available(self) -> bool:
         """Quick check if Ollama is available."""
         try:
-            req = urllib.request.Request(
-                f"{self._base_url}/api/tags",
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=5):
-                return True
+            await self._get_json("/api/tags")
+            return True
         except Exception:
             return False
-    
+
     async def get_version(self) -> str:
-        """Get Ollama version."""
+        """Get Ollama version. Raises when the Ollama API is unreachable."""
         return await self._get_version_internal()
-    
+
     async def _get_version_internal(self) -> str:
-        """Internal version detection."""
-        try:
-            req = urllib.request.Request(
-                f"{self._base_url}/api/version",
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read())
-                return data.get("version", "unknown")
-        except Exception:
-            # Older Ollama versions may not have /api/version
-            return "unknown"
-    
+        """Internal version detection. Raises when the Ollama API is unreachable."""
+        data = await self._get_json("/api/version")
+        return data.get("version", "unknown")
+
     async def _list_models_internal(self) -> list[str]:
         """Internal model list discovery."""
         try:
-            req = urllib.request.Request(
-                f"{self._base_url}/api/tags",
-                method="GET",
-            )
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data = json.loads(resp.read())
-                models_data = data.get("models", [])
-                models = [model["name"] for model in models_data]
-                self._cached_models = models
-                return models
+            data = await self._get_json("/api/tags")
+            models = [model["name"] for model in data.get("models", [])]
+            self._cached_models = models
+            return models
         except Exception:
             return []
+
+    async def _get_json(self, path: str) -> dict:
+        """GET a JSON document from Ollama without blocking the event loop."""
+        return await asyncio.to_thread(self._get_json_sync, path, self._STATUS_TIMEOUT_SECONDS)
+
+    def _get_json_sync(self, path: str, timeout: float) -> dict:
+        request = urllib.request.Request(f"{self._base_url}{path}", method="GET")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return json.loads(response.read())
     
     # ========== Configuration ==========
     

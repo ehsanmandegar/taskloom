@@ -184,4 +184,55 @@ describe('RuntimeStatus', () => {
     // Will work in real browser environment
     expect(true).toBe(true);
   });
+
+  it('should show error status and backend error message', async () => {
+    ExecutionAPI.getRuntimes.mockResolvedValueOnce({
+      runtimes: [
+        {
+          id: 'ollama',
+          name: 'Ollama API',
+          status: 'error',
+          version: '',
+          error: 'Cannot connect to Ollama at http://localhost:11434'
+        },
+        {
+          id: 'codex',
+          name: 'Codex CLI',
+          status: 'available',
+          version: '0.179.0',
+          error: null
+        }
+      ]
+    });
+
+    render(<RuntimeStatus autoRefresh={false} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('خطا')).toBeTruthy();
+      expect(screen.getByText('Cannot connect to Ollama at http://localhost:11434')).toBeTruthy();
+      expect(screen.getByText('موجود')).toBeTruthy();
+    });
+  });
+
+  it('should hide the unknown version placeholder', async () => {
+    ExecutionAPI.getRuntimes.mockResolvedValueOnce({
+      runtimes: [
+        {
+          id: 'codex',
+          name: 'Codex CLI',
+          status: 'available',
+          version: 'unknown',
+          error: null
+        }
+      ]
+    });
+
+    render(<RuntimeStatus autoRefresh={false} />);
+
+    await waitFor(() => {
+      expect(screen.getByText('Codex CLI')).toBeTruthy();
+      expect(screen.getByText('موجود')).toBeTruthy();
+    });
+    expect(screen.queryByText(/unknown/i)).toBeNull();
+  });
 });

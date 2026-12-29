@@ -2,6 +2,12 @@ import { t, tf, getLanguage } from './i18n';
 import React, { useState, useEffect, useRef } from 'react';
 import { ExecutionAPI } from './api_client.js';
 import { ModalShell } from './ui.jsx';
+import {
+  displayableRuntimeVersion,
+  runtimeStatusColors,
+  runtimeStatusIcon,
+  runtimeStatusLabelKey,
+} from './runtime_status_map.js';
 
 /**
  * Runtime Status Component
@@ -49,32 +55,6 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
     }
   }
 
-  function getStatusIcon(status) {
-    switch (status) {
-      case 'available':
-        return '✅';
-      case 'not_installed':
-        return '❌';
-      case 'unavailable':
-        return '⚠️';
-      default:
-        return '❓';
-    }
-  }
-
-  function getStatusText(status) {
-    switch (status) {
-      case 'available':
-        return t('runtime_available');
-      case 'not_installed':
-        return t('runtime_not_installed');
-      case 'unavailable':
-        return t('runtime_unavailable');
-      default:
-        return t('unknown');
-    }
-  }
-
   function getAvailableCount() {
     return runtimes.filter(r => r.status === 'available').length;
   }
@@ -100,7 +80,7 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
         onClick={() => setShowModal(true)}
         >
           <span style={{ marginLeft: '4px' }}>
-            {runtimes.map(r => getStatusIcon(r.status)).join('')}
+            {runtimes.map(r => runtimeStatusIcon(r.status)).join('')}
           </span>
           <span style={{ fontWeight: 600 }}>
             {availableCount}/{totalCount}
@@ -201,13 +181,12 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                           padding: '12px',
                           marginBottom: '8px',
                           borderRadius: '8px',
-                          background: runtime.status === 'available' ? '#f0fdf4' : '#fef2f2',
-                          border: `1px solid ${runtime.status === 'available' ? '#bbf7d0' : '#fecaca'}`
+                          ...runtimeStatusColors(runtime.status).row,
                         }}
                       >
                         <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                           <span style={{ fontSize: '20px', marginLeft: '12px' }}>
-                            {getStatusIcon(runtime.status)}
+                            {runtimeStatusIcon(runtime.status)}
                           </span>
                           <div>
                             <div style={{ 
@@ -218,8 +197,13 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                             }}>
                               {runtime.name}
                             </div>
-                            {runtime.version && (
-                              <div style={{ fontSize: '11px', color: '#6b7280' }}>{t('release')} {runtime.version}
+                            {displayableRuntimeVersion(runtime.version) && (
+                              <div style={{ fontSize: '11px', color: '#6b7280' }}>{t('release')} {displayableRuntimeVersion(runtime.version)}
+                              </div>
+                            )}
+                            {runtime.error && (
+                              <div style={{ fontSize: '11px', color: '#b91c1c', marginTop: '2px' }}>
+                                {runtime.error}
                               </div>
                             )}
                             {runtime.supported_providers && runtime.supported_providers.length > 0 && (
@@ -233,12 +217,11 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                           fontSize: '11px',
                           padding: '4px 10px',
                           borderRadius: '6px',
-                          background: runtime.status === 'available' ? '#22c55e' : runtime.status === 'not_installed' ? '#ef4444' : '#f59e0b',
-                          color: '#fff',
+                          ...runtimeStatusColors(runtime.status).badge,
                           fontWeight: 700,
                           whiteSpace: 'nowrap'
                         }}>
-                          {getStatusText(runtime.status)}
+                          {t(runtimeStatusLabelKey(runtime.status))}
                         </div>
                       </div>
                     ))}
@@ -351,15 +334,18 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
             >
               <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
                 <span style={{ fontSize: '16px', marginLeft: '8px' }}>
-                  {getStatusIcon(runtime.status)}
+                  {runtimeStatusIcon(runtime.status)}
                 </span>
                 <div>
                   <div style={{ fontSize: '12px', fontWeight: 500, color: '#111827' }}>
                     {runtime.name}
                   </div>
-                  {runtime.version && (
-                    <div style={{ fontSize: '10px', color: '#6b7280' }}>{t('release')} {runtime.version}
+                  {displayableRuntimeVersion(runtime.version) && (
+                    <div style={{ fontSize: '10px', color: '#6b7280' }}>{t('release')} {displayableRuntimeVersion(runtime.version)}
                     </div>
+                  )}
+                  {runtime.error && (
+                    <div style={{ fontSize: '10px', color: '#b91c1c' }}>{runtime.error}</div>
                   )}
                 </div>
               </div>
@@ -367,11 +353,10 @@ export default function RuntimeStatus({ autoRefresh = true, refreshInterval = 30
                 fontSize: '11px',
                 padding: '2px 8px',
                 borderRadius: '4px',
-                background: runtime.status === 'available' ? '#d1fae5' : '#fee2e2',
-                color: runtime.status === 'available' ? '#065f46' : '#dc2626',
+                ...runtimeStatusColors(runtime.status).pill,
                 fontWeight: 600
               }}>
-                {getStatusText(runtime.status)}
+                {t(runtimeStatusLabelKey(runtime.status))}
               </div>
             </div>
           ))}

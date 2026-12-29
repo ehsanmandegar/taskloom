@@ -143,6 +143,25 @@ runtimes = runtime_registry.find_runtimes_for_provider("ollama")
 - **Status:** ✅ Complete
 - **Note:** Returns text only (requires coding agent wrapper)
 
+### Runtime status semantics
+
+- `get_info()` never reports `available` for a runtime that cannot be reached.
+  `OllamaRuntimeAdapter` probes `/api/version` with a short timeout and returns
+  `RuntimeStatus.error` with the connection message when Ollama does not answer;
+  `get_version()` raises that error instead of returning `unknown`.
+- `CodexRuntimeAdapter` reports `available` as soon as the CLI is installed and its
+  version is probed. Codex App Server account information is optional and is not
+  read while computing the runtime status, so a slow or failing app-server neither
+  turns `available` into `not_configured` nor delays the response.
+- `RuntimeRegistry.get_all_info()` (used by `GET /api/execution/runtimes`) probes
+  all adapters concurrently with a per-adapter timeout and caches the result for
+  five seconds. The response schema is unchanged.
+- The runtime status panel and runtime selector share
+  `frontend/src/runtime_status_map.js` for status labels, icons, and tones, so
+  `error`, `not_configured`, `version_incompatible`, and `unavailable` render
+  distinctly and backend `error` messages are shown. Placeholder `unknown`
+  versions are omitted from the UI.
+
 ---
 
 ## Data Flow

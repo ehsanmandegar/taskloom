@@ -17,6 +17,8 @@ Usage:
     adapter = await runtime_registry.get_first_available()
 """
 
+import asyncio
+import time
 from typing import Optional
 
 from .runtime_adapter import RuntimeAdapter, RuntimeInfo, RuntimeStatus
@@ -37,8 +39,13 @@ class RuntimeRegistry:
     and provides methods for discovery, validation, and selection.
     """
     
+    _INFO_TIMEOUT_SECONDS = 5.0
+    _INFO_CACHE_TTL_SECONDS = 5.0
+    
     def __init__(self):
         self._adapters: dict[str, RuntimeAdapter] = {}
+        self._info_cache: Optional[list[RuntimeInfo]] = None
+        self._info_cache_at: float = 0.0
         self._initialize_default_runtimes()
     
     def _initialize_default_runtimes(self):
@@ -62,6 +69,12 @@ class RuntimeRegistry:
         if runtime_id in self._adapters:
             raise ValueError(f"Runtime '{runtime_id}' is already registered")
         self._adapters[runtime_id] = adapter
+        self.clear_info_cache()
+    
+    def clear_info_cache(self):
+        """Drop cached RuntimeInfo so the next get_all_info() probes again."""
+        self._info_cache = None
+        self._info_cache_at = 0.0
     
     def get(self, runtime_id: str) -> Optional[RuntimeAdapter]:
         """
@@ -97,14 +110,45 @@ class RuntimeRegistry:
         """
         Get information about all registered Runtimes.
         
+        Adapters are probed concurrently with a per-adapter timeout, and the
+        result is cached briefly so status pages stay responsive.
+        
         Returns:
             list[RuntimeInfo]: Information for all Runtimes
         """
-        infos = []
-        for adapter in self._adapters.values():
-            info = await adapter.get_info()
-            infos.append(info)
-        return infos
+        if (
+            self._info_cache is not None
+            and time.monotonic() - self._info_cache_at < self._INFO_CACHE_TTL_SECONDS
+        ):
+            return list(self._info_cache)
+        
+        infos = await asyncio.gather(
+            *(self._get_adapter_info(adapter) for adapter in self._adapters.values())
+        )
+        self._info_cache = list(infos)
+        self._info_cache_at = time.monotonic()
+        return list(infos)
+    
+    async def _get_adapter_info(self, adapter: RuntimeAdapter) -> RuntimeInfo:
+        """Probe one adapter without letting a failure or hang affect the others."""
+        try:
+            return await asyncio.wait_for(adapter.get_info(), timeout=self._INFO_TIMEOUT_SECONDS)
+        except asyncio.TimeoutError:
+            return self._error_info(
+                adapter,
+                f"Timed out after {self._INFO_TIMEOUT_SECONDS:g}s while checking runtime status",
+            )
+        except Exception as exc:
+            return self._error_info(adapter, str(exc))
+    
+    @staticmethod
+    def _error_info(adapter: RuntimeAdapter, message: str) -> RuntimeInfo:
+        return RuntimeInfo(
+            runtime_id=adapter.runtime_id(),
+            display_name=adapter.display_name(),
+            status=RuntimeStatus.error,
+            error_message=message or f"Failed to check runtime {adapter.runtime_id()}",
+        )
     
     async def get_available_runtimes(self) -> list[RuntimeAdapter]:
         """
