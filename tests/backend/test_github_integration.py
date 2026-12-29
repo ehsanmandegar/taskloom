@@ -42,3 +42,31 @@ def test_shared_github_connection_and_stage_token_precedence(tmp_path, monkeypat
     assert client.delete(endpoint, headers=headers).json() == {"username": "", "token_saved": False}
     assert manager.github_token("github-test", "backend") == ""
     assert manager.github_token("github-test", "frontend") == "stage-token"
+
+def test_release_token_uses_the_shared_github_token_for_a_monorepo(tmp_path, monkeypatch):
+    import asyncio
+
+    from backend.app.models import MonorepoConfig, RepositoryMode, RepositoryStrategy
+
+    manager = SDLCProjectManager(tmp_path / "projects")
+    monkeypatch.setattr(main, "sdlc_project_manager", manager)
+
+    async def github_api(method, path, token):
+        return (200, {"login": "octocat"}) if token == "shared-test-token" else (401, {})
+
+    monkeypatch.setattr(github_integration, "github_api", github_api)
+    asyncio.run(github_integration.connect(manager.secrets, "shared-test-token"))
+
+    repository_root = tmp_path / "workspace" / "shop"
+    manager.save_project(SDLCProjectConfig(
+        id="shop", name="Shop",
+        repository_strategy=RepositoryStrategy.monorepo,
+        monorepo=MonorepoConfig(
+            repository=RepositoryConfig(mode=RepositoryMode.existing, url="https://github.com/octocat/shop"),
+            workspace_root=str(repository_root),
+        ),
+        agents={"analysis": AgentConfig(), "backend": AgentConfig()},
+    ))
+
+    assert main.release_token(str(repository_root)) == "shared-test-token"
+    assert main.release_token(str(tmp_path / "elsewhere")) is None

@@ -245,6 +245,48 @@ def test_codex_profile_survives_reload_and_distinguishes_same_model(tmp_path, mo
         effort = "high" if stage == "analysis" else "medium"
         assert args[args.index("-c") + 1] == f'model_reasoning_effort="{effort}"'
 
+
+def test_aifa_telegram_variant_uses_existing_profile_until_installed(tmp_path, monkeypatch, fake_agent):
+    from backend.app.codex_runtime_adapter import CodexRuntimeAdapter
+    from backend.app.execution_combos import codex_profile_entries
+    from backend.app.models import ProjectAISettings
+    from backend.app.runtime_adapter import ExecutionConfig
+
+    home = tmp_path / "codex"
+    home.mkdir()
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    model = "AIFA-asr-telegram"
+    name = "aifa-asr-telegram"
+    base = home / "aifa.config.toml"
+    settings = 'model = "developer-model"\nmodel_provider = "company"\nmodel_reasoning_effort = "high"\n'
+    base.write_text(settings.replace("company", "other"))
+    assert [row["profile"] for row in codex_profile_entries()] == ["aifa"]
+    base.write_text(settings)
+    cfg, agent = project(tmp_path)
+    cfg.ai_settings = ProjectAISettings(default_provider="codex", default_model=model, codex_profile=name)
+    calls = fake_agent(report(status="completed", summary="OK"))
+
+    async def isolated_workdir(task, workdir, *args, **kwargs):
+        return workdir
+
+    monkeypatch.setattr(sdlc_runner, "task_workdir", isolated_workdir)
+    for expected in ("aifa", name):
+        if expected == name:
+            (home / f"{name}.config.toml").write_text(settings.replace("developer-model", model))
+        assert [p["profile"] for p in codex_profile_entries() if p["model"] == model] == [name]
+        runner, selected = sdlc_runner.resolve_project_runner(agent, cfg, "backend")
+        asyncio.run(sdlc_runner.run_cli_stage("backend", make_task(), cfg, agent, runner, model_name=selected))
+        args = calls["args"]
+        assert args[args.index("-p") + 1] == expected
+        assert args[args.index("--model") + 1] == model
+
+        config = ExecutionConfig(workdir=tmp_path, prompt="test", provider="company", model=model, tools=[])
+        args = CodexRuntimeAdapter()._build_command(config)
+        assert args[args.index("-p") + 1] == expected
+        if expected == "aifa":
+            assert args[args.index("-m") + 1] == model
+
+
 def test_task_model_override_retries_and_reset(tmp_path, monkeypatch):
     from backend.app.models import ProjectAISettings, StageProviderConfig
 

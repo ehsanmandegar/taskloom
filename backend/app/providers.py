@@ -445,7 +445,11 @@ class AvalaProvider(ProviderInterface):
         self._adapter = None
     
     def _get_adapter(self):
-        """Lazy load the AVALAI runtime adapter"""
+        """Do not cache a user's API key or model list on the global provider."""
+        from .personal_credentials import ai_key
+        if key := ai_key("avalai"):
+            from .avalai_runtime_adapter import AvalaRuntimeAdapter
+            return AvalaRuntimeAdapter(api_key=key)
         if self._adapter is None:
             from .avalai_runtime_adapter import AvalaRuntimeAdapter
             self._adapter = AvalaRuntimeAdapter()

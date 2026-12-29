@@ -165,6 +165,7 @@ export default function AgentSettingsFields({ api, project, stage, label, repo, 
             {t('agent_start_after_prepare')}
           </label>
         )}
+        <small>{t('run_port_help')}</small>
         {previewPanel('run_command')}
       </div>
       <div className="sdlc-form-group">{input('system_prompt')}{previewPanel('system_prompt')}</div>

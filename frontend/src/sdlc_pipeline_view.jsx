@@ -1,125 +1,96 @@
-import React from 'react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import React, { useId, useState } from 'react';
+import { CheckCircle, Circle, Clock, PlayCircle, XCircle } from 'lucide-react';
 import { useTranslation } from './translation_context';
-import { pipelineStatus } from './workflow_stages.js';
+import { PIPELINE_COLUMNS } from './workflow_stages.js';
+import { stageLabel } from './sdlc_automation.js';
+import './sdlc_pipeline_view.css';
 
-/**
- * SDLC Pipeline View Component
- * Shows tasks organized by their current stage
- */
-export default function SDLCPipelineView({ 
-  tasks, 
-  sdlcStages, 
-  agentTypes,
-  stageCursor,
-  onStageCursorChange,
-  onTaskClick 
-}) {
-  const { t, direction, language, formatNumber } = useTranslation();
-  
-  // Group tasks by stage
-  const tasksByStage = {};
-  sdlcStages.forEach(stage => {
-    tasksByStage[stage.id] = tasks.filter(task => pipelineStatus(task) === stage.id);
-  });
+const icons = { new: Circle, active: PlayCircle, waiting: Clock, complete: CheckCircle, failed: XCircle };
 
-  function navigateStage(stageId, delta) {
-    const stageTasks = tasksByStage[stageId];
-    if (!stageTasks.length) return;
-    
-    const currentIndex = stageTasks.findIndex(t => t.id === stageCursor[stageId]);
-    const nextIndex = currentIndex === -1 ? 0 : (currentIndex + delta + stageTasks.length) % stageTasks.length;
-    
-    onStageCursorChange({ ...stageCursor, [stageId]: stageTasks[nextIndex].id });
-  }
+export default function SDLCPipelineView({ rows, catalog, renderGroup }) {
+  const { t, formatNumber } = useTranslation();
+  const [selection, setSelection] = useState(null);
+  const detailId = useId();
+  const total = rows.reduce((sum, row) => sum + row.total, 0);
+  const totals = PIPELINE_COLUMNS.map((_, index) =>
+    rows.reduce((sum, row) => sum + row.cells[index].tasks.length, 0));
 
   return (
-    <div className="sdlc-pipeline">
-      <div className="sdlc-pipeline-header">
-        <h2>{t('sdlc_pipeline')}</h2>
-        <p>{t('tasks_by_stage')}</p>
-      </div>
-      
-      <div className="sdlc-pipeline-stages">
-        {sdlcStages.map(stage => {
-          const stageTasks = tasksByStage[stage.id];
-          const visibleTask = stageTasks.find(t => t.id === stageCursor[stage.id]) || stageTasks[0];
-          const taskIndex = visibleTask ? stageTasks.indexOf(visibleTask) : -1;
-          const StageIcon = stage.icon;
+    <div className="pipeline-matrix">
+      <table aria-label={t('tasks_by_stage')}>
+        <thead>
+          <tr>
+            <th scope="col">{t('stage')}</th>
+            <th scope="col">{t('total_tasks')}</th>
+            {PIPELINE_COLUMNS.map(key => {
+              const Icon = icons[key];
+              return (
+                <th scope="col" key={key} data-status={key}>
+                  <span><Icon size={16} aria-hidden="true" />{t('cell_' + key)}</span>
+                </th>
+              );
+            })}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(row => {
+            const name = stageLabel(row.stage, t, catalog);
+            const expanded = selection?.stage === row.stage
+              ? row.cells.filter(cell => cell.tasks.length && (!selection.key || cell.key === selection.key))
+              : [];
 
-          return (
-            <div key={stage.id} className="pipeline-stage">
-              <div className="pipeline-stage-header">
-                <div className="pipeline-stage-icon" style={{background: `var(--${stage.color.replace('bg-', '')})`}}>
-                  <StageIcon size={16} />
-                </div>
-                <div className="pipeline-stage-title">
-                  <h3>{stage.label}</h3>
-                  <span className="pipeline-stage-count">{formatNumber(stageTasks.length)}</span>
-                </div>
-              </div>
-              
-              <div className="pipeline-stage-content">
-                {stageTasks.length === 0 ? (
-                  <div className="pipeline-stage-empty">
-                    {t('no_tasks_in_stage')}
-                  </div>
-                ) : (
-                  <>
-                    <div 
-                      className="pipeline-task-card"
-                      onClick={() => visibleTask && onTaskClick(visibleTask.id)}
-                    >
-                      <div className="pipeline-task-id">{visibleTask.base_task.task_id}</div>
-                      <div className="pipeline-task-title">{visibleTask.title}</div>
-                      {visibleTask.current_agent && (
-                        <div 
-                          className={`pipeline-task-agent ${agentTypes[visibleTask.current_agent]?.color || 'bg-gray-500'}`}
-                        >
-                          {agentTypes[visibleTask.current_agent]?.label || visibleTask.current_agent}
-                        </div>
-                      )}
-                      <div className="pipeline-task-time">
-                        {new Date(visibleTask.created_at).toLocaleString(language === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US', {
-                          year: 'numeric',
-                          month: '2-digit',
-                          day: '2-digit',
-                          hour: '2-digit',
-                          minute: '2-digit'
-                        })}
-                      </div>
-                    </div>
-                    
-                    {stageTasks.length > 1 && (
-                      <div className="pipeline-task-nav">
-                        <button
-                          type="button"
-                          onClick={() => navigateStage(stage.id, -1)}
-                          className="pipeline-nav-btn"
-                          aria-label={t('previous')}
-                        >
-                          {direction === 'rtl' ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
-                        </button>
-                        <span className="pipeline-nav-indicator">
-                          {formatNumber(taskIndex + 1)} / {formatNumber(stageTasks.length)}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => navigateStage(stage.id, 1)}
-                          className="pipeline-nav-btn"
-                          aria-label={t('next')}
-                        >
-                          {direction === 'rtl' ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
-                        </button>
-                      </div>
-                    )}
-                  </>
+            function countCell(count, key = '') {
+              const label = key ? t('cell_' + key) : t('total_tasks');
+              const open = expanded.length > 0 && selection.key === key;
+              return (
+                <td key={key} data-status={key || 'total'} data-label={label}>
+                  {count === 0 ? <span className="pipeline-zero">{formatNumber(0)}</span> : (
+                    <button type="button" className="pipeline-count"
+                      aria-label={`${name} · ${label} · ${formatNumber(count)}`}
+                      aria-expanded={open} aria-controls={open ? detailId : undefined}
+                      onClick={() => setSelection(open ? null : { stage: row.stage, key })}>
+                      {formatNumber(count)}
+                    </button>
+                  )}
+                </td>
+              );
+            }
+
+            return (
+              <React.Fragment key={row.stage}>
+                <tr className={expanded.length ? 'is-expanded' : ''}>
+                  <th scope="row">
+                    {name}
+                    <span className="pipeline-distribution" aria-hidden="true">
+                      {row.cells.map(cell => cell.tasks.length > 0 && (
+                        <span key={cell.key} data-status={cell.key} style={{ flexGrow: cell.tasks.length }} />
+                      ))}
+                    </span>
+                  </th>
+                  {countCell(row.total)}
+                  {row.cells.map(cell => countCell(cell.tasks.length, cell.key))}
+                </tr>
+                {expanded.length > 0 && (
+                  <tr className="pipeline-detail" id={detailId}>
+                    <td colSpan={PIPELINE_COLUMNS.length + 2}>
+                      <div className="sdlc-stage-groups">{expanded.map(renderGroup)}</div>
+                    </td>
+                  </tr>
                 )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              </React.Fragment>
+            );
+          })}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th scope="row">{t('all_stages')}</th>
+            <td data-status="total" data-label={t('total_tasks')}>{formatNumber(total)}</td>
+            {PIPELINE_COLUMNS.map((key, index) => (
+              <td key={key} data-status={key} data-label={t('cell_' + key)}>{formatNumber(totals[index])}</td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
     </div>
   );
 }

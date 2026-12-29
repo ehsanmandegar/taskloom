@@ -335,3 +335,32 @@ def test_split_pipeline_pushes_each_part_before_next_stage(tmp_path, monkeypatch
     assert git(root, "show", "SDLC-1001:button") == "done"
     assert git(root, "show", "SDLC-1001:header") == "done"
     assert git(root, "branch", "--show-current") == "main"
+
+
+def test_jira_worktrees_are_per_stage_in_one_repo(tmp_path):
+    root = make_repo(tmp_path / "shared")
+    task = make_task()
+    task.jira_issue_key = "PODW-202"
+    for stage in ("analysis", "frontend", "backend"):
+        folder = run(sdlc_git.task_workdir(task, root, stage=stage))
+        assert git(folder, "branch", "--show-current") == f"tasks/podw-202-{stage}"
+        assert run(sdlc_git.task_workdir(task, root, stage=stage)) == folder
+    assert len(task.repos) == 3
+    assert git(root, "branch", "--show-current") == "main"
+    with pytest.raises(ValueError):
+        run(sdlc_git.task_workdir(task, root, stage="../escape"))
+
+
+def test_comments_are_saved_only_for_completed_stages(tmp_path, monkeypatch):
+    manager = SDLCTaskManager(data_dir=tmp_path / "tasks")
+    monkeypatch.setattr(main_module, "sdlc_task_manager", manager)
+    monkeypatch.delenv("TASKLOOM_ADMIN_TOKEN", raising=False)
+    task = make_task()
+    run(manager.save_task(task))
+    url = "/api/sdlc/tasks/sdlc-git1/comments"
+    assert client.post(url, json={"stage": "frontend", "body": "Done"}).status_code == 422
+    assert client.post(url, json={"stage": "backend", "body": " "}).status_code == 422
+    response = client.post(url, json={"stage": "backend", "body": "  Verified cart API  "})
+    assert response.status_code == 200, response.text
+    saved = run(manager.load_task("sdlc-git1"))
+    assert [(c.stage, c.body, c.jira) for c in saved.stage_comments] == [("backend", "Verified cart API", False)]

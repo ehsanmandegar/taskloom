@@ -131,12 +131,20 @@ describe('Jira connection box', () => {
 });
 
 describe('New Jira issue target', () => {
-  it('searches Jira projects and shows the project issue types in a select', async () => {
-    api.jiraProjects.mockImplementation(async search => (
-      search === 'pay'
-        ? [{ id: '2', key: 'PAY', name: 'Payments' }]
-        : [{ id: '1', key: 'SHOP', name: 'Shop' }]
-    ));
+  const shop = { id: '1', key: 'SHOP', name: 'Shop' };
+  const payments = { id: '2', key: 'PAY', name: 'Payments' };
+
+  async function openProjectPicker() {
+    await openJiraStep();
+    fireEvent.click(screen.getByRole('radio', { name: 'create_task_jira_no' }));
+    const picker = screen.getByRole('combobox', { name: 'create_task_jira_project' });
+    fireEvent.focus(picker);
+    await screen.findByRole('option', { name: 'SHOP — Shop' });
+    return picker;
+  }
+
+  it('filters the same field immediately by name and submits the selected project and issue type', async () => {
+    api.jiraProjects.mockResolvedValue([shop, payments]);
     api.jiraIssueTypes.mockResolvedValue([
       { id: '1', name: 'Bug', subtask: false },
       { id: '3', name: 'Task', subtask: false },
@@ -144,20 +152,17 @@ describe('New Jira issue target', () => {
     ]);
     api.useNewJiraIssue.mockResolvedValue({ id: 's1', messages: [] });
 
-    await openJiraStep();
-    fireEvent.click(screen.getByRole('radio', { name: 'create_task_jira_no' }));
-    await screen.findByRole('option', { name: 'SHOP — Shop' });
-
+    const picker = await openProjectPicker();
     const issueTypeSelect = screen.getByLabelText('create_task_jira_issue_type');
     expect(issueTypeSelect.tagName).toBe('SELECT');
     expect(issueTypeSelect.disabled).toBe(true);
 
-    fireEvent.change(screen.getByLabelText('create_task_jira_project_search'), { target: { value: 'pay' } });
-    await waitFor(() => expect(screen.getByRole('option', { name: 'PAY — Payments' })).toBeTruthy());
-    await waitFor(() => expect(screen.queryByRole('option', { name: 'SHOP — Shop' })).toBeNull());
-    expect(api.jiraProjects).toHaveBeenLastCalledWith('pay');
-
-    fireEvent.change(screen.getByLabelText('create_task_jira_project'), { target: { value: 'PAY' } });
+    fireEvent.change(picker, { target: { value: 'ments' } });
+    expect(screen.queryByRole('option', { name: 'SHOP — Shop' })).toBeNull();
+    expect(api.jiraIssueTypes).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('option', { name: 'PAY — Payments' }));
+    expect(picker.value).toBe('PAY — Payments');
+    expect(screen.queryByRole('listbox')).toBeNull();
     await waitFor(() => expect(api.jiraIssueTypes).toHaveBeenCalledWith('PAY'));
     await waitFor(() => expect(issueTypeSelect.value).toBe('Task'));
     expect(Array.from(issueTypeSelect.options).map(option => option.value)).toEqual(['Bug', 'Task', 'Sub-task']);
@@ -172,24 +177,42 @@ describe('New Jira issue target', () => {
     }));
   });
 
-  it('keeps the chosen project selectable after the search list no longer contains it', async () => {
-    api.jiraProjects.mockImplementation(async search => (
-      search === 'pay'
-        ? [{ id: '2', key: 'PAY', name: 'Payments' }]
-        : [{ id: '1', key: 'SHOP', name: 'Shop' }]
-    ));
+  it('supports keyboard selection and restores the previous choice on Escape or blur', async () => {
+    api.jiraProjects.mockResolvedValue([payments, shop]);
     api.jiraIssueTypes.mockResolvedValue([{ id: '1', name: 'Bug', subtask: false }]);
-
-    await openJiraStep();
-    fireEvent.click(screen.getByRole('radio', { name: 'create_task_jira_no' }));
-    await screen.findByRole('option', { name: 'SHOP — Shop' });
-    fireEvent.change(screen.getByLabelText('create_task_jira_project'), { target: { value: 'SHOP' } });
+    const picker = await openProjectPicker();
+    fireEvent.keyDown(picker, { key: 'ArrowDown' });
+    fireEvent.keyDown(picker, { key: 'Enter' });
     await waitFor(() => expect(api.jiraIssueTypes).toHaveBeenCalledWith('SHOP'));
+    fireEvent.click(picker);
+    fireEvent.change(picker, { target: { value: 'pay' } });
+    expect(screen.queryByRole('option', { name: 'SHOP — Shop' })).toBeNull();
+    fireEvent.keyDown(picker, { key: 'Escape' });
+    expect(picker.value).toBe('SHOP — Shop');
+    fireEvent.click(picker);
+    fireEvent.change(picker, { target: { value: 'unknown' } });
+    expect(screen.getByText('no_projects')).toBeTruthy();
+    fireEvent.blur(picker);
+    expect(picker.value).toBe('SHOP — Shop');
+    expect(api.jiraProjects).toHaveBeenCalledTimes(1);
+    expect(api.jiraIssueTypes).toHaveBeenCalledTimes(1);
+  });
 
-    fireEvent.change(screen.getByLabelText('create_task_jira_project_search'), { target: { value: 'pay' } });
+  it('searches beyond the initial 200 Jira projects and ignores late replies', async () => {
+    let resolveOld;
+    const rows = Array.from({ length: 199 }, (_, i) => ({ key: `P${i}`, name: `Project ${i}` }));
+    api.jiraProjects.mockResolvedValueOnce([shop, ...rows])
+      .mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }))
+      .mockResolvedValueOnce([payments]);
+    const picker = await openProjectPicker();
+    fireEvent.change(picker, { target: { value: 'old' } });
+    await waitFor(() => expect(api.jiraProjects).toHaveBeenLastCalledWith('old'));
+    fireEvent.change(picker, { target: { value: 'pay' } });
     await screen.findByRole('option', { name: 'PAY — Payments' });
-    expect(screen.getByRole('option', { name: 'SHOP — Shop' })).toBeTruthy();
-    expect(screen.getByLabelText('create_task_jira_project').value).toBe('SHOP');
+    expect(api.jiraProjects).toHaveBeenLastCalledWith('pay');
+    resolveOld([{ key: 'OLD', name: 'Old' }]);
+    await screen.findByRole('option', { name: 'PAY — Payments' });
+    expect(screen.queryByRole('option', { name: 'OLD — Old' })).toBeNull();
   });
 });
 
@@ -373,4 +396,22 @@ it('only requests automatic part pushes when the user checks the review option',
   fireEvent.click(option);
   fireEvent.click(screen.getByRole('button', {name: 'create_task_approve'}));
   await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan', true));
+});
+
+it('lets a developer chat without Jira or task approval and passes the selected profile', async () => {
+  api.projects.mockResolvedValue([{ ...project, can_create_task: false }]);
+  api.combos.mockResolvedValue({ combos: [{ id: 'm', label: 'AIFA', available: true, runtime: 'codex',
+    provider: 'company', model: 'extra', codex_profile: 'aifa' }] });
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', {name: 'Demo'});
+  fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  fireEvent.click(screen.getByRole('button', {name: /create_task_continue/}));
+  await screen.findByLabelText('create_task_runner');
+  expect(api.skipJira).toHaveBeenCalledWith('s1');
+  fireEvent.click(screen.getByRole('button', {name: /create_task_continue/}));
+  await screen.findByPlaceholderText('create_task_chat_placeholder');
+  expect(api.selectRunner).toHaveBeenCalledWith('s1', {
+    runner: 'codex', provider: 'company', model: 'extra', codex_profile: 'aifa',
+  });
+  expect(screen.queryByText('create_task_generate_final')).toBeNull();
 });

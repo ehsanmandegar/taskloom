@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  AUTONOMY_DEFAULTS, EVENT_LABELS, approvalMode, approvalModePatch, autonomySummary, canSendBack, formatDuration, formatPercent, riskTone, withAutonomyDefaults,
+  AUTONOMY_DEFAULTS, EVENT_LABELS, approvalMode, approvalModePatch, autonomySummary, canSendBack, eventMessage, formatDuration, formatPercent, riskTone, withAutonomyDefaults,
 } from './sdlc_automation.js';
+import { t } from './i18n.ts';
 
 test('one approval choice respects server gate precedence for every existing flag combination', () => {
   for (const [stage, required, automatic] of [
@@ -80,4 +81,25 @@ test('older projects get safe autonomy defaults (a human decides everything)', (
   assert.deepEqual({...flow, require_final_human_approval: undefined}, {...AUTONOMY_DEFAULTS, require_final_human_approval: undefined});
   assert.equal(autonomySummary(null), 'هیچ — همهٔ تصمیم‌ها با انسان');
   assert.match(autonomySummary({auto_final_approval: true, auto_approval_max_risk: 'medium', auto_retry_failed_stages: 2}), /تأیید نهایی.*متوسط.*2 تلاش/);
+});
+
+test('timeline messages show created titles and stage names in the active language', () => {
+  const created = {kind: 'created', message: 'Task created: Fix the design', stage: '', actor: 'human'};
+  const createdMessage = eventMessage(created, null, []);
+  assert.match(createdMessage, /Fix the design/);
+  assert.ok(!createdMessage.includes('Task created'));
+  const started = {kind: 'stage_started', message: 'Started analysis', stage: 'analysis', actor: 'analysis'};
+  const startedMessage = eventMessage(started, t, []);
+  assert.ok(!startedMessage.includes('Started'));
+  assert.ok(startedMessage.includes(t('stage_name_analysis')));
+  const awaiting = eventMessage({kind: 'awaiting_handoff', message: 'analysis completed. Select the destination stage.', stage: 'analysis'}, t, []);
+  assert.ok(awaiting.includes(t('stage_name_analysis')) && !awaiting.includes('Select the destination'));
+  const handoff = eventMessage({kind: 'handoff', message: 'analysis \u2192 backend', stage: 'backend'}, t, []);
+  assert.ok(handoff.includes(t('stage_name_analysis')) && handoff.includes(t('stage_name_backend')) && !handoff.includes('analysis'));
+  const human = eventMessage({kind: 'human_response', message: 'agent_unavailable: resume', stage: 'analysis'}, t, []);
+  assert.ok(human.includes(t('sdlc_response_resume')) && !human.includes('agent_unavailable'));
+  const escalated = eventMessage({kind: 'escalated', message: 'Waiting for a human: analysis: agent unavailable', stage: 'analysis'}, t, []);
+  assert.ok(escalated.includes(t('stage_name_analysis')) && !escalated.includes('Waiting for a human'));
+  assert.equal(eventMessage({kind: 'other', message: 'raw server message'}, null, []), 'raw server message');
+  assert.equal(eventMessage(null, null, []), '');
 });

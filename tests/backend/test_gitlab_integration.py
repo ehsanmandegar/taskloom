@@ -170,18 +170,49 @@ def test_gitlab_clone_checks_out_selected_branch_and_preserves_clean_origin(tmp_
 
     async def local_remote(args, cwd, *extra, **kwargs):
         calls.append(args)
-        if "clone" in args:
-            args = [str(remote) if item == URL else item for item in args]
         return await original(args, cwd, *extra, **kwargs)
 
     monkeypatch.setattr(sdlc_git, "command", local_remote)
+    monkeypatch.setattr(gl, "repository_url", lambda url, base: str(remote))
     path = asyncio.run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
     assert git(path, "branch", "--show-current") == "develop"
     clone_call = next(args for args in calls if "clone" in args)
     assert clone_call[clone_call.index("--branch") + 1] == "develop"
-    git(path, "remote", "set-url", "origin", URL)
     assert asyncio.run(sdlc_git.ensure_workspace(project, "backend", TOKEN)) == path
     assert len([args for args in calls if "clone" in args]) == 1
+    assert TOKEN not in (folder / ".git" / "config").read_text(encoding="utf-8")
+
+
+def test_gitlab_existing_repo_gets_missing_taskloom_branches_once(tmp_path, monkeypatch):
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git(seed, "init", "-q", "-b", "main")
+    git(seed, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "--allow-empty", "-m", "seed")
+    git(seed, "push", str(remote), "main")
+    folder = tmp_path / "clone"
+    project = SDLCProjectConfig(id="gitlab-test", name="GitLab", agents={"backend": AgentConfig(repository=RepositoryConfig(
+        provider="gitlab", mode="existing", url=URL, gitlab_url=BASE, default_branch="main", local_path=str(folder)))})
+    original = sdlc_git.command
+    pushes = []
+
+    async def local_remote(args, cwd, *extra, **kwargs):
+        if "push" in args:
+            pushes.append(list(args))
+        return await original(args, cwd, *extra, **kwargs)
+
+    monkeypatch.setattr(sdlc_git, "command", local_remote)
+    monkeypatch.setattr(gl, "repository_url", lambda url, base: str(remote))
+    path = asyncio.run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+
+    assert git(path, "branch", "--show-current") == "main"
+    remote_branches = set(git(path, "branch", "-r", "--format=%(refname:short)").split())
+    assert {"origin/main", "origin/develop", "origin/sandbox"} <= remote_branches
+    assert len(pushes) == 2
+    assert all("--force" not in args and not any(item.startswith("+") for item in args) for args in pushes)
+    assert asyncio.run(sdlc_git.ensure_workspace(project, "backend", TOKEN)) == path
+    assert len(pushes) == 2
     assert TOKEN not in (folder / ".git" / "config").read_text(encoding="utf-8")
 
 

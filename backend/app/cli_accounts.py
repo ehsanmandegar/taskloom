@@ -39,13 +39,16 @@ def require_executor() -> None:
 
 def command_options(provider: str) -> dict:
     home = _user_home.get()
-    if home is None:
+    from .personal_credentials import AI_KEYS, cli_keys
+    overrides = cli_keys(provider)
+    if home is None and not overrides:
         return {}
-    if not config_dir(provider).is_dir():
+    if home is not None and not config_dir(provider).is_dir():
         raise RuntimeError(f"No {provider} configuration for this Taskloom account")
     env = os.environ.copy()
-    for name in ("OPENAI_API_KEY", "CODEX_API_KEY", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN",
-                 "CLAUDE_CODE_OAUTH_TOKEN", "AVALAI_API_KEY"):
+    for name in AI_KEYS.values():
         env.pop(name, None)
-    env.update(CODEX_HOME=str(home / ".codex"), CLAUDE_CONFIG_DIR=str(home / ".claude"))
+    if home is not None:
+        env.update(CODEX_HOME=str(home / ".codex"), CLAUDE_CONFIG_DIR=str(home / ".claude"))
+    env.update(overrides)
     return {"env": env}

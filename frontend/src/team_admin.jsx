@@ -86,9 +86,9 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
     }
   }
 
-  return (
-    <ModalShell label={tf('team_enter_panel_named', activeRole.label)} onClose={gate ? () => {} : onClose}>
-      <form className="team-admin-login" onSubmit={submit}>
+  const label = tf('team_enter_panel_named', activeRole.label);
+  const form = (
+      <form className="team-admin-login" aria-label={label} onSubmit={submit}>
         <div className="team-admin-login-head">
           <span className="team-admin-login-icon"><ActiveIcon size={21}/></span>
           <div>
@@ -109,7 +109,7 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
             );
           })}
         </div>
-        <label>{t('create_task_jira_username')}<input dir="ltr" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required autoFocus />
+        <label>{t('create_task_jira_username')}<input dir="ltr" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required autoFocus={!gate} />
         </label>
         <label>{t('create_task_jira_password')}<input dir="ltr" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required />
         </label>
@@ -119,8 +119,11 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
           {!gate && <button className="sdlc-btn sdlc-btn-secondary" type="button" onClick={onClose}>{t('dialog_cancel_button')}</button>}
         </div>
       </form>
-    </ModalShell>
   );
+
+  // The sign-in page has no underlying workspace to lock or hide.
+  if (gate) return form;
+  return <ModalShell label={label} onClose={onClose}>{form}</ModalShell>;
 }
 
 function AdminItemCard({ title, subtitle, actions, children }) {
@@ -997,6 +1000,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <label>{t('team_role')}<select value={assignmentForm.role_id} onChange={event => setAssignmentForm({ ...assignmentForm, role_id: event.target.value })} required><option value="">{t('team_select_role')}</option>{roles.map(role => <option key={role.id} value={role.id}>{role.name}</option>)}</select></label>
             <label>{t('create_task_step_project')}<select value={assignmentForm.project_id} onChange={event => setAssignmentForm({ ...assignmentForm, project_id: event.target.value, stage_id: '' })}><option value="">{t('team_all_team_projects')}</option>{linkedProjects.map(link => <option key={link.project_id} value={link.project_id}>{projects.find(project => project.id === link.project_id)?.name || link.project_id}</option>)}</select></label>
             <label>{t('dashboard_stage_label')}<select value={assignmentForm.stage_id} onChange={event => setAssignmentForm({ ...assignmentForm, stage_id: event.target.value })}><option value="">{t('all_stages')}</option>{scopeStages.map(stage => <option key={stage.id} value={stage.id}>{stageLabel(stage.id, t, scopeStages)}</option>)}</select></label>
+            <p className="team-admin-hint">{t('team_stage_owner_hint')}</p>
             <button className="sdlc-btn sdlc-btn-primary" disabled={loading}><Plus size={15}/>{t('team_add_scope')}</button>
           </form>
           <div className="team-admin-card">
@@ -1010,7 +1014,9 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
                     {assignment.project_id ? <bdi dir="ltr">{assignment.project_id}</bdi> : <span className="team-admin-muted">{t('team_all')}</span>}
                   </AdminItemField>
                   <AdminItemField label={t('dashboard_stage_label')}>
-                    {assignment.stage_id ? <bdi dir="ltr">{assignment.stage_id}</bdi> : <span className="team-admin-muted">{t('team_all')}</span>}
+                    {assignment.stage_id
+                      ? <><bdi dir="ltr">{assignment.stage_id}</bdi> <span className="team-admin-muted">{t('team_stage_owner_badge')}</span></>
+                      : <span className="team-admin-muted">{t('team_all')}</span>}
                   </AdminItemField>
                 </AdminItemCard>
               ))}

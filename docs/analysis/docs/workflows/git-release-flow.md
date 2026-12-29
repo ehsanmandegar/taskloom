@@ -68,6 +68,9 @@ draft → preparing → testing → waiting_approval ──(human approval)─�
   what that task added to `develop`, nothing else that sits in `develop`. Afterwards the release is compared with
   `sandbox`: any file outside the selected merges aborts the release. Commits that are not Taskloom merge commits or are
   not in `develop` ⇒ the release stops ("cannot be isolated reliably").
+  A commit pushed straight to `develop` outside a task merge (a hotfix) never enters a release on its own: it is
+  cherry-picked after the selected task merges only when every file it touches belongs to one of the selected
+  tasks (recorded in the release log as a direct commit); otherwise it is left out and waits for a later release.
 * **Validation**: the project's own commands run in a clean worktree of the release commit: each stage's `setup_command`
   and `test_instructions.command` (SDLC) or the task's `test_command` (DWS), resolved again on every (re)build. With no
   command configured the release is flagged "nothing was tested" but can still be approved.

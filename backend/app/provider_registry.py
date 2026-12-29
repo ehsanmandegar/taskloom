@@ -220,11 +220,14 @@ class ProviderRegistry:
         Returns:
             str: API key or empty string if not found
         """
+        from .personal_credentials import ai_key
+        if provider_id in {"openai", "avalai", "anthropic"} and (key := ai_key(provider_id)):
+            return key
         config = self.get_provider(provider_id)
         if not config or not config.api_key_name:
             return ""
         
-        return self.secret_store.get_secret(config.api_key_name) or ""
+        return self.secret_store.get(config.api_key_name) or ""
     
     # ========== Connection Testing ==========
     

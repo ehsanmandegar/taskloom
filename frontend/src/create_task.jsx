@@ -6,10 +6,11 @@ import {
 } from 'lucide-react';
 import { useTranslation } from './translation_context';
 import { taskDiscoveryApi } from './create_task.js';
-import { hasPermission, isSuperAdmin, isTeamAdmin, loadSession } from './auth.js';
+import { isSuperAdmin, isTeamAdmin, loadSession } from './auth.js';
 import { stageLabel } from './sdlc_automation.js';
 import { DEFAULT_STAGE_CATALOG, projectCatalog, enabledStages, canSplitTask } from './workflow_stages.js';
 import PrioritySelect from './priority_select.jsx';
+import JiraProjectPicker from './jira_project_picker.jsx';
 
 const STEPS = ['project', 'jira', 'runner', 'chat', 'review'];
 const STEP_LABEL = {
@@ -20,10 +21,10 @@ const STEP_LABEL = {
   review: 'create_task_step_review',
 };
 
-function StepBar({ step, t }) {
-  const index = STEPS.indexOf(step);
+function StepBar({ step, t, steps }) {
+  const index = steps.indexOf(step);
   return <ol className="create-task-steps" aria-label={t('create_task_steps')}>
-    {STEPS.map((item, position) => <li key={item} className={position < index ? 'done' : position === index ? 'active' : ''}>
+    {steps.map((item, position) => <li key={item} className={position < index ? 'done' : position === index ? 'active' : ''}>
       <span>{position + 1}</span>{t(STEP_LABEL[item])}
     </li>)}
   </ol>;
@@ -148,20 +149,18 @@ export default function CreateTaskPage({ onCreated }) {
   const jiraToggleRef = useRef(null);
   const [jiraMode, setJiraMode] = useState('');
   const [jiraRelevant, setJiraRelevant] = useState('');
-  const [jiraProjects, setJiraProjects] = useState([]);
-  const [jiraProjectsLoading, setJiraProjectsLoading] = useState(false);
-  const [jiraProjectSearch, setJiraProjectSearch] = useState('');
   const [issueQuery, setIssueQuery] = useState('');
   const [issues, setIssues] = useState([]);
   const [issuesSearched, setIssuesSearched] = useState(false);
   const [issuesLoading, setIssuesLoading] = useState(false);
   const [newRequest, setNewRequest] = useState('');
-  const [targetProject, setTargetProject] = useState('');
   const [selectedJiraProject, setSelectedJiraProject] = useState(null);
+  const targetProject = selectedJiraProject?.key || '';
   const [issueTypes, setIssueTypes] = useState([]);
   const [issueTypesLoading, setIssueTypesLoading] = useState(false);
   const [issueType, setIssueType] = useState('');
 
+  const [catalogWarning, setCatalogWarning] = useState("");
   const [combos, setCombos] = useState([]);
   const [combosLoading, setCombosLoading] = useState(false);
   const [comboId, setComboId] = useState('');
@@ -176,12 +175,10 @@ export default function CreateTaskPage({ onCreated }) {
   const selectedProject = projects.find(project => project.id === projectId);
   const splitAllowed = canSplitTask(selectedProject);
   const stageCatalog = projectCatalog(DEFAULT_STAGE_CATALOG, selectedProject);
+  const canCreate = selectedProject?.can_create_task !== false;
   const selectedCombo = combos.find(combo => combo.id === comboId);
   const availableSources = sources.filter(source => source.available !== false);
   const allSourcesSelected = availableSources.length > 0 && availableSources.every(source => selectedSources.includes(source.id));
-  const jiraProjectOptions = jiraProjects.some(project => project.key === targetProject) || !selectedJiraProject
-    ? jiraProjects
-    : [selectedJiraProject, ...jiraProjects];
   const jiraSavedMode = jiraStatus ? normalizeJiraAuthMode(jiraStatus.auth_mode) : '';
   const jiraConnected = Boolean(jiraStatus?.connected && jiraSavedMode === jira.auth_mode);
   const jiraConnectionExpanded = jiraConnectionOpen ?? !jiraConnected;
@@ -191,12 +188,28 @@ export default function CreateTaskPage({ onCreated }) {
     let cancelled = false;
     setLoadingProjects(true);
     taskDiscoveryApi.projects()
-      .then(rows => { if (!cancelled) setProjects(rows.filter(row => !authSession || hasPermission(authSession, 'sdlc.create_tasks', {projectId: row.id}))); })
+      .then(rows => { if (!cancelled) setProjects(rows); })
       .catch(err => { if (!cancelled) setError(err.message); })
       .finally(() => { if (!cancelled) setLoadingProjects(false); });
+    let changed = false;
+    function connectionChanged({detail}) {
+      changed = true;
+      const mode = normalizeJiraAuthMode(detail.auth_mode);
+      setJiraStatus(detail);
+      setJira({url: detail.url || '', username: detail.username || '', secret: '', auth_mode: mode});
+      setJiraConnectionOpen(!detail.connected);
+      setIssues([]);
+      setIssuesSearched(false);
+      setSelectedJiraProject(null);
+      setIssueTypes([]);
+      setIssueType('');
+      setError('');
+      setJiraPending(false);
+    }
+    window.addEventListener('taskloom-jira-changed', connectionChanged);
     taskDiscoveryApi.jiraStatus()
       .then(status => {
-        if (cancelled) return;
+        if (cancelled || changed) return;
         const mode = normalizeJiraAuthMode(status?.auth_mode);
         setJiraStatus(status);
         setJira(current => ({
@@ -207,7 +220,7 @@ export default function CreateTaskPage({ onCreated }) {
         }));
       })
       .catch(() => {}).finally(() => { if (!cancelled) setJiraPending(false); });
-    return () => { cancelled = true; };
+    return () => { cancelled = true; window.removeEventListener('taskloom-jira-changed', connectionChanged); };
   }, []);
 
   useEffect(() => {
@@ -216,6 +229,7 @@ export default function CreateTaskPage({ onCreated }) {
     taskDiscoveryApi.combos()
       .then(data => {
         const rows = data?.combos || [];
+        setCatalogWarning(data?.notes?.find(note => note.startsWith("AIFA:")) || "");
         setCombos(rows);
         setComboId(current => current || (rows.find(combo => combo.available)?.id || rows[0]?.id || ''));
       })
@@ -228,12 +242,6 @@ export default function CreateTaskPage({ onCreated }) {
     if (issues.length || issuesLoading) return;
     searchIssues();
   }, [step, jiraMode, jiraConnected]);
-
-  useEffect(() => {
-    if (step !== 'jira' || jiraMode !== 'new' || !jiraConnected) return undefined;
-    const timer = window.setTimeout(() => { refreshJiraProjects(jiraProjectSearch); }, 250);
-    return () => window.clearTimeout(timer);
-  }, [step, jiraMode, jiraConnected, jiraProjectSearch]);
 
   useEffect(() => {
     if (step !== 'jira' || jiraMode !== 'new' || !targetProject) { setIssueTypesLoading(false); setIssueTypes([]); return undefined; }
@@ -296,21 +304,9 @@ export default function CreateTaskPage({ onCreated }) {
     setSelectedSources(allSourcesSelected ? [] : availableSources.map(source => source.id));
   }
 
-  async function refreshJiraProjects(search = '') {
-    setJiraProjectsLoading(true);
-    try {
-      setJiraProjects(await taskDiscoveryApi.jiraProjects(search));
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setJiraProjectsLoading(false);
-    }
-  }
-
-  function chooseTargetProject(key) {
-    if (key === targetProject) return;
-    setTargetProject(key);
-    setSelectedJiraProject(jiraProjects.find(project => project.key === key) || null);
+  function chooseTargetProject(project) {
+    if (project?.key === targetProject) return;
+    setSelectedJiraProject(project);
     setIssueTypes([]);
     setIssueType('');
     setError('');
@@ -349,7 +345,7 @@ export default function CreateTaskPage({ onCreated }) {
         secret: '',
         username: mode === 'basic' ? (status?.username || current.username) : current.username,
       }));
-      setJiraProjectSearch('');
+      chooseTargetProject(null);
       setJiraConnectionOpen(false);
       jiraToggleRef.current?.focus();
     } catch (err) {
@@ -363,8 +359,9 @@ export default function CreateTaskPage({ onCreated }) {
     setBusy(true); setError('');
     try {
       setSplitTask(false);
-      setSession(await taskDiscoveryApi.createSession({ project_id: projectId, priority, knowledge_sources: selectedSources }));
-      setStep('jira');
+      const created = await taskDiscoveryApi.createSession({ project_id: projectId, priority, knowledge_sources: selectedSources });
+      setSession(canCreate ? created : await taskDiscoveryApi.skipJira(created.id));
+      setStep(canCreate ? 'jira' : 'runner');
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -441,7 +438,7 @@ export default function CreateTaskPage({ onCreated }) {
       setDraftTitle(draft.draft?.title || '');
       setDraftText(draft.draft?.final_text || '');
       setPriority(draft.priority);
-      setStep(next);
+      setStep(!canCreate && ['jira', 'review'].includes(next) ? 'runner' : next);
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -454,6 +451,7 @@ export default function CreateTaskPage({ onCreated }) {
         runner: selectedCombo.runtime,
         provider: selectedCombo.provider,
         model: selectedCombo.model,
+        ...(selectedCombo.codex_profile && {codex_profile: selectedCombo.codex_profile}),
       });
       setSession(updated);
       setStep('chat');
@@ -530,7 +528,7 @@ export default function CreateTaskPage({ onCreated }) {
         <p>{t('create_task_subtitle')}</p>
       </div>
     </header>
-    {!done && <StepBar step={step} t={t} />}
+    {!done && <StepBar steps={canCreate ? STEPS : ['project', 'runner', 'chat']} step={step} t={t} />}
     {error && <p role="alert" className="create-task-error"><AlertTriangle size={15} /> {error}</p>}
     {done && session ? <section className="create-task-card create-task-done" role="status">
       <CheckCircle2 size={36} />
@@ -619,7 +617,7 @@ export default function CreateTaskPage({ onCreated }) {
       </>}
 
       {step === 'jira' && jiraPending && <Skeleton variant="form" />}
-      {step === 'jira' && !jiraPending && <>
+      {canCreate && step === 'jira' && !jiraPending && <>
         <h2><Link2 size={16} /> {t('create_task_jira_relevant_question')}</h2>
         <p className="create-task-muted">{t('create_task_jira_relevant_hint')}</p>
         <div className="create-task-modes" role="radiogroup" aria-label={t('create_task_jira_relevant_question')}>
@@ -643,7 +641,7 @@ export default function CreateTaskPage({ onCreated }) {
         <div id={jiraPanelId} className="create-task-jira-panel" hidden={!jiraConnectionExpanded}>
         <form className="create-task-jira-form" onSubmit={connectJira}>
           <label htmlFor="jira-url">{t('create_task_jira_url')}</label>
-          <input id="jira-url" type="url" value={jira.url} onChange={event => setJira(current => ({ ...current, url: event.target.value }))} placeholder="https://your-domain.atlassian.net" required />
+          <input id="jira-url" type="url" readOnly={jiraStatus?.server_managed} value={jira.url} onChange={event => setJira(current => ({ ...current, url: event.target.value }))} placeholder="https://your-domain.atlassian.net" required />
           <div className="create-task-modes" role="radiogroup" aria-label={t('create_task_jira_auth_mode')}>
             <label className={jira.auth_mode === 'token' ? 'selected' : ''}><input type="radio" name="jira-auth-mode" checked={jira.auth_mode === 'token'} onChange={() => chooseJiraAuthMode('token')} /> {t('create_task_jira_auth_token')}</label>
             <label className={jira.auth_mode === 'basic' ? 'selected' : ''}><input type="radio" name="jira-auth-mode" checked={jira.auth_mode === 'basic'} onChange={() => chooseJiraAuthMode('basic')} /> {t('create_task_jira_auth_basic')}</label>
@@ -688,18 +686,8 @@ export default function CreateTaskPage({ onCreated }) {
 
         {jiraMode === 'new' && <div className="create-task-new-jira">
           <div className="create-task-row">
-            <div>
-              <label htmlFor="jira-target-project">{t('create_task_jira_project')}</label>
-              <input id="jira-project-search" type="search" value={jiraProjectSearch}
-                onChange={event => setJiraProjectSearch(event.target.value)}
-                placeholder={t('create_task_jira_project_search_placeholder')}
-                aria-label={t('create_task_jira_project_search')} disabled={!jiraConnected} />
-              {jiraProjectsLoading && <Skeleton variant="field" />}
-              <select hidden={jiraProjectsLoading} id="jira-target-project" value={targetProject} onChange={event => chooseTargetProject(event.target.value)} disabled={jiraProjectsLoading || !jiraConnected}>
-                <option value="">{jiraProjectsLoading ? t('create_task_loading') : t('create_task_jira_project_placeholder')}</option>
-                {jiraProjectOptions.map(project => <option key={project.id || project.key} value={project.key}>{project.key} — {project.name}</option>)}
-              </select>
-            </div>
+            <JiraProjectPicker connection={jiraStatus} disabled={!jiraConnected}
+              selected={selectedJiraProject} onChange={chooseTargetProject} />
             <div>
               <label htmlFor="jira-issue-type">{t('create_task_jira_issue_type')}</label>
               {issueTypesLoading && <Skeleton variant="field" />}
@@ -721,6 +709,9 @@ export default function CreateTaskPage({ onCreated }) {
       {step === 'runner' && <>
         <h2><Cpu size={16} /> {t('create_task_step_runner')}</h2>
         <p className="create-task-muted">{t('create_task_runner_hint')}</p>
+        {catalogWarning && <p role="status">{direction === 'rtl'
+          ? (catalogWarning.includes('429') ? 'محدودیت مصرف AIFA (۴۲۹). فقط پروفایل‌های نصب‌شده نمایش داده می‌شوند.' : 'فهرست مدل‌های AIFA در دسترس نیست.')
+          : catalogWarning}</p>}
         {combosLoading ? <Skeleton /> : combos.length === 0 ? <p className="create-task-muted">{t('create_task_no_runner')}</p> : <div className="create-task-row">
           <div>
             <label htmlFor="discovery-runner">{t('create_task_runner')}</label>
@@ -753,10 +744,10 @@ export default function CreateTaskPage({ onCreated }) {
           <textarea rows={1} value={message} onChange={event => setMessage(event.target.value)} onKeyDown={handleMessageKeyDown} placeholder={t('create_task_chat_placeholder')} disabled={busy} />
           <button type="submit" className="create-task-submit" disabled={busy || !message.trim()}><Send size={14} /> {t('create_task_send')}</button>
         </form>
-        <button type="button" className="create-task-secondary" disabled={busy || !(session.messages || []).some(item => item.role === 'assistant')} onClick={generateFinal}><Sparkles size={14} /> {busy ? t('create_task_loading') : t('create_task_generate_final')}</button>
+        {canCreate && <button type="button" className="create-task-secondary" disabled={busy || !(session.messages || []).some(item => item.role === 'assistant')} onClick={generateFinal}><Sparkles size={14} /> {busy ? t('create_task_loading') : t('create_task_generate_final')}</button>}
       </>}
 
-      {step === 'review' && <>
+      {canCreate && step === 'review' && <>
         <h2><ClipboardCheck size={16} /> {t('create_task_step_review')}</h2>
         <p className="create-task-muted">{t('create_task_review_hint')}</p>
         <label htmlFor="discovery-title">{t('create_task_final_title')}</label>
@@ -775,7 +766,7 @@ export default function CreateTaskPage({ onCreated }) {
         </button>
       </>}
 
-      {canGoBack && <button type="button" className="create-task-back" disabled={busy} onClick={() => setStep(step === 'review' ? 'chat' : step === 'chat' ? 'runner' : step === 'runner' ? 'jira' : 'project')}><BackArrow size={13} /> {t('create_task_back')}</button>}
+      {canGoBack && <button type="button" className="create-task-back" disabled={busy} onClick={() => setStep(step === 'review' ? 'chat' : step === 'chat' ? 'runner' : step === 'runner' && canCreate ? 'jira' : 'project')}><BackArrow size={13} /> {t('create_task_back')}</button>}
     </section>}
   </main>;
 }

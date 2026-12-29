@@ -98,3 +98,10 @@ coverage/
 /new-temp*/
 /.tmp/
 /tmp0/
+
+# Taskloom runtime, browser profiles and disposable test repositories
+/logs/
+/data/auth.json
+/data/test-*/
+/$null
+/codex-profiles/

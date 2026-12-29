@@ -675,7 +675,10 @@ pre{
 .create-task-jira-heading[aria-expanded="true"] .create-task-jira-chevron{transform:rotate(180deg)}
 .create-task-jira-panel{padding:10px 14px 14px}
 .create-task-jira-form,.create-task-new-jira{display:flex;flex-direction:column;gap:8px}
-.create-task-new-jira #jira-project-search{margin-bottom:8px}
+.jira-project-picker{position:relative}
+.jira-project-picker #jira-target-project{padding-inline-end:36px;text-overflow:ellipsis}
+.jira-project-picker>svg{position:absolute;inset-inline-end:12px;top:50%;transform:translateY(-50%);pointer-events:none;color:var(--gray-11)}
+.jira-project-picker .gitlab-project-option{font-size:13px;overflow-wrap:anywhere}
 .create-task-modes{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin-top:8px}
 .create-task-modes label{display:flex;align-items:center;gap:8px;box-sizing:border-box;min-height:48px;margin:0;padding:12px;border:1px solid var(--accent-6);border-radius:10px;background:var(--gray-2);color:var(--accent-11);font-size:12px;font-weight:600;line-height:1.5;cursor:pointer}
 .create-task-modes label.selected{border-color:var(--accent-9);background:var(--accent-3);box-shadow:0 0 0 3px #4b825726}
@@ -999,10 +1002,13 @@ pre{
 }
 .sdlc-tabs{
   display:flex;
+  flex-wrap:wrap;
   gap:8px;
   margin-bottom:20px;
   border-bottom:1px solid var(--gray-6);
   padding-bottom:4px;
+  overflow-x:auto;
+  scrollbar-width:thin;
 }
 .sdlc-tab{
   border:none;
@@ -1016,6 +1022,16 @@ pre{
   cursor:pointer;
   border-bottom:2px solid transparent;
   transition:0.2s;
+  white-space:nowrap;
+  flex:0 0 auto;
+}
+.sdlc-tab:focus-visible{
+  outline:2px solid var(--accent-9);
+  outline-offset:-2px;
+  border-radius:6px;
+}
+.sdlc-tabpanel:focus{
+  outline:none;
 }
 .sdlc-tab:hover{
   color:var(--accent-11);
@@ -1030,7 +1046,7 @@ pre{
   font-size:10px;
   padding:2px 6px;
   border-radius:10px;
-  margin-left:6px;
+  margin-inline-start:6px;
 }
 .sdlc-filters{
   display:flex;
@@ -1176,6 +1192,12 @@ pre{
   margin:0 0 6px 0;
   color:var(--accent-11);
   line-height:1.4;
+  block-size:2lh;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+  overflow-wrap:anywhere;
 }
 .sdlc-task-meta{
   display:flex;
@@ -1617,6 +1639,7 @@ pre{
   display:flex;
   justify-content:space-between;
   align-items:center;
+  margin-bottom:20px;
   padding:20px 24px 16px;
   border-bottom:1px solid var(--gray-6);
   position:sticky;
@@ -1631,14 +1654,6 @@ pre{
   flex-direction:column;
   gap:16px;
   padding:20px 24px 8px;
-}
-.sdlc-form-header{
-  display:flex;
-  justify-content:space-between;
-  align-items:center;
-  margin-bottom:20px;
-  padding-bottom:15px;
-  border-bottom:1px solid var(--gray-6);
 }
 .sdlc-form-header h3{
   font-size:16px;
@@ -2005,7 +2020,7 @@ pre{
   flex-shrink:0;
 }
 .sdlc-review-row > *:last-child{
-  text-align:left;
+  text-align:end;
   color:var(--gray-12);
 }
 .sdlc-badge{
@@ -2145,12 +2160,6 @@ pre{
 .sdlc-agent-result-status{
   font-size:11px;
   color:var(--gray-10);
-}
-.sdlc-agent-changes ul{
-  margin:6px 0 0;
-  padding-right:18px;
-  font-size:11px;
-  color:var(--gray-12);
 }
 .sdlc-agent-changes code{
   font-size:10px;
@@ -2405,6 +2414,16 @@ pre{
 .sdlc-task-repos{ display:grid; gap:6px; margin-bottom:10px; }
 .sdlc-task-repo{ display:flex; flex-wrap:wrap; gap:10px; align-items:center; font-size:12px; }
 .sdlc-task-repo code{ font-size:11px; word-break:break-all; }
+.sdlc-task-git{ display:grid; gap:8px; }
+.sdlc-task-git-tabs{ display:flex; flex-wrap:wrap; gap:6px; }
+.sdlc-task-git-tab{ display:inline-flex; align-items:baseline; gap:6px; padding:5px 10px; border-radius:8px;
+  border:1px solid var(--gray-5); background:var(--gray-2); color:var(--gray-11); font-size:12px; cursor:pointer;
+  transition:background .15s ease, border-color .15s ease, color .15s ease; }
+.sdlc-task-git-tab:hover{ background:var(--gray-4); color:var(--gray-12); }
+.sdlc-task-git-tab.active{ background:var(--accent-3); border-color:var(--accent-7); color:var(--accent-11); font-weight:600; }
+.sdlc-task-git-tab small{ font-size:10px; opacity:.75; }
+.sdlc-strategy{ margin-bottom:12px; }
+.sdlc-strategy h4{ margin:0 0 8px; }
 /* UI names (see docs/ui-map.md): tell Claude "M3-D" to point at a modal or section */
 .ui-tag{
   display:inline-block;
@@ -2418,7 +2437,10 @@ pre{
   vertical-align:middle;
   user-select:all;
   white-space:nowrap;
+  opacity:.45;
+  transition:opacity .15s ease;
 }
+:hover>.ui-tag, .ui-tag:hover, .ui-tag:focus-visible{ opacity:1; }
 .todo-modal > .ui-tag{ position:absolute; top:12px; left:48px; }
 /* M3 TaskDetail: sections are flex items of a scrolling body; never let them shrink (that clipped
    M3-C..M3-F because .sdlc-detail-section has overflow:hidden),let the body scroll instead. */
@@ -2458,7 +2480,7 @@ pre{
 .sdlc-task-detail-modal .sdlc-review-row > *:last-child{ overflow-wrap:anywhere; min-width:0; }
 .sdlc-task-detail-modal input{ max-width:100%; box-sizing:border-box; }
 .sdlc-agent-changes li{ margin-bottom:6px; }
-.sdlc-change-file{ display:flex; gap:6px; align-items:baseline; text-align:left; }
+.sdlc-change-file{ display:flex; gap:6px; align-items:baseline; text-align:start; }
 .sdlc-change-file .sdlc-change-kind{ margin-inline-start:auto; }
 .sdlc-change-desc{ color:var(--gray-11); }
 .sdlc-agent-changes ul,.sdlc-agent-issues ul{ overflow-x:hidden; overflow-y:auto; list-style-position:inside; padding-inline-start:0; }
@@ -2551,7 +2573,7 @@ pre{
   .sdlc-gitlab-connection .sdlc-form-row{ grid-template-columns:minmax(0,1fr); }
 }
 .sdlc-project-repo-actions{ display:grid; gap:8px; margin-bottom:12px; padding:10px 12px; border:1px solid var(--gray-6); border-radius:8px; background:var(--gray-2); }
-.sdlc-project-repo-target{ font-size:12px; overflow-wrap:anywhere; text-align:left; }
+.sdlc-project-repo-target{ font-size:12px; overflow-wrap:anywhere; text-align:start; }
 .sdlc-project-repo-buttons{ display:flex; flex-wrap:wrap; gap:8px; }
 .sdlc-repo-mode input[type="radio"],.sdlc-repo-settings input[type="checkbox"]{ width:auto; flex:0 0 auto; margin:3px 0 0; }
 .sdlc-repo-mode span{ flex:1; text-align:start; }
@@ -2824,33 +2846,22 @@ label.task-split-option input[type="checkbox"] {
   margin-block-start: .25rem;
 }
 
-.sdlc-matrix { overflow-x:auto; padding-block-end:12px; }
-.sdlc-matrix-row {
-  display:grid;
-  grid-template-columns:minmax(135px,.8fr) repeat(var(--columns),minmax(190px,1fr));
-  gap:10px;
-  margin-block-end:12px;
+.sdlc-stage-group {
+  border: 1px solid var(--gray-5);
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--gray-1);
 }
-.sdlc-matrix-title {
-  position:sticky;
-  inset-inline-start:0;
-  z-index:1;
-  background:var(--accent-9, #30614d);
-  color:var(--accent-contrast,white);
-  border-radius:12px;
-  display:flex;
-  flex-direction:column;
-  align-items:center;
-  justify-content:center;
-  gap:10px;
-  padding:12px;
-  text-align:center;
-}
-.sdlc-matrix-title span { border-radius:20px; background:#ffffff26; padding:2px 12px; }
-.sdlc-matrix .sdlc-stage-header { padding:12px; gap:6px; }
-.sdlc-matrix .sdlc-stage-tasks { min-height:64px; }
-.sdlc-matrix .sdlc-empty-stage { padding:8px 0; }
-@media (max-width:540px) { .sdlc-matrix-title { position:static; } }
+.sdlc-stage-group .sdlc-stage-header { padding: 8px 10px; }
+.sdlc-stage-group .sdlc-stage-header h3 { font-size: 12px; color: inherit; }
+.sdlc-stage-group .sdlc-stage-tasks { padding: 10px; min-height: 0; }
+.sdlc-stage-group .sdlc-empty-stage { padding: 8px 0; }
+.sdlc-group-active .sdlc-stage-header { background: var(--blue-3); color: var(--blue-11); }
+.sdlc-group-waiting .sdlc-stage-header { background: var(--amber-3); color: var(--amber-11); }
+.sdlc-group-complete .sdlc-stage-header { background: var(--green-3); color: var(--green-11); }
+.sdlc-group-failed .sdlc-stage-header { background: var(--red-3); color: var(--red-11); }
+.sdlc-group-new .sdlc-stage-header { background: var(--violet-3); color: var(--violet-11); }
+
 
 /* M3-A: task status and available actions */
 .task-status-panel {
@@ -2918,6 +2929,9 @@ label.task-split-option input[type="checkbox"] {
 }
 .task-stage-list svg { color:var(--green-11); flex-shrink:0; }
 .task-status-panel > .sdlc-error { margin:0 12px 12px; }
+.sdlc-detail-subline { font-size:11px; color:var(--gray-11); }
+.task-status-step { min-width:0; overflow-wrap:anywhere; color:var(--gray-11); }
+.sdlc-run-error { white-space:pre-wrap; overflow-wrap:anywhere; max-height:200px; overflow:auto; }
 .task-status-actions {border-top:1px solid var(--gray-5);gap:8px;padding-block:12px}
 .task-status-actions:empty {display:none}
 .task-status-actions .sdlc-btn {
@@ -2930,7 +2944,6 @@ label.task-split-option input[type="checkbox"] {
   min-width:0;
 }
 .task-status-actions .task-status-delete {
-  order:1;
   margin-inline-start:auto;
   background:transparent;
   border-color:var(--red-6);
@@ -2939,8 +2952,6 @@ label.task-split-option input[type="checkbox"] {
 .task-status-actions .task-status-delete:hover {background:var(--red-3);border-color:var(--red-8)}
 @container (max-width: 460px) {
   .task-status-summary {gap:10px;padding:12px}
-  .task-status-summary .ui-tag {order:-1}
-  .task-status-summary .task-status-pill {order:-2}
   .task-status-summary {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));justify-items:start}
   .task-status-summary .sdlc-jira-link {grid-column:1/-1}
   .task-status-actions {padding:10px 12px}

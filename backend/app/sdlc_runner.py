@@ -7,6 +7,7 @@ command, so the recorded result reflects what happened on disk rather than what 
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
@@ -17,6 +18,7 @@ from .models import (
     AgentConfig, AgentResult, AgentType, Change, HumanIntervention, RevisionRequest,
     SDLCProjectConfig, SDLCTask, StageRunner, TestResults,
 )
+from .sdlc_diff import attach_snapshots, capture_before
 from .sdlc_git import ensure_workspace, task_workdir, resolve_token
 from .process_tools import process_image
 from .services import (
@@ -65,7 +67,6 @@ def resolve_runner(config: AgentConfig, workdir: str | None = None) -> StageRunn
     # Check if Ollama is available and preferred
     from .services import _ollama_discovery
     try:
-        import asyncio
         # Check Ollama connection
         if asyncio.run(_ollama_discovery.check_connection()):
             # Ollama is available, use it as default
@@ -119,6 +120,19 @@ def folder_changes(before: Snapshot, after: Snapshot) -> list[Change]:
     changes = [Change(file=path, description="", kind="created") for path in sorted(after.keys() - before.keys())]
     changes += [Change(file=path, description="", kind="modified") for path in sorted(after.keys() & before.keys()) if after[path] != before[path]]
     changes += [Change(file=path, description="", kind="deleted") for path in sorted(before.keys() - after.keys())]
+    return changes
+
+
+def stage_snapshot(root: Path) -> tuple[Snapshot, dict[str, bytes | str]]:
+    files = snapshot_folder(root)
+    return files, capture_before(root, files)
+
+
+def stage_changes(root: Path, snapshot: tuple[Snapshot, dict[str, bytes | str]]) -> list[Change]:
+    files, contents = snapshot
+    changes = folder_changes(files, snapshot_folder(root))
+    attach_snapshots(root, contents, changes)
+    contents.clear()
     return changes
 
 
@@ -185,7 +199,7 @@ def other_stage_folders(stage: str, project: SDLCProjectConfig, task: SDLCTask |
         if path and Path(path).expanduser().is_dir():
             resolved = Path(path).expanduser().resolve()
             for repo in task.repos.values() if task else ():
-                if repo.worktree_path and resolved.is_relative_to(repo.path):
+                if repo.worktree_path and (not repo.stage or repo.stage == other) and resolved.is_relative_to(repo.path):
                     resolved = Path(repo.worktree_path) / resolved.relative_to(repo.path)
                     break
             folders[other] = str(resolved)
@@ -388,12 +402,12 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
 
     executable = agent_executable(agent_type)
     workdir = await task_workdir(task, workdir, resolve_token(repo_token) if has_repo else None,
-                                 require_git=task.split_task and not report_only_stage(stage, config))
+                                 stage=stage, require_git=task.split_task and not report_only_stage(stage, config))
     prompt = build_stage_prompt(stage, task, project, config, workdir)
     state = task.base_task
     state.step = f"{display_name} is running the {stage} stage"
 
-    before = snapshot_folder(workdir)
+    before = await asyncio.to_thread(stage_snapshot, workdir)
     token = _command_started_handler.set(record_agent_process(pid_file, stage) if pid_file else None)
     try:
         args = initial_agent_args(agent_type, executable, prompt, readable_dirs(stage, project, config, workdir, task), SDLC_ALLOWED_TOOLS, model=model_name)
@@ -409,13 +423,13 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
                 entry = next((p for p in codex_profile_entries() if p["profile"] == profile), None)
                 if not entry or entry["model"] != model_name:
                     raise ValueError(f"Codex profile {profile!r} is missing or has a different model")
-                args[2:2] = ["-p", profile]
+                args[2:2] = ["-p", entry.get("base_profile", profile)]
         code, output = await run_agent_command(agent_type, args, workdir, state, config.cli_timeout_seconds)
     finally:
         _command_started_handler.reset(token)
         if pid_file:
             pid_file.unlink(missing_ok=True)
-    changes = folder_changes(before, snapshot_folder(workdir))
+    changes = await asyncio.to_thread(stage_changes, workdir, before)
     session_id, response = agent_response(agent_type, output)
     state.codex_thread_id = session_id or state.codex_thread_id
     state.live_response = ""
@@ -505,7 +519,7 @@ async def run_ollama_stage(stage: str, task: SDLCTask, project: SDLCProjectConfi
         raise RuntimeError(f"Project folder for stage '{stage}' does not exist: {workdir}")
 
     workdir = await task_workdir(task, workdir, resolve_token(repo_token) if has_repo else None,
-                                 require_git=task.split_task and not report_only_stage(stage, config))
+                                 stage=stage, require_git=task.split_task and not report_only_stage(stage, config))
     state = task.base_task
     state.step = f"Ollama is running the {stage} stage"
     
@@ -531,7 +545,12 @@ async def run_ollama_stage(stage: str, task: SDLCTask, project: SDLCProjectConfi
     
     try:
         # Run the stage with Ollama coding agent
+        before = await asyncio.to_thread(stage_snapshot, workdir)
         result = await coding_agent.run_stage(stage, task, project, config, workdir)
+        descriptions = {change.file: change.description for change in result.changes}
+        result.changes = await asyncio.to_thread(stage_changes, workdir, before)
+        for change in result.changes:
+            change.description = descriptions.get(change.file, "")
         
         # Run tests after agent completes
         tests = await run_stage_tests(config, workdir)
@@ -634,7 +653,7 @@ async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfi
     
     try:
         workdir = await task_workdir(task, workdir, resolve_token(repo_token) if has_repo else None,
-                                 require_git=task.split_task and not report_only_stage(stage, config))
+                                 stage=stage, require_git=task.split_task and not report_only_stage(stage, config))
     except Exception as exc:
         task.base_task.logs.append(f"[error] prepare_task_branch failed: {exc}")
         return AgentResult(
@@ -649,7 +668,7 @@ async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfi
     
     # Snapshot before execution
     task.base_task.step = f"Executing {stage} stage"
-    before = snapshot_folder(workdir)
+    before = await asyncio.to_thread(stage_snapshot, workdir)
     
     # Build prompt
     prompt = build_stage_prompt(stage, task, project, config, workdir)
@@ -675,8 +694,7 @@ async def execute_stage_v2(stage: str, task: SDLCTask, project: SDLCProjectConfi
         )
         
         # Snapshot after execution
-        after = snapshot_folder(workdir)
-        result.changes = folder_changes(before, after)
+        result.changes = await asyncio.to_thread(stage_changes, workdir, before)
         
         # Validate result for non-report stages
         if not report_only_stage(stage, config) and result.status == "completed" and not result.changes:

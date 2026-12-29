@@ -19,7 +19,7 @@ export function ModalShell({onClose, label, children}) {
         <Dialog.Overlay className="sdlc-modal-overlay">
           <Dialog.Title className="sr-only">{label}</Dialog.Title>
           <Dialog.Description className="sr-only">{label}</Dialog.Description>
-          <Dialog.Content asChild onOpenAutoFocus={event => {
+          <Dialog.Content asChild dir={getDirection()} onOpenAutoFocus={event => {
             // focus the first field when there is one, otherwise the dialog itself
             const field = event.currentTarget?.querySelector?.('input:not([type=hidden]),textarea,select');
             if (field) { event.preventDefault(); field.focus(); }

@@ -30,6 +30,26 @@ _command_started_handler: ContextVar[Callable[[int], None] | None] = ContextVar(
 COMMIT_MESSAGE_PATTERN = re.compile(r"^(?:build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)(?:\([a-z0-9][a-z0-9._/-]*\))?!?: [A-Za-z0-9][ -~]{0,117}$")
 
 
+def _resolve_launchable(name: str) -> str | None:
+    """Resolve a CLI name to a file Windows can actually start.
+
+    shutil.which tries the literal name before PATHEXT candidates, so on Windows it
+    returns npm's extensionless POSIX shim (``codex``) instead of the real
+    ``codex.cmd`` launcher, and CreateProcess then fails with WinError 193.
+    """
+    found = shutil.which(name)
+    if os.name != "nt" or not found:
+        return found
+    extensions = [ext.upper() for ext in (os.environ.get("PATHEXT") or ".COM;.EXE;.BAT;.CMD").split(os.pathsep) if ext]
+    if Path(found).suffix.upper() in extensions:
+        return found
+    for extension in extensions:
+        candidate = shutil.which(found + extension)
+        if candidate:
+            return candidate
+    return found
+
+
 def _command_sync(
     args: list[str],
     cwd: Path,
@@ -46,9 +66,10 @@ def _command_sync(
     if not executable_path.is_absolute() and any(separator in executable for separator in ("/", "\\")):
         executable_path = cwd / executable_path
     if executable_path.is_file():
-        executable = str(executable_path.resolve())
+        resolved = str(executable_path.resolve())
+        executable = _resolve_launchable(resolved) or resolved
     else:
-        executable = shutil.which(executable) or executable
+        executable = _resolve_launchable(executable) or executable
 
     creationflags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     # A file-backed stdin avoids both command-line limits and blocking pipe writes
@@ -285,7 +306,7 @@ def _codex_account_status(codex: str, timeout: int) -> dict:
 
 async def codex_account_status(timeout: int = 20) -> dict:
     """Read the local Codex CLI account, model catalog, and usage windows."""
-    codex = shutil.which("codex")
+    codex = _resolve_launchable("codex")
     if not codex:
         raise RuntimeError("Codex CLI was not found. Install it and sign in first.")
     return await asyncio.to_thread(_codex_account_status, codex, timeout)
@@ -1063,7 +1084,7 @@ def agent_name(agent_type: AgentType) -> str:
 
 def agent_executable(agent_type: AgentType) -> str:
     executable_name = "claude" if agent_type == AgentType.claude else "codex"
-    executable = shutil.which(executable_name)
+    executable = _resolve_launchable(executable_name)
     if not executable:
         display_name = "Claude Code" if agent_type == AgentType.claude else "Codex"
         raise RuntimeError(f"{display_name} CLI was not found. Install it and sign in first.")
@@ -1400,7 +1421,11 @@ async def git_push(state: TaskState) -> str:
         )
         state.logs.append(f"Optional base-branch pull skipped: {pull_warning}")
         pull_output = f"Warning: optional base-branch pull skipped. {pull_warning}"
-    code, push_output = await command(["git", "push", "-u", "origin", state.branch], repo, 600)
+    from . import personal_git
+    if personal_git.required():
+        code, push_output = await personal_git.push(repo, ["-u", "origin", state.branch], 600)
+    else:
+        code, push_output = await command(["git", "push", "-u", "origin", state.branch], repo, 600)
     if code:
         raise RuntimeError(push_output)
     state.pushed = True
@@ -1416,6 +1441,26 @@ async def create_merge_request(state: TaskState) -> str:
     code, remote = await command(["git", "remote", "get-url", "origin"], repo)
     if code:
         raise RuntimeError(remote.strip() or "Could not read the origin remote")
+
+    from . import personal_git
+    if personal_git.required():
+        from . import gitlab_integration, sdlc_git
+        remote = remote.strip()
+        token = personal_git.for_remote(remote)
+        title = state.commit_message or state.task_id
+        if remote.startswith("https://github.com/"):
+            owner, name = sdlc_git.parse_github_url(remote)
+            status, row = await sdlc_git.github_api("POST", f"/repos/{owner}/{name}/pulls", token,
+                                                  {"title": title, "head": state.branch, "base": state.base_branch})
+            if status != 201:
+                raise RuntimeError(f"GitHub could not create the pull request (HTTP {status})")
+            url = row["html_url"]
+        else:
+            base = gitlab_integration.status(personal_git.current())["url"]
+            row = await gitlab_integration.merge_request(base, token, remote, state.branch, state.base_branch, title, "")
+            url = row["pr_url"]
+        state.merge_request_url, state.step = url, "Merge request ready"
+        return url
 
     normalized_remote = remote.casefold()
     provider = state.git_provider
@@ -2016,6 +2061,15 @@ class SDLCProjectManager:
     def github_token(self, project_id: str, agent: str) -> str:
         project = self.get_project(project_id)
         repository = project.stage_repository(agent) if project else None
+        from . import personal_git
+        if personal_git.required() and repository and repository.mode.value != "none":
+            try:
+                return (personal_git.gitlab(repository.gitlab_url)
+                        if repository.provider.value == "gitlab" else personal_git.github())
+            except RuntimeError:
+                # Read-only discovery and cloning may still use the project connection.
+                # Write operations independently require the actor's credential.
+                pass
         if repository and repository.provider.value == "gitlab":
             from .gitlab_integration import token_for
             return token_for(self.secrets, repository.gitlab_url)
@@ -2248,7 +2302,8 @@ class SDLCTaskManager:
         task_id = task.base_task.task_id
         if db.is_enabled():
             try:
-                task.version = db.save_sdlc_task(task_id, task.model_dump(mode="json"), task.version)
+                payload = task.model_dump(mode="json", context={"task_storage": True})
+                task.version = db.save_sdlc_task(task_id, payload, task.version)
             except db.VersionConflict as exc:
                 raise TaskConflictError(str(exc)) from exc
             except Exception as exc:
@@ -2270,7 +2325,7 @@ class SDLCTaskManager:
                 temp_file = task_file.with_name(f"task.{uuid.uuid4().hex}.tmp")
                 try:
                     temp_file.write_text(
-                        json.dumps(task.model_dump(), indent=2, ensure_ascii=False, default=str), encoding="utf-8"
+                        json.dumps(task.model_dump(context={"task_storage": True}), indent=2, ensure_ascii=False, default=str), encoding="utf-8"
                     )
                     replace_with_retry(temp_file, task_file)
                 except BaseException:
@@ -2622,6 +2677,10 @@ class SDLCTaskManager:
                     await self._fail_or_retry(task, stage, project, "Analysis must return a valid ordered parts list")
                     return
                 result.summary += "\n" + "\n".join(f"{n}. {p.title}: {p.description}" for n, p in enumerate(task.parts, 1))
+            if result.summary.strip():
+                from .models import StageComment
+                task.stage_comments.append(StageComment(stage=stage, author=stage,
+                                                        body=result.summary.strip(), automatic=True))
             policy.record_event(task, "stage_completed", result.summary.strip().splitlines()[0][:200] if result.summary.strip() else "",
                                 stage, actor=stage, duration_seconds=policy.stage_duration(task, stage))
             if stage not in project.workflow.stage_review_roles:

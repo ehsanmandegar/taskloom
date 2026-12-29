@@ -103,15 +103,28 @@ def assert_not_protected(branch: str, action: str = "commit to") -> None:
 # ---------------------------------------------------------------------------------------- auth helpers
 
 class GitHubConnectionToken(str):
-    """Keep the shared GitHub credential scoped to github.com when using Git."""
+    """Keep a GitHub credential scoped to github.com when using Git."""
 
 
-def auth_args(token: str | None, remote_url: str = "https://github.com/") -> list[str]:
+class GitLabConnectionToken(str):
+    """Preserve the GitLab instance across clone, worktree and release operations."""
+    def __new__(cls, token: str, base: str):
+        value = super().__new__(cls, token)
+        value.base = base.rstrip("/") + "/"
+        return value
+
+
+def auth_args(token: str | None, remote_url: str | None = None) -> list[str]:
     """git -c options that send the token as an HTTP header for this one command only.
 
     The token never lands in a URL, in .git/config, or in the remote's name."""
     if not token:
         return []
+    if isinstance(token, GitLabConnectionToken):
+        if remote_url is not None and not remote_url.startswith(token.base):
+            return []
+        remote_url = remote_url or token.base
+    remote_url = remote_url or "https://github.com/"
     remote = urlsplit(remote_url)
     if remote.scheme != "https" or not remote.hostname or remote.username or remote.password:
         return []
@@ -139,16 +152,20 @@ class GitRepo:
 
     async def run(self, *args: str, cwd: Path | None = None, timeout: int = 300, check: bool = False,
                   network: bool = False, identity: bool = False) -> tuple[int, str]:
-        remote = "https://github.com/"
-        if network and self.token:
-            code, origin = await services.command(["git", "remote", "get-url", "origin"], self.root)
-            if code == 0:
-                remote = origin.strip()
-        argv = ["git", *(auth_args(self.token, remote) if network else []), *(_TASKLOOM_IDENTITY if identity else []), *args]
-        env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"} if network else None
-        code, output = await services.command(argv, cwd or self.root, timeout, env=env) if env else \
-            await services.command(argv, cwd or self.root, timeout)
-        output = redact_auth(output or "", self.token)
+        from . import personal_git
+        if args[0] == "push" and personal_git.required():
+            code, output = await personal_git.push(cwd or self.root, args[1:], timeout)
+        else:
+            remote = "https://github.com/"
+            if network and self.token:
+                code, origin = await services.command(["git", "remote", "get-url", "origin"], self.root)
+                if code == 0:
+                    remote = origin.strip()
+            argv = ["git", *(auth_args(self.token, remote) if network else []), *(_TASKLOOM_IDENTITY if identity else []), *args]
+            env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"} if network else None
+            code, output = await services.command(argv, cwd or self.root, timeout, env=env) if env else \
+                await services.command(argv, cwd or self.root, timeout)
+            output = redact_auth(output or "", self.token)
         line = "git " + " ".join(args) + f" -> exit {code}"
         if code and output.strip():
             line += ": " + output.strip().splitlines()[0][:300]

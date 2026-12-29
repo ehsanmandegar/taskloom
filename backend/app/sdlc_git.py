@@ -17,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from .git_flow import (  # noqa: F401  (auth_args / redact_auth are re-exported for existing callers)
-    DEVELOP, SANDBOX, GitHubConnectionToken, GitRepo, assert_not_protected, auth_args, commit_task_work, create_task_branch, redact_auth,
+    DEVELOP, SANDBOX, GitHubConnectionToken, GitLabConnectionToken, GitRepo, assert_not_protected, auth_args, commit_task_work, create_task_branch, redact_auth,
     task_branch_name,
 )
 from .models import SDLCTask, TaskRepo
@@ -41,8 +41,21 @@ def task_branch(task: SDLCTask, strategy: str = "multi_repository", stage: str =
         strategy: "monorepo" or "multi_repository"
         stage: Stage name (required for monorepo mode)
     """
+    if task.jira_issue_key and stage:
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*-[0-9]+", task.jira_issue_key):
+            raise ValueError("Invalid Jira issue key")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", stage):
+            raise ValueError("Invalid Git stage")
+        return f"tasks/{task.jira_issue_key.lower()}-{stage.lower()}"
     from .git_flow import task_stage_branch_name
     return task_stage_branch_name(task.base_task.task_id, stage if stage else None, strategy)
+
+
+def repo_key(task: SDLCTask, root: Path, stage: str) -> str:
+    # Preserve pre-existing worktrees when resuming older Jira tasks.
+    if not task.jira_issue_key or not stage or str(root) in task.repos:
+        return str(root)
+    return f"{root}::{stage}"
 
 
 async def git_root(path: Path) -> Path | None:
@@ -54,16 +67,16 @@ async def git_root(path: Path) -> Path | None:
 _workspace_locks: dict[Path, asyncio.Lock] = {}
 
 
-async def task_workdir(task: SDLCTask, workdir: Path, token: str | None = None, *, require_git: bool = False) -> Path:
+async def task_workdir(task: SDLCTask, workdir: Path, token: str | None = None, *, stage: str = "", require_git: bool = False) -> Path:
     """Keep the original root as repository identity and isolate files by task."""
     root = await git_root(workdir)
     if root is None:
         if require_git:
             raise RuntimeError(f"Split implementation requires a Git repository at {workdir}")
         return workdir
-    key = str(root)
+    key = repo_key(task, root, stage)
     recorded = task.repos.get(key)
-    branch = recorded.branch if recorded else task_branch(task)
+    branch = recorded.branch if recorded else task_branch(task, stage=stage)
     git = GitRepo(root, token)
     async with _workspace_locks.setdefault(root, asyncio.Lock()):
         if recorded and not recorded.worktree_path:
@@ -90,7 +103,7 @@ async def task_workdir(task: SDLCTask, workdir: Path, token: str | None = None, 
         if not target.is_relative_to(path) or not target.is_dir():
             raise RuntimeError(f"Stage folder missing from task worktree: {target}")
         if not recorded:
-            task.repos[key] = TaskRepo(path=key, worktree_path=str(path), branch=branch,
+            task.repos[key] = TaskRepo(path=str(root), stage=stage if task.jira_issue_key else "", worktree_path=str(path), branch=branch,
                                        base_branch=SANDBOX, base_commit_sha=info.base_sha)
         return target
 
@@ -121,7 +134,7 @@ async def prepare_task_branch(task: SDLCTask, workdir: Path, base_branch: str = 
     root = await git_root(workdir)
     if root is None:
         return None
-    key = str(root)
+    key = repo_key(task, root, stage)
     recorded = task.repos.get(key)
     
     # Determine branch name based on strategy
@@ -136,11 +149,11 @@ async def prepare_task_branch(task: SDLCTask, workdir: Path, base_branch: str = 
     repo = GitRepo(root, token)
     
     # Create branch based on strategy
-    if strategy == "monorepo" and stage:
+    if strategy == "monorepo" and stage and not task.jira_issue_key:
         from .git_flow import create_stage_branch_from_integration
         info = await create_stage_branch_from_integration(repo, task.base_task.task_id, stage)
     else:
-        info = await create_task_branch(repo, task.base_task.task_id, branch if recorded else None)
+        info = await create_task_branch(repo, task.base_task.task_id, branch)
     
     if info.created:
         task.base_task.logs.append(f"Created `{branch}` from the latest `{SANDBOX}` ({info.base_sha[:10]})")
@@ -149,7 +162,7 @@ async def prepare_task_branch(task: SDLCTask, workdir: Path, base_branch: str = 
         if code:
             raise RuntimeError(output.strip() or f"Could not switch {root} to {branch}")
     if recorded is None:
-        recorded = TaskRepo(path=key, branch=branch, base_branch=SANDBOX, base_commit_sha=info.base_sha)
+        recorded = TaskRepo(path=str(root), stage=stage if task.jira_issue_key else "", branch=branch, base_branch=SANDBOX, base_commit_sha=info.base_sha)
         task.repos[key] = recorded
     return recorded
 
@@ -224,6 +237,87 @@ async def heal_local_repository(path: Path, project, stage: str, base: str) -> N
                 raise RuntimeError(f"Could not create the base branch `{name}`: {output.strip()}")
 
 
+async def _push_origin(root, ref, token):
+    from . import personal_git
+    if personal_git.required():
+        return await personal_git.push(root, ["origin", ref])
+    return await command(["git", *auth_args(token), "push", "origin", ref], root, 300,
+                         env={**os.environ, "GIT_TERMINAL_PROMPT": "0"})
+
+
+async def prepare_existing_repository_branches(path: Path, token: str | None,
+                                               default_branch: str = "main") -> list[str]:
+    """Give an existing repository the Taskloom branches it lacks, without touching any existing branch.
+
+    `develop` (integration) and `sandbox` (task base) are created from the repository's default branch
+    when they are missing locally and on `origin`. Branches that already exist locally or remotely are
+    only checked out locally (tracking the remote), never moved, rewritten or force-pushed.
+    Returns the names of the branches created locally.
+    """
+    default = (default_branch or "main").strip() or "main"
+    prompt_env = {**os.environ, "GIT_TERMINAL_PROMPT": "0"}
+
+    async def local_ref(name: str) -> bool:
+        code, _ = await command(["git", "show-ref", "--verify", "--quiet", f"refs/heads/{name}"], path)
+        return code == 0
+
+    async def remote_heads() -> set[str]:
+        if not await has_remote(path, "origin"):
+            return set()
+        code, output = await command(["git", *auth_args(token), "ls-remote", "--heads", "origin"], path, 300,
+                                     env=prompt_env)
+        if code:
+            raise RuntimeError("Could not read branches from origin: " + redact_auth(output.strip(), token))
+        heads = set()
+        for line in output.splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and parts[1].startswith("refs/heads/"):
+                heads.add(parts[1][len("refs/heads/"):])
+        return heads
+
+    async def base_ref() -> str | None:
+        for candidate in (f"refs/heads/{default}", f"refs/remotes/origin/{default}",
+                          "refs/heads/main", "refs/heads/master", "HEAD"):
+            code, _ = await command(["git", "rev-parse", "--verify", "--quiet", f"{candidate}^{{commit}}"], path)
+            if code == 0:
+                return candidate
+        return None
+
+    origin = await has_remote(path, "origin")
+    remote = await remote_heads() if origin else set()
+    created: list[str] = []
+    for name in (DEVELOP, SANDBOX):
+        if await local_ref(name):
+            continue
+        if name in remote:
+            code, output = await command(
+                ["git", *auth_args(token), "fetch", "origin", f"refs/heads/{name}:refs/remotes/origin/{name}"],
+                path, 300, env=prompt_env,
+            )
+            if code:
+                raise RuntimeError(f"Could not fetch branch `{name}` from origin: "
+                                   + redact_auth(output.strip(), token))
+            code, output = await command(["git", "branch", "--track", name, f"refs/remotes/origin/{name}"], path)
+            if code:
+                raise RuntimeError(f"Could not create local branch `{name}`: {output.strip()}")
+            created.append(name)
+            continue
+        base = await base_ref()
+        if base is None:
+            raise RuntimeError(f"{path} has no commit to create the `{name}` branch from")
+        code, output = await command(["git", "branch", name, base], path)
+        if code:
+            raise RuntimeError(f"Could not create the `{name}` branch: {output.strip()}")
+        if origin:
+            code, output = await _push_origin(path, f"refs/heads/{name}:refs/heads/{name}", token)
+            if code:
+                await command(["git", "branch", "-D", name], path)
+                raise RuntimeError(f"Could not push the new `{name}` branch to origin: "
+                                   + redact_auth(output.strip(), token))
+        created.append(name)
+    return created
+
+
 async def ensure_workspace(project, stage: str, token: str | None, persist=None, log=None) -> Path:
     path = Path(project.stage_path(stage)).expanduser().resolve()
     async with _workspace_locks.setdefault(path, asyncio.Lock()):
@@ -244,7 +338,7 @@ async def _ensure_workspace(project, stage: str, token: str | None, persist=None
     repository = project.stage_repository(stage)
     path = Path(project.stage_path(stage)).expanduser()
     is_gitlab = repository.provider.value == "gitlab"
-    token = (token or "").strip() if is_gitlab else resolve_token(token)
+    token = (GitLabConnectionToken(token.strip(), repository.gitlab_url) if token else "") if is_gitlab else resolve_token(token)
     is_repo = (path / ".git").exists()
     note = log or (lambda message: None)
 
@@ -271,6 +365,9 @@ async def _ensure_workspace(project, stage: str, token: str | None, persist=None
                 not code and parse_github_url(origin.strip()) == parse_github_url(repository.url))
             if code or not same:
                 raise RuntimeError(f"{path} is a Git repository whose origin is not {repository.url}")
+        created = await prepare_existing_repository_branches(path, token, repository.default_branch)
+        if created:
+            note("Prepared branch(es) in the existing repository: " + ", ".join(f"`{name}`" for name in created))
         return path
 
     if repository.mode.value == "create":
@@ -325,7 +422,8 @@ async def create_github_repository(project, stage: str, token: str | None, allow
 
     With `allow_rename` a name that is already taken gets -2, -3 ... appended; the final name is stored
     in the stage's repository config."""
-    token = resolve_token(token)
+    from . import personal_git
+    token = personal_git.github() if personal_git.required() else resolve_token(token)
     if not token:
         raise GitHubError("A GitHub token is required to create the repository (save one in the project, or set GITHUB_TOKEN)")
     repository = project.stage_repository(stage)
@@ -357,7 +455,7 @@ async def create_github_repository(project, stage: str, token: str | None, allow
         await command(["git", "remote", "add", "origin", clean_github_url(url)], root)
     base = repository.default_branch or "main"
     for name in dict.fromkeys([base, SANDBOX]):
-        code, output = await command(["git", *auth_args(token), "push", "origin", f"refs/heads/{name}:refs/heads/{name}"], root, 300)
+        code, output = await _push_origin(root, f"refs/heads/{name}:refs/heads/{name}", token)
         if code:
             raise GitHubError(f"Created {url}, but pushing `{name}` failed: " + redact_auth(output.strip(), token))
     return url
@@ -375,7 +473,7 @@ def parse_github_url(repo_url: str) -> tuple[str, str]:
 
 
 def resolve_token(token: str | None) -> str:
-    if isinstance(token, GitHubConnectionToken):
+    if isinstance(token, (GitHubConnectionToken, GitLabConnectionToken)):
         return token
     return (token or "").strip() or os.environ.get("GITHUB_TOKEN", "").strip()
 
@@ -477,14 +575,14 @@ async def push_part(task: SDLCTask, project, agent_token) -> None:
         token = None
         for stage in project.agents:
             folder = project.stage_path(stage)
-            if folder and Path(folder).expanduser().resolve().is_relative_to(key):
+            if folder and Path(folder).expanduser().resolve().is_relative_to(repo.path) and (not repo.stage or stage == repo.stage):
                 token = agent_token(project.id, stage)
                 if token:
                     break
         if not await git.has_origin():
             raise GitHubError(f"No origin configured for {key}")
         repo.pushed = False
-        async with _workspace_locks.setdefault(Path(key), asyncio.Lock()):
+        async with _workspace_locks.setdefault(Path(repo.path), asyncio.Lock()):
             repo.commit_sha = await commit_task_work(root, repo.branch, commit_message(task))
         if repo.commit_sha == previous:
             continue
@@ -499,7 +597,9 @@ async def push_part(task: SDLCTask, project, agent_token) -> None:
 async def commit_and_push(task: SDLCTask, repo: TaskRepo, repo_url: str, token: str | None) -> dict:
     """Commit everything on the task branch and push it to `repo_url`."""
     root = Path(repo.worktree_path or repo.path)
-    token = resolve_token(token)
+    from . import personal_git
+    personal = personal_git.required()
+    token = personal_git.for_remote(repo_url) if personal else resolve_token(token)
     if isinstance(token, GitHubConnectionToken):
         repo_url = clean_github_url(repo_url)
     assert_not_protected(repo.branch)
@@ -520,9 +620,12 @@ async def commit_and_push(task: SDLCTask, repo: TaskRepo, repo_url: str, token: 
     code, sha = await command(["git", "rev-parse", "HEAD"], root)
     repo.commit_sha = sha.strip()
 
-    target = repo_url if isinstance(token, GitHubConnectionToken) else push_url(repo_url, token)
-    code, output = await command(["git", *auth_args(token, repo_url), "push", target,
-                                  f"HEAD:refs/heads/{repo.branch}"], root, 300)
+    ref = f"HEAD:refs/heads/{repo.branch}"
+    if personal:
+        code, output = await personal_git.push(root, [repo_url, ref], url=repo_url)
+    else:
+        target = repo_url if isinstance(token, GitHubConnectionToken) else push_url(repo_url, token)
+        code, output = await command(["git", *auth_args(token, repo_url), "push", target, ref], root, 300)
     if code:
         raise GitHubError("git push failed: " + redact_auth(output.strip(), token))
     repo.pushed = True

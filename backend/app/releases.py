@@ -508,6 +508,8 @@ class ReleaseManager:
             await repo.run("worktree", "add", "-B", branch, str(temp), base_sha, check=True)
             try:
                 picks: dict[str, dict] = {}
+                direct_applied: list[str] = []
+                direct_skipped: list[str] = []
                 for sha in order:
                     code, output = await repo.run("cherry-pick", "-x", "-m", "1", "--keep-redundant-commits", sha, cwd=temp, identity=True)
                     if code:
@@ -522,6 +524,27 @@ class ReleaseManager:
                     _, changed = await repo.run("diff-tree", "--no-commit-id", "--name-only", "-r", picked, cwd=temp)
                     picks[sha] = {"merge_commit_sha": sha, "picked_commit_sha": picked,
                                   "files": [line.strip() for line in changed.splitlines() if line.strip()]}
+                # Commits pushed straight to `develop` (outside a task's final approval) never enter a release on
+                # their own. When every file they touch belongs to one of the selected tasks they are follow-up
+                # fixes of those tasks and ship with them; anything else stays out for a later release.
+                _, direct_output = await repo.run("rev-list", "--first-parent", "--no-merges", "--reverse",
+                                                  f"{base_sha}..{develop_sha}")
+                for sha in [line.strip() for line in direct_output.splitlines() if line.strip()]:
+                    _, names = await repo.run("diff-tree", "--no-commit-id", "--name-only", "-r", sha)
+                    touched = {line.strip() for line in names.splitlines() if line.strip()}
+                    if not touched or not touched <= expected_files:
+                        direct_skipped.append(sha[:10])
+                        continue
+                    code, output = await repo.run("cherry-pick", "-x", "--keep-redundant-commits", sha,
+                                                  cwd=temp, identity=True)
+                    if code:
+                        _, unmerged = await repo.run("diff", "--name-only", "--diff-filter=U", cwd=temp)
+                        files = [line.strip() for line in unmerged.splitlines() if line.strip()]
+                        await repo.run("cherry-pick", "--abort", cwd=temp)
+                        raise ReleaseError(f"`{DEVELOP}` commit {sha[:10]} touches files of the selected tasks but cannot "
+                                           "be applied on top of them" + (": " + ", ".join(files) if files else
+                                                                          ": " + output.strip()[:300]))
+                    direct_applied.append(sha[:10])
                 head = await repo.out("rev-parse", "HEAD", cwd=temp)
                 _, diff_names = await repo.run("diff", "--name-only", base_sha, head, cwd=temp)
                 released_files = {line.strip() for line in diff_names.splitlines() if line.strip()}
@@ -538,6 +561,12 @@ class ReleaseManager:
                 task.picks = [picks[sha] for sha in task.merge_commit_shas if sha in picks]
             stored.logs.append(f"Built {branch} from {sandbox} ({base_sha[:10]}): {len(order)} task change set(s), "
                                f"{len(released_files)} file(s), head {head[:10]}")
+            if direct_applied or direct_skipped:
+                stored.logs.append(
+                    f"Direct `{DEVELOP}` commits: {len(direct_applied)} included with the selected tasks"
+                    + (f" ({', '.join(direct_applied)})" if direct_applied else "")
+                    + (f", {len(direct_skipped)} left out (files outside the selected tasks: {', '.join(direct_skipped)})"
+                       if direct_skipped else ""))
             stored.logs.extend(repo.log[-40:])
 
         self.store.update(release.id, record)

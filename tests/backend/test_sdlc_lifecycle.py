@@ -307,6 +307,114 @@ def test_member_answers_stage_review_only_within_project_and_stage_scope(setup, 
     assert launched == []
 
 
+def test_explicit_stage_owner_is_the_only_one_who_can_answer_the_analysis_gate(setup, tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from backend.app import accounts, main, services
+
+    manager, project, launched = setup
+    projects = services.SDLCProjectManager(manager.data_dir.parent / "projects")
+    monkeypatch.setattr(main, "sdlc_project_manager", projects)
+    monkeypatch.setattr(main, "sdlc_task_manager", manager)
+    monkeypatch.setenv("TASKLOOM_AUTH_PATH", str(tmp_path / "auth.json"))
+    monkeypatch.setenv("TASKLOOM_REVIEW_MEMBERS_PATH", str(tmp_path / "review-members.json"))
+    monkeypatch.setenv("TASKLOOM_PROJECTS_PATH", str(tmp_path / "projects"))
+    monkeypatch.setenv("TASKLOOM_SUPERADMIN_USERNAME", "root")
+    monkeypatch.setenv("TASKLOOM_SUPERADMIN_PASSWORD", "rootpass123")
+    monkeypatch.setenv("TASKLOOM_ADMIN_TOKEN", "test-admin")
+    client = TestClient(main.app)
+
+    task = finish_analysis(manager, project)
+    assert task.sdlc_status == SDLCStatus.human_review
+    [intervention] = manager.list_pending_interventions()
+
+    def login(username: str, password: str):
+        response = client.post("/api/auth/login", json={"username": username, "password": password})
+        assert response.status_code == 200, response.text
+        session = response.json()
+        return {"Authorization": f"Bearer {session['token']}"}, session
+
+    root_headers, root = login("root", "rootpass123")
+    team = client.post(
+        "/api/admin/teams", headers=root_headers,
+        json={"name": "Delivery", "slug": "delivery", "owner_username": "lead", "owner_password": "leadpass123"},
+    ).json()
+    lead_headers, lead = login("lead", "leadpass123")
+    assert client.post(
+        f"/api/team/{team['id']}/projects", headers=lead_headers, json={"project_id": "p"}
+    ).status_code == 201
+    role = client.post(
+        f"/api/team/{team['id']}/roles", headers=lead_headers,
+        json={"name": "stage_owner", "description": "Owns one stage"},
+    ).json()
+    assert client.put(
+        f"/api/team/{team['id']}/roles/{role['id']}/permissions", headers=lead_headers,
+        json={"permissions": ["sdlc.view", "human_intervention.respond", "sdlc.transition_tasks"]},
+    ).status_code == 200
+
+    def member_with_stage(username: str, stage: str):
+        created = client.post(
+            f"/api/team/{team['id']}/members", headers=lead_headers,
+            json={"username": username, "password": "memberpass123", "grant_default_role": False},
+        )
+        assert created.status_code == 201, created.text
+        assert client.post(
+            f"/api/team/{team['id']}/assignments", headers=lead_headers,
+            json={"user_id": created.json()["id"], "role_id": role["id"], "project_id": "p", "stage_id": stage},
+        ).status_code == 201
+        return login(username, "memberpass123")
+
+    analysis_headers, analysis_owner = member_with_stage("analyst", "analysis")
+    other_headers, _ = member_with_stage("backenddev", "backend")
+
+    assert accounts.can_act_on_stage(
+        analysis_owner["user"], "human_intervention.respond", project_id="p", stage_id="analysis"
+    )
+    assert not accounts.can_act_on_stage(
+        analysis_owner["user"], "human_intervention.respond", project_id="p", stage_id="backend"
+    )
+    assert not accounts.can_act_on_stage(lead["user"], "human_intervention.respond", project_id="p", stage_id="analysis")
+    assert not accounts.can_act_on_stage(root["user"], "human_intervention.respond", project_id="p", stage_id="analysis")
+    assert not accounts.can_act_on_stage(lead["user"], "human_intervention.respond", project_id="p", stage_id="backend")
+    assert not accounts.can_act_on_stage(root["user"], "human_intervention.respond", project_id="p", stage_id="backend")
+    # A stage nobody owns explicitly keeps the normal permission rules.
+    assert accounts.can_act_on_stage(lead["user"], "human_intervention.respond", project_id="p", stage_id="frontend")
+    assert accounts.can_act_on_stage(root["user"], "human_intervention.respond", project_id="p", stage_id="frontend")
+
+    listed = client.get("/api/sdlc/stage-owners", headers=lead_headers)
+    assert listed.status_code == 200, listed.text
+    owners = {(row["stage_id"], row["username"]) for row in listed.json()}
+    assert ("analysis", "analyst") in owners and ("backend", "backenddev") in owners
+
+    for headers in (lead_headers, root_headers, other_headers):
+        inbox = client.get("/api/sdlc/human-inbox/pending", headers=headers)
+        assert inbox.status_code == 200, inbox.text
+        assert inbox.json() == []
+        denied = client.post(
+            f"/api/sdlc/human-intervention/{intervention.id}/respond", headers=headers,
+            json={"intervention_id": intervention.id, "response": "approve"},
+        )
+        assert denied.status_code == 403
+
+    inbox = client.get("/api/sdlc/human-inbox/pending", headers=analysis_headers)
+    assert inbox.status_code == 200, inbox.text
+    assert [item["id"] for item in inbox.json()] == [intervention.id]
+    answered = client.post(
+        f"/api/sdlc/human-intervention/{intervention.id}/respond", headers=analysis_headers,
+        json={"intervention_id": intervention.id, "response": "approve"},
+    )
+    assert answered.status_code == 200, answered.text
+    assert run(manager.load_task("t1")).sdlc_status == SDLCStatus.stage_completed
+
+    transition = {"task_id": "t1", "stage": "backend", "force": False}
+    for headers in (lead_headers, root_headers, other_headers):
+        denied = client.post("/api/sdlc/tasks/t1/transition", headers=headers, json=transition)
+        assert denied.status_code == 403
+    allowed = client.post("/api/sdlc/tasks/t1/transition", headers=analysis_headers, json=transition)
+    assert allowed.status_code == 200, allowed.text
+    assert allowed.json()["current_stage"] == "backend"
+
+
 def test_analysis_feedback_reruns_analysis_with_the_feedback_in_its_prompt(setup):
     manager, project, launched = setup
     finish_analysis(manager, project)

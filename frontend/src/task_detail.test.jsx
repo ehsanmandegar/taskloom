@@ -43,10 +43,28 @@ async function openTask({changes = {}, analysis = false, session, project = {}} 
     return {ok:true, json:async () => data};
   }));
   render(<TranslationProvider><Theme><SDLCDashboard session={session}/></Theme></TranslationProvider>);
+  const table = await screen.findByRole('table', {name: 'Tasks by current stage'});
+  fireEvent.click(within(table).getByRole('button', {name: /Total Tasks · 1$/}));
   fireEvent.click(await screen.findByText('Plan the release'));
   const dialog = (await screen.findByRole('heading', {name:/Plan the release/})).closest('[role=dialog]');
   return {dialog, ui:within(dialog), requests};
 }
+
+it('opens an agent file from M3-D and returns to the same task on Escape', async () => {
+  const change = {file:'src/login.py', kind:'modified'};
+  const {ui, dialog} = await openTask({changes:{agent_results:{scrum:{status:'completed', changes:[change]}}}});
+  const original = fetch.getMockImplementation();
+  fetch.mockImplementation(async (url, opts) => url.endsWith('/results/scrum/changes/0')
+    ? {ok:true, json:async () => ({...change, before:['old\n'], after:['new\n'], blocks:[['replace',0,1,0,1]]})}
+    : original(url, opts));
+  fireEvent.click(ui.getByRole('button',{name:/login.py/}));
+  const comparison = await screen.findByRole('dialog',{name:'File comparison'});
+  await within(comparison).findByText('Before');
+  expect(comparison.querySelector('.ad-cell.add code').textContent).toBe('new');
+  fireEvent.keyDown(document,{key:'Escape'});
+  expect(comparison.isConnected).toBe(false);
+  expect(dialog.isConnected).toBe(true);
+});
 
 it('uses the task project even in the all-projects view and offers only remaining destinations', async () => {
   const {dialog, ui, requests} = await openTask({changes:{sdlc_status:'stage_completed', completed_stages:['scrum']}});
@@ -75,7 +93,7 @@ it('does not offer reanalysis without analysis or a forced rerun on failed publi
 it('posts typed feedback to the analysis endpoint for an eligible project', async () => {
   const {ui, requests} = await openTask({analysis:true});
   fireEvent.click(ui.getByRole('button',{name:t('sdlc_issue_refer_to_analysis','en')}));
-  const field = ui.getByRole('textbox');
+  const field = ui.getByLabelText(t('sdlc_issue_comment_label','en'));
   fireEvent.change(field, {target:{value:'  Check scope  '}});
   fireEvent.click(ui.getByRole('button',{name:t('sdlc_send_to_analyst','en')}));
   await ui.findByRole('alert');
@@ -105,9 +123,9 @@ it('shows GitLab actions using the shared monorepo and omits the GitHub credenti
     repository:{mode:'existing', provider:'gitlab',url:'https://gitlab.example/team/app'}}};
   const {ui, dialog} = await openTask({project});
   expect(ui.getByText('Repository actions')).toBeTruthy();
-  expect(dialog.querySelector('.sdlc-stage-repos').textContent).toContain('Sprint lead');
+  expect(dialog.querySelector('.sdlc-stage-repos').textContent).toContain(t('sdlc_mono_repo_heading','en'));
   expect(ui.queryByText(t('sdlc_github_settings','en'))).toBeNull();
-  expect(ui.getAllByRole('button',{name:t('sdlc_merge_request','en')})).toHaveLength(2);
+  expect(ui.getAllByRole('button',{name:t('sdlc_merge_request','en')})).toHaveLength(1);
 });
 
 it('only enables splitting for analysis-first projects and clears the choice on project change', async () => {
@@ -140,4 +158,98 @@ it('only enables splitting for analysis-first projects and clears the choice on 
   fireEvent.click(screen.getByRole('button',{name:'Create task'}));
   expect(submitted).toMatchObject({project_id:'p2', split_task:false});
   await screen.findByRole('button',{name:'Create New Task'});
+});
+
+it('exposes the dashboard sections as an accessible tablist with keyboard navigation', async () => {
+  const projects = [{id:'p1',name:'With analysis',workflow:{stages:['analysis','scrum']},enabled:true,sdlc_enabled:true}];
+  vi.stubGlobal('fetch', vi.fn(async (url) => ({ok:true, json:async () => url.endsWith('/projects') ? projects : []})));
+  render(<TranslationProvider><Theme><SDLCDashboard session={{token:'x', user:{id:'u1'}, memberships:[]}}/></Theme></TranslationProvider>);
+  const tablist = await screen.findByRole('tablist', {name: t('sdlc_tabs_label','en')});
+  const tabs = within(tablist).getAllByRole('tab');
+  expect(tabs.map(tab => tab.id)).toEqual(['sdlc-tab-pipeline','sdlc-tab-tasks','sdlc-tab-interventions','sdlc-tab-reviews','sdlc-tab-projects','sdlc-tab-metrics']);
+  expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+  expect(tabs[0].getAttribute('tabindex')).toBe('0');
+  expect(tabs[1].getAttribute('tabindex')).toBe('-1');
+  expect(document.getElementById(tabs[0].getAttribute('aria-controls'))).toBeTruthy();
+  tabs[0].focus();
+  fireEvent.keyDown(tabs[0], {key:'ArrowRight'});
+  expect(document.getElementById('sdlc-tab-tasks').getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(document.getElementById('sdlc-tab-tasks'));
+  expect(document.getElementById('sdlc-panel-tasks')).toBeTruthy();
+  fireEvent.keyDown(document.activeElement, {key:'End'});
+  expect(document.getElementById('sdlc-tab-metrics').getAttribute('aria-selected')).toBe('true');
+  fireEvent.keyDown(document.activeElement, {key:'ArrowRight'});
+  expect(document.getElementById('sdlc-tab-pipeline').getAttribute('aria-selected')).toBe('true');
+  fireEvent.keyDown(document.activeElement, {key:'ArrowLeft'});
+  expect(document.getElementById('sdlc-tab-metrics').getAttribute('aria-selected')).toBe('true');
+});
+
+it('shows counts for every stage and status, including zeros, and drills into the chosen tasks', async () => {
+  const projects = [
+    {id:'p', name:'Demo', workflow:{stages:['analysis', 'backend', 'frontend']}},
+    {id:'q', name:'Ops', workflow:{stages:['qa']}},
+  ];
+  const tasks = ['created', 'backend_running', 'stage_running', 'human_review', 'failed', 'done'].map((status, i) => ({
+    base_task:{id:String(i), task_id:'T-' + i}, title:'Ticket ' + i,
+    project_config_id:i === 5 ? 'q' : 'p', current_stage:i === 5 ? 'qa' : 'backend',
+    sdlc_status:status, updated_at:'2026-01-02T10:00:00Z',
+  }));
+  vi.stubGlobal('fetch', vi.fn(async url => {
+    const data = url.endsWith('/projects') ? projects : url.endsWith('/stages') ? DEFAULT_STAGE_CATALOG
+      : url.endsWith('/tasks?project=p') ? tasks.slice(0, 5) : url.endsWith('/tasks') ? tasks : [];
+    return {ok:true, json:async () => data};
+  }));
+  render(<TranslationProvider><Theme><SDLCDashboard/></Theme></TranslationProvider>);
+  const table = await screen.findByRole('table', {name:'Tasks by current stage'});
+  const counts = row => Array.from(row.querySelectorAll('td'), cell => cell.textContent);
+  expect(counts(table.rows[1])).toEqual(['0','0','0','0','0','0']);
+  expect(counts(table.rows[2])).toEqual(['5','1','2','1','0','1']);
+  expect(counts(table.tFoot.rows[0])).toEqual(['6','1','2','1','1','1']);
+  const active = within(table).getByRole('button', {name:'Backend · In progress · 2'});
+  fireEvent.click(active);
+  expect(screen.getByText('Ticket 1')).toBeTruthy();
+  expect(screen.queryByText('Ticket 4')).toBeNull();
+  fireEvent.click(screen.getByRole('button', {name:'Next'}));
+  expect(screen.getByText('Ticket 2')).toBeTruthy();
+  const total = within(table).getByRole('button', {name:'Backend · Total Tasks · 5'});
+  fireEvent.click(total);
+  expect(table.querySelectorAll('.sdlc-stage-group')).toHaveLength(4);
+  expect(screen.getByText('Ticket 4')).toBeTruthy();
+  expect(screen.getByText('Ticket 2')).toBeTruthy();
+  fireEvent.click(total);
+  expect(table.querySelector('.pipeline-detail')).toBeNull();
+  fireEvent.change(screen.getByRole('combobox', {name:t('project', 'en')}), {target:{value:'p'}});
+  const filtered = await screen.findByRole('table', {name:'Tasks by current stage'});
+  expect(filtered.tBodies[0].rows.length).toBe(3);
+  expect(counts(filtered.tFoot.rows[0])).toEqual(['5','1','2','1','0','1']);
+  fireEvent.click(screen.getByRole('tab', {name:t('all_tasks', 'en')}));
+  fireEvent.change(screen.getByPlaceholderText(t('search_tasks', 'en')), {target:{value:'unrelated'}});
+  fireEvent.click(screen.getByRole('tab', {name:t('pipeline', 'en')}));
+  expect(counts(screen.getByRole('table').tFoot.rows[0])).toEqual(['5','1','2','1','0','1']);
+});
+
+it('renders Persian stage counts and includes configured stages without tasks', async () => {
+  setLanguage('fa');
+  const projects = [{id:'p', name:'Demo', workflow:{stages:['analysis', 'backend_review']}}];
+  const tasks = [{project_config_id:'p', sdlc_status:'created', base_task:{id:'t', task_id:'T-8'}}];
+  vi.stubGlobal('fetch', vi.fn(async url => ({
+    ok:true, json:async () => url.endsWith('/projects') ? projects : url.endsWith('/tasks') ? tasks : [],
+  })));
+  render(<TranslationProvider><Theme><SDLCDashboard/></Theme></TranslationProvider>);
+  const table = await screen.findByRole('table', {name:'تسک‌ها بر اساس مرحله جاری'});
+  expect(table.closest('[dir]').dir).toBe('rtl');
+  expect(within(table).getByRole('button', {name:'تحلیل · تسک جدید · ۱'})).toBeTruthy();
+  const empty = within(table).getByRole('rowheader', {name:'کد ریویو توسعه بک‌اند'}).closest('tr');
+  expect(Array.from(empty.querySelectorAll('td'), cell => cell.textContent)).toEqual(Array(6).fill('۰'));
+  expect(empty.querySelector('button')).toBeNull();
+});
+
+it('posts a scoped stage comment without publishing to Jira by default', async () => {
+  const {ui, requests} = await openTask({changes:{jira_issue_key:'PODW-202'}});
+  const field = ui.getByPlaceholderText('What did this stage accomplish?');
+  fireEvent.change(field, {target:{value:'  Reviewed scope  '}});
+  fireEvent.click(ui.getByRole('button',{name:'Add comment'}));
+  await ui.findByRole('alert');
+  expect(requests).toEqual([['/api/sdlc/tasks/T-8/comments',{stage:'scrum',body:'Reviewed scope',jira:false}]]);
+  expect(field.value).toBe('  Reviewed scope  ');
 });

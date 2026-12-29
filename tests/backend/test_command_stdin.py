@@ -66,3 +66,15 @@ def test_command_timeout_does_not_wait_for_stdin_consumption(tmp_path):
 
     assert code == 124
     assert "timed out" in output
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows launcher resolution")
+def test_command_skips_extensionless_posix_shim_for_pathext_launcher(tmp_path, monkeypatch):
+    (tmp_path / "samplecli").write_text("#!/bin/sh\necho shim\n", encoding="utf-8")
+    (tmp_path / "samplecli.cmd").write_text("@echo off\r\necho launcher-ran\r\n", encoding="utf-8")
+    monkeypatch.setenv("PATH", str(tmp_path))
+
+    code, output = asyncio.run(services.command(["samplecli"], tmp_path))
+
+    assert code == 0
+    assert "launcher-ran" in output

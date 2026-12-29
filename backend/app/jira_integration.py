@@ -1,7 +1,7 @@
 """Minimal Jira REST client for task creation discovery.
 
-Credentials are supplied per discovery session by the caller and are stored by
-the discovery service in SecretStore. This module never logs or returns tokens.
+Authenticated users store their own connections. Shared credentials are only
+available to the legacy single-user flow.
 """
 from __future__ import annotations
 
@@ -13,6 +13,8 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+
+from .personal_credentials import UserSecrets
 
 
 CONNECTION_KEY = "jira:connection"
@@ -112,8 +114,10 @@ def _missing_secret_message(auth_mode: str) -> str:
     return "Jira access token is required."
 
 
-def _environment() -> tuple[str, str, str, str, str]:
-    """Jira connection defaults supplied by the server's .env file."""
+def _environment(secrets) -> tuple[str, str, str, str, str]:
+    """Personal connections may inherit the server address, never its credentials."""
+    if isinstance(secrets, UserSecrets):
+        return connection(secrets.store)["url"], "", "", "", ""
     return (
         os.getenv("JIRA_BASE_URL", "").strip().rstrip("/"),
         os.getenv("JIRA_EMAIL", "").strip(),
@@ -132,7 +136,7 @@ def connection(secrets) -> dict:
         saved = {}
     if not isinstance(saved, dict):
         saved = {}
-    env_url, env_email, env_token, env_username, env_password = _environment()
+    env_url, env_email, env_token, env_username, env_password = _environment(secrets)
     url = str(saved.get("url") or env_url).strip().rstrip("/")
     username = str(saved.get("username") or saved.get("email") or "").strip()
     mode = str(saved.get("auth_mode") or "").strip().lower()
@@ -179,6 +183,7 @@ def status(secrets) -> dict:
     has_secret = bool(current["secret"])
     return {
         "url": current["url"],
+        **({"server_managed": bool(_environment(secrets)[0])} if isinstance(secrets, UserSecrets) else {}),
         "auth_mode": current["auth_mode"],
         "username": current["username"],
         "account": current["account"],
@@ -209,7 +214,12 @@ async def save_connection(secrets, url: str, username: str = "", secret: str = "
         secret = _cookie_header(secret) if secret else ""
     else:
         secret = (secret or "").strip()
-    env_url, env_email, env_token, env_username, env_password = _environment()
+    env_url, env_email, env_token, env_username, env_password = _environment(secrets)
+    if isinstance(secrets, UserSecrets):
+        if env_url and base != instance_url(env_url):
+            raise JiraError("Use the configured Jira server.")
+        if not env_url and not base.startswith("https://"):
+            raise JiraError("Use an HTTPS Jira URL.")
     if base == env_url and mode != AUTH_COOKIE:
         if mode == AUTH_BASIC and not username:
             username = env_username or env_email
@@ -236,6 +246,8 @@ async def save_connection(secrets, url: str, username: str = "", secret: str = "
         raise JiraError("Jira username is required for basic authentication.")
     if not secret:
         raise JiraError(_missing_secret_message(mode))
+    if isinstance(secrets, UserSecrets) and ("\n" in secret or "\r" in secret):
+        raise JiraError("Invalid Jira credential.")
     account = await connect(base, username, secret, auth_mode=mode)
     saved = {"url": base, "auth_mode": mode, "account": account.get("account", "")}
     if mode == AUTH_BASIC:
@@ -560,6 +572,14 @@ async def create_issue(
     if not key:
         raise JiraError("Jira created an issue but did not return its key.")
     return await get_issue(normalized, username, secret, key, auth_mode=auth_mode)
+
+
+async def add_comment(secrets, key: str, url: str, text: str) -> None:
+    base, username, secret, mode = credentials(secrets)
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*-[0-9]+", key) or url != f"{base}/browse/{key}":
+        raise JiraError("The issue does not match your connected Jira server.")
+    await request_json(base, username, secret, f"/rest/api/2/issue/{key}/comment",
+                       "POST", {"body": text}, auth_mode=mode)
 
 
 async def update_issue(

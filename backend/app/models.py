@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from typing import Literal
 import re
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, field_validator, model_serializer, model_validator
 
 from .stage_catalog import BUILTIN_STAGES
 
@@ -919,6 +919,15 @@ class Change(BaseModel):
     file: str
     description: str
     kind: str = "modified"  # modified, created, deleted
+    diff_snapshot: str = Field(default="", exclude=True, repr=False)
+
+    @model_serializer(mode="wrap")
+    def serialize_change(self, handler, info):
+        # Source text belongs in storage only, never task lists or subsequent agent prompts.
+        data = handler(self)
+        if self.diff_snapshot and (info.context or {}).get("task_storage"):
+            data["diff_snapshot"] = self.diff_snapshot
+        return data
 
 
 class TestResults(BaseModel):
@@ -981,6 +990,7 @@ class TaskRepo(BaseModel):
     """A Git repository an SDLC task worked in, and what has been published from it."""
     path: str
     worktree_path: str = ""
+    stage: str = ""
     branch: str
     base_branch: str
     commit_sha: str = ""
@@ -1047,6 +1057,15 @@ class TaskPart(BaseModel):
     results: dict[str, AgentResult] = Field(default_factory=dict)
 
 
+class StageComment(BaseModel):
+    stage: str
+    author: str
+    body: str
+    created_at: datetime = Field(default_factory=lambda: datetime.now(timezone.utc))
+    jira: bool = False
+    automatic: bool = False
+
+
 class SDLCTask(BaseModel):
     """SDLC-specific task model extending TaskState"""
     # Inherit all TaskState fields
@@ -1063,6 +1082,8 @@ class SDLCTask(BaseModel):
     parts: list[TaskPart] = Field(default_factory=list)
     part_index: int = 0
     part_push_failed: bool = False
+
+    stage_comments: list[StageComment] = Field(default_factory=list)
 
     # Task discovery hand-off
     jira_issue_id: str = ""

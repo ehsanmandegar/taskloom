@@ -5,7 +5,7 @@ import React, {useCallback, useEffect, useState} from 'react';
 import {Badge, Callout, Card, Flex, Grid, Select, Switch, Text, TextField} from '@radix-ui/themes';
 import {Activity, AlertTriangle, Bot, CheckCircle2, Gauge, RefreshCw, ShieldCheck, Timer, User} from 'lucide-react';
 import {
-  EVENT_LABELS, RISK_LABELS, approvalMode, approvalModePatch, formatDuration, formatPercent, riskTone, stageLabel,
+  EVENT_LABELS, RISK_LABELS, approvalMode, approvalModePatch, eventMessage, formatDuration, formatPercent, riskTone, stageLabel,
 } from './sdlc_automation.js';
 import { useTranslation } from './translation_context';
 
@@ -108,7 +108,7 @@ export function Timeline({events}) {
           return (
             <li key={`${event.at}-${index}`}>
               <Badge color={meta.tone} size="1">{meta.label}</Badge>
-              <Text size="1" as="span" dir="auto">{event.message}</Text>
+              <Text size="1" as="span" dir="auto">{eventMessage(event, t)}</Text>
               <small>
                 {event.actor === 'human' ? <User size={11} /> : <Bot size={11} />} {event.actor}
                 {event.duration_seconds != null && <> · <Timer size={11} /> {formatDuration(event.duration_seconds, t)}</>}

@@ -31,7 +31,7 @@ from .models import AgentType, BranchSwitchRequest, ChatMessage, ChatRequest, Co
 from .models import SDLCStatus, SDLCProjectConfig, AgentConfig, ProjectWorkflowConfig, SDLCTask, SDLCTaskRequest, AgentResult, HumanIntervention, RevisionRequest, SDLCTaskContext, StageTransitionRequest, HumanInterventionResponse, StageProviderConfig, RepositoryMode
 from .services import agent_account_status, codex_account_status, continue_task, create_merge_request, execute_task, generate_commit_message, git_branches, git_commit, git_push, repository, run_test_setup, switch_git_branch, task_branch_preflight, workspace_changes, workspace_diff, workspace_file, workspace_preview_path, workspace_tree
 from .services import SDLCProjectManager, SDLCTaskManager, TaskConflictError, command, OllamaDiscoveryService, ModelResolutionService, ProviderResolutionService, _ollama_coding_agent
-from . import live, live_socket, accounts, agent_settings_suggestions, db, github_integration, jira_integration, paths, project_builder, run_guides, run_processes, gitlab_integration, task_discovery, workspace_launcher
+from . import run_ports, live, live_socket, accounts, agent_settings_suggestions, db, github_integration, jira_integration, paths, project_builder, run_guides, run_processes, gitlab_integration, task_discovery, workspace_launcher
 from .task_discovery import (
     CreateDiscoverySessionRequest,
     DiscoveryConflict,
@@ -49,14 +49,16 @@ from .models import FIXED_STAGES
 from .stage_catalog import StageCatalog, StageConflictError, StageDefinition
 from .services import agent_executable
 from .sdlc_git import (
-    GitHubError, commit_and_push, create_github_repository, create_pull_request, describe_new_repository,
+    GitHubError, repo_key, commit_and_push, create_github_repository, create_pull_request, describe_new_repository,
     commit_message, ensure_workspace, git_root, resolve_token, validate_repository,
 )
-from .git_flow import SANDBOX, GitBusyError, GitRepo, create_task_branch, GitFlowError, MergeConflictError, commit_task_work, integrate_task, record_failure, record_merge, task_branch_name
+from .git_flow import _worktree_of, SANDBOX, GitBusyError, GitRepo, create_task_branch, GitFlowError, MergeConflictError, commit_task_work, integrate_task, record_failure, record_merge, task_branch_name
 from . import sdlc_policy as policy
 from .sdlc_policy import compute_metrics, next_release_version
 from .releases import HOLDING, ReleaseStatus, IntegratedTask, MergeEntry, ReleaseError, ReleaseInputError, ReleaseManager, ReleaseStore, repository_id_for
 from pydantic import BaseModel
+
+from . import personal_credentials, personal_git
 
 scheduler_worker: asyncio.Task | None = None
 
@@ -92,7 +94,27 @@ async def lifespan(_: FastAPI):
         scheduler_worker = None
 
 
-app = FastAPI(title="Taskloom", version="0.1.0", lifespan=lifespan)
+async def _credential_owner(request: Request = None):
+    # The live WebSocket authenticates its first message and has no HTTP Request.
+    if request is None:
+        yield
+        return
+    # Background approvals, releases and stage workers inherit the initiating session's context.
+    path = request.scope["route"].path
+    if (path.startswith(("/api/integrations/jira", "/api/ai/", "/api/execution/", "/api/agent/", "/api/codex/"))
+            or request.method in {"POST", "PUT", "PATCH", "DELETE"} and path.startswith(
+                ("/api/tasks", "/api/sdlc/", "/api/releases", "/api/task-discovery/", "/api/todos", "/api/project-creation/"))):
+        session = accounts.current_session(request) if accounts.auth_configured() else None
+        request.state.credential_session = session
+        if session:
+            request.state.git_username = session["user"].get("username") or session["user"]["id"]
+        with personal_credentials.as_user(sdlc_project_manager.secrets, session["user"]["id"] if session else None):
+            yield
+    else:
+        yield
+
+
+app = FastAPI(title="Taskloom", version="0.1.0", lifespan=lifespan, dependencies=[Depends(_credential_owner)])
 app.include_router(accounts.router)
 app.add_api_websocket_route("/api/live", live_socket.events)
 
@@ -1368,10 +1390,89 @@ def _require_sdlc_session(request: Request) -> dict[str, Any] | None:
     """Require a login once accounts exist; keep legacy open mode otherwise."""
     if not accounts.auth_configured():
         return None
-    session = accounts.current_session(request)
+    session = (request.state.credential_session if hasattr(request.state, "credential_session")
+               else accounts.current_session(request))
     if not session:
         raise HTTPException(401, "Login is required for this action.")
     return session
+
+
+def _profile_store(request: Request):
+    session = _require_sdlc_session(request)
+    if not session:
+        raise HTTPException(401, "Personal credentials require a Taskloom account")
+    return personal_credentials.UserSecrets(sdlc_project_manager.secrets, session["user"]["id"])
+
+
+@app.get("/api/me/git")
+async def my_git_accounts(request: Request):
+    store = _profile_store(request)
+    lab = gitlab_integration.status(store)
+    if not lab["token_saved"]:
+        lab["url"] = gitlab_integration.status(sdlc_project_manager.secrets)["url"]
+    return {"github": github_integration.status(store), "gitlab": lab}
+
+
+@app.get("/api/me/ai-keys")
+async def personal_ai_status(request: Request):
+    store = _profile_store(request)
+    return {name: {"token_saved": store.has("ai:" + name)}
+            for name in personal_credentials.AI_KEYS}
+
+
+class PersonalAIKey(BaseModel):
+    token: str
+
+
+@app.put("/api/me/ai-keys/{provider}")
+async def save_personal_ai_key(provider: str, body: PersonalAIKey, request: Request):
+    store = _profile_store(request)
+    if provider not in personal_credentials.AI_KEYS:
+        raise HTTPException(404, "Unknown credential")
+    token = body.token.strip()
+    if not token or len(token) > 8192 or not token.isascii() or not token.isprintable() or " " in token:
+        raise HTTPException(400, "Invalid access token")
+    store.set("ai:" + provider, token)
+    return {"token_saved": True}
+
+
+@app.delete("/api/me/ai-keys/{provider}")
+async def delete_personal_ai_key(provider: str, request: Request):
+    store = _profile_store(request)
+    if provider not in personal_credentials.AI_KEYS:
+        raise HTTPException(404, "Unknown credential")
+    store.delete("ai:" + provider)
+    return {"token_saved": False}
+
+
+class PersonalGitToken(BaseModel):
+    token: str
+    url: str = ""
+
+
+@app.put("/api/me/git/{provider}")
+async def connect_my_git(provider: Literal["github", "gitlab"], body: PersonalGitToken, request: Request):
+    store = _profile_store(request)
+    token = body.token.strip()
+    if not token or len(token) > 2048 or not token.isascii() or not token.isprintable() or " " in token:
+        raise HTTPException(400, "Invalid access token")
+    try:
+        if provider == "github":
+            return await github_integration.connect(store, token)
+        base = gitlab_integration.status(sdlc_project_manager.secrets)["url"]
+        if gitlab_integration.instance_url(body.url) != base:
+            raise HTTPException(400, "Use the configured GitLab server")
+        return await gitlab_integration.connect(store, base, token)
+    except (GitHubError, gitlab_integration.GitLabError) as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/me/git/{provider}")
+async def disconnect_my_git(provider: Literal["github", "gitlab"], request: Request):
+    store = _profile_store(request)
+    integration = github_integration if provider == "github" else gitlab_integration
+    store.delete(integration.CONNECTION_KEY)
+    return (await my_git_accounts(request))[provider]
 
 
 async def _cli_account(request: Request):
@@ -1464,7 +1565,9 @@ async def _task_scope(request: Request, task_id: str):
     if request.method == "GET":
         allowed = accounts.can_access_project(session["user"], project_id)
     else:
-        allowed = project_id in session["team_admin_projects"]
+        allowed = (project_id in session["team_admin_projects"]
+                   or accounts.can_act_on_stage(session["user"], "sdlc.transition_tasks",
+                                                project_id=project_id, stage_id=task.current_stage))
     if not allowed:
         raise HTTPException(403, "Task outside your scope.")
 
@@ -1491,6 +1594,19 @@ def _require_sdlc_approval(request: Request) -> str:
 @app.get("/api/sdlc/stages", dependencies=[Depends(_require_sdlc_session)])
 async def list_shared_stages():
     return _stage_catalog().list()
+
+
+@app.get("/api/sdlc/stage-owners", dependencies=[Depends(_require_sdlc_session)])
+async def list_stage_owners(request: Request, project_id: Optional[str] = None):
+    """Explicit stage owners (Roles & Members -> an assignment scoped to a stage) so the UI mirrors the server."""
+    session = _require_sdlc_session(request)
+    project_ids = [project.id for project in sdlc_project_manager.list_projects()
+                   if not session or accounts.can_access_project(session["user"], project.id)]
+    if project_id:
+        if session and project_id not in project_ids:
+            raise HTTPException(403, "You do not have access to this project.")
+        project_ids = [project_id]
+    return [owner for pid in project_ids for owner in accounts.project_stage_owners(pid)]
 
 
 @app.post("/api/sdlc/stages", dependencies=[Depends(accounts.require_super_admin)], status_code=201)
@@ -1668,13 +1784,43 @@ def _stage_folder(project_id: str, stage: str) -> tuple[SDLCProjectConfig, Path]
     return project, Path(folder).expanduser().resolve()
 
 
-def _run_target(project_id: str, stage: str) -> tuple[str, str]:
-    """(command, folder) of a stage's ▶ Run button."""
+async def _run_target(project_id: str, stage: str, task_id: str = ""):
     project, folder = _stage_folder(project_id, stage)
-    cmd = project.agents[stage].run_command.strip()
-    if not cmd:
-        raise HTTPException(400, f"The {stage} stage has no run command; set one in the project settings")
-    return cmd, str(folder)
+    if task_id:
+        if not task_id[0].isalnum() or any(not c.isalnum() and c not in "-_." for c in task_id):
+            raise HTTPException(400, "Invalid task id")
+        task = await sdlc_task_manager.load_task(task_id)
+        if not task or task.project_config_id != project_id:
+            raise HTTPException(404, "Task not found in this project")
+        root = await git_root(folder)
+        repo = task.repos.get(repo_key(task, root, stage)) if root else None
+        if not repo or not repo.worktree_path:
+            raise HTTPException(409, "This task has no isolated worktree for this stage")
+        tree = Path(repo.worktree_path).resolve()
+        registered = await _worktree_of(GitRepo(root), repo.branch)
+        if (not registered or registered.resolve() != tree or tree == root or not tree.is_dir()
+                or await git_root(tree) != tree):
+            raise HTTPException(409, "The selected task worktree is missing or on a different branch")
+        folder = (tree / folder.relative_to(root)).resolve()
+        if not folder.is_relative_to(tree) or not folder.is_dir():
+            raise HTTPException(409, "Stage folder is missing from this worktree")
+    branch = await _current_branch(folder)
+    code, head = await command(["git", "rev-parse", "--verify", "HEAD"], folder)
+    if task_id and (code or branch != repo.branch):
+        raise HTTPException(409, "Task branch changed. Refresh the run target.")
+    return project, folder, {"task_id": task_id, "branch": branch, "commit": head.strip() if not code else ""}
+
+
+@app.get("/api/sdlc/projects/{project_id}/agents/{stage}/run/target")
+async def stage_run_target(project_id: str, stage: str, request: Request, task_id: str = ""):
+    _project_admin(request, project_id)
+    _, folder, target = await _run_target(project_id, stage, task_id)
+    return {**target, "cwd": str(folder)}
+
+
+@app.exception_handler(run_ports.RunConflict)
+async def run_conflict(_: Request, exc: run_ports.RunConflict):
+    return JSONResponse(status_code=409, content={"detail": str(exc)})
 
 
 @app.get("/api/sdlc/projects/{project_id}/agents/{stage}/workspace")
@@ -1706,6 +1852,9 @@ async def open_stage_workspace(project_id: str, stage: str, body: WorkspaceOpenR
 
 
 class RunStartRequest(BaseModel):
+    task_id: str = Field(default="", max_length=100)
+    expected_branch: str | None = None
+    expected_commit: str | None = None
     mode: Optional[str] = None  # "test" | "real": let Claude Code follow the guide; None: the plain run command
 
 
@@ -1743,21 +1892,32 @@ async def sdlc_run_overview(project_id: str, request: Request, details: bool = F
 @app.post("/api/sdlc/projects/{project_id}/agents/{stage}/run/start")
 async def start_stage_run(project_id: str, stage: str, request: Request, body: Optional[RunStartRequest] = None):
     _project_admin(request, project_id)
-    mode = body.mode if body else None
+    body = body or RunStartRequest()
+    mode = body.mode
+    if mode in run_guides.GUIDE_FILES and body.task_id:
+        raise HTTPException(400, "Run guides use the project workspace")
+    if (project_id, stage) in _preparing_repositories:
+        raise HTTPException(409, "This stage is being prepared")
     try:
+        project, folder, target = await _run_target(project_id, stage, body.task_id)
+        if (project_id, stage) in _preparing_repositories:
+            raise HTTPException(409, "This stage is being prepared")
+        if ((body.expected_branch is not None and body.expected_branch != target["branch"])
+                or (body.expected_commit is not None and body.expected_commit != target["commit"])):
+            raise HTTPException(409, "Branch or commit changed. Refresh the run target.")
         if mode is None:
-            cmd, folder = _run_target(project_id, stage)
-            return run_processes.start(project_id, stage, cmd, folder)
+            cmd = project.agents[stage].run_command.strip()
+            if not cmd:
+                raise HTTPException(400, f"The {stage} stage has no run command")
+            return run_processes.start(project_id, stage, cmd, str(folder), target)
         if mode == "setup":
-            project, folder = _stage_folder(project_id, stage)
             cmd = project.agents[stage].setup_command.strip()
             if not cmd:
                 raise HTTPException(400, f"The {stage} stage has no install command; set one in the project settings")
             return run_processes.start_process(project_id, stage, lambda key: run_processes.RunProcess(
-                key, cmd, cmd, str(folder), mode="setup"))
+                key, cmd, cmd, str(folder), mode="setup", target=target))
         if mode not in run_guides.GUIDE_FILES:
             raise HTTPException(400, "mode must be 'test', 'real' or 'setup'")
-        project, folder = _stage_folder(project_id, stage)
         guide = run_guides.guide_path(folder, mode)
         if not guide.is_file() or not guide.read_text(encoding="utf-8", errors="replace").strip():
             raise HTTPException(400, f"Write and save {guide.name} first")
@@ -1771,7 +1931,7 @@ async def start_stage_run(project_id: str, stage: str, request: Request, body: O
                 "--permission-mode", "acceptEdits", "--allowedTools", "Bash", "Read", "Edit", "Write"]
         return run_processes.start_process(project_id, stage, lambda key: run_processes.RunProcess(
             key, f"{guide.name} (Claude Code)", args, str(folder), mode=mode, stdin_text=prompt,
-            pid_file=pid_file.resolve(), formatter=run_processes.format_claude_event))
+            pid_file=pid_file.resolve(), formatter=run_processes.format_claude_event, target=target))
     except OSError as exc:
         raise HTTPException(400, f"Could not start the command: {exc}") from exc
 
@@ -1814,7 +1974,7 @@ async def delete_sdlc_task(task_id: str, request: Request):
         task = await sdlc_task_manager.load_task(task_id)
         if not task:
             raise HTTPException(404, f"SDLC task {task_id} not found")
-        if not accounts.has_permission(
+        if not accounts.can_act_on_stage(
             session["user"], "sdlc.transition_tasks", project_id=task.project_config_id, stage_id=task.current_stage
         ):
             raise HTTPException(403, "You do not have permission to delete this task.")
@@ -1851,6 +2011,24 @@ async def get_sdlc_task(task_id: str, request: Request):
     return sdlc_task_manager.with_live_output(task)
 
 
+@app.get("/api/sdlc/tasks/{task_id}/results/{stage}/changes/{index}")
+async def get_sdlc_change(task_id: str, stage: str, index: int, request: Request):
+    """Serve only a recorded change from a task visible to this user."""
+    from .sdlc_diff import comparison
+
+    task = await sdlc_task_manager.load_task(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found")
+    _require_sdlc_access(request, task.project_config_id)
+    result = task.agent_results.get(stage)
+    if not result or not 0 <= index < len(result.changes):
+        raise HTTPException(404, "Change not found")
+    change = result.changes[index]
+    project = None if change.diff_snapshot else sdlc_task_manager.load_project(task.project_config_id)
+    payload = await asyncio.to_thread(comparison, task, stage, change, project)
+    return JSONResponse(payload, headers={"Cache-Control": "private, no-store"})
+
+
 @app.post("/api/sdlc/tasks", response_model=SDLCTask, status_code=202)
 async def create_sdlc_task(body: SDLCTaskRequest, request: Request):
     """Create a new SDLC task and enqueue it for analysis"""
@@ -1859,9 +2037,7 @@ async def create_sdlc_task(body: SDLCTaskRequest, request: Request):
         user = session["user"]
         if not accounts.can_access_project(user, body.project_id):
             raise HTTPException(403, "You do not have access to this project.")
-        if not accounts.has_permission(
-            user, "sdlc.create_tasks", project_id=body.project_id
-        ):
+        if body.project_id not in accounts.analyst_projects(session):
             raise HTTPException(403, "You do not have permission to create tasks in this project.")
     if sdlc_task_manager.read_only and not sdlc_task_manager.claim_data_dir():
         raise HTTPException(
@@ -1932,6 +2108,46 @@ async def create_sdlc_task(body: SDLCTaskRequest, request: Request):
         raise HTTPException(500, f"Failed to create SDLC task: {exc}") from exc
 
 
+class StageCommentRequest(BaseModel):
+    stage: str
+    body: str = Field(min_length=1, max_length=8000)
+    jira: bool = False
+
+
+@app.post("/api/sdlc/tasks/{task_id}/comments", response_model=SDLCTask)
+async def comment_on_stage(task_id: str, body: StageCommentRequest, request: Request):
+    from .models import StageComment
+
+    session = _require_sdlc_session(request)
+    task = await sdlc_task_manager.load_task(task_id)
+    if not task:
+        raise HTTPException(404, "Task not found.")
+    if session and not accounts.can_act_on_stage(session["user"], "sdlc.view",
+                                                 project_id=task.project_config_id, stage_id=body.stage):
+        raise HTTPException(403, "You cannot comment for this stage.")
+    result = task.agent_results.get(body.stage)
+    if not body.body.strip() or not result or result.status != "completed" or body.stage == "analysis_consult":
+        raise HTTPException(422, "Choose a completed stage and enter a comment.")
+    author = session["user"]["username"] if session else require_admin(request)
+    comment = StageComment(stage=body.stage, author=author, body=body.body.strip(), jira=body.jira)
+    if body.jira:
+        try:
+            await jira_integration.add_comment(personal_credentials.active() or sdlc_project_manager.secrets,
+                                               task.jira_issue_key, task.jira_issue_url,
+                                               f"[{body.stage}] {author}\n{comment.body}")
+        except jira_integration.JiraError as exc:
+            raise discovery_http_error(exc) from exc
+
+    def append(latest):
+        latest.stage_comments.append(comment)
+        latest.updated_at = comment.created_at
+
+    updated = await sdlc_task_manager.update_task(task_id, append)
+    if updated is None:
+        raise HTTPException(404, "Task not found.")
+    return updated
+
+
 @app.post("/api/sdlc/tasks/{task_id}/transition", response_model=SDLCTask, dependencies=[Depends(_cli_account)])
 async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest, request: Request):
     """Transition SDLC task to next stage"""
@@ -1942,7 +2158,7 @@ async def transition_sdlc_task(task_id: str, transition: StageTransitionRequest,
     if not task:
         raise HTTPException(404, f"SDLC task {task_id} not found")
     session = _require_sdlc_session(request)
-    if session and not accounts.has_permission(
+    if session and not accounts.can_act_on_stage(
         session["user"], "sdlc.transition_tasks", project_id=task.project_config_id, stage_id=task.current_stage
     ):
         raise HTTPException(403, "You do not have permission to move this task.")
@@ -2005,7 +2221,7 @@ async def send_back_sdlc_task(task_id: str, body: SendBackRequest, request: Requ
         task = await sdlc_task_manager.load_task(task_id)
         if not task:
             raise HTTPException(404, f"SDLC task {task_id} not found")
-        if not accounts.has_permission(
+        if not accounts.can_act_on_stage(
             session["user"], "sdlc.transition_tasks", project_id=task.project_config_id, stage_id=task.current_stage
         ):
             raise HTTPException(403, "You do not have permission to send this task back.")
@@ -2020,6 +2236,8 @@ def require_admin(request: Request) -> str:
     expected = os.environ.get("TASKLOOM_ADMIN_TOKEN", "").strip()
     if expected and not hmac.compare_digest(request.headers.get("X-Taskloom-Admin-Token", ""), expected):
         raise HTTPException(403, "An administrator token is required for this action")
+    if username := getattr(request.state, "git_username", None):
+        return str(username)
     return (request.headers.get("X-Taskloom-User") or "admin").strip()[:80] or "admin"
 
 
@@ -2088,7 +2306,7 @@ def _session_review_member(session: dict) -> dict:
 
 
 def _can_answer_review(session: dict | None, project_id: str, stage_id: str) -> bool:
-    return bool(session and accounts.has_permission(
+    return bool(session and accounts.can_act_on_stage(
         session["user"], "human_review.respond", project_id=project_id, stage_id=stage_id,
     ))
 
@@ -2240,8 +2458,14 @@ async def jira_connection_status():
     return task_discovery_service.jira_status()
 
 
-@app.put("/api/integrations/jira", dependencies=[Depends(_require_team_admin)])
-async def save_jira_connection(body: JiraConnectRequest, _: str = Depends(require_admin)):
+def _jira_writer(request: Request):
+    # Only the legacy single-user connection is shared and subject to the legacy admin token.
+    if not _require_sdlc_session(request):
+        require_admin(request)
+
+
+@app.put("/api/integrations/jira", dependencies=[Depends(_jira_writer)])
+async def save_jira_connection(body: JiraConnectRequest):
     try:
         username = body.username or body.email
         secret = body.secret or body.token
@@ -2250,8 +2474,8 @@ async def save_jira_connection(body: JiraConnectRequest, _: str = Depends(requir
         raise HTTPException(400, str(exc)) from exc
 
 
-@app.delete("/api/integrations/jira", dependencies=[Depends(_require_team_admin)])
-async def delete_jira_connection(_: str = Depends(require_admin)):
+@app.delete("/api/integrations/jira", dependencies=[Depends(_jira_writer)])
+async def delete_jira_connection():
     return task_discovery_service.clear_jira_connection()
 
 
@@ -2296,9 +2520,16 @@ def _discovery_owner(request: Request, project_id: str) -> str:
     session = _require_sdlc_access(request, project_id)
     if not session:
         return ""
-    if not accounts.has_permission(session["user"], "sdlc.create_tasks", project_id=project_id):
-        raise HTTPException(403, "Task creation is not permitted in this project.")
     return session["user"]["id"]
+
+
+@app.get("/api/task-discovery/projects")
+async def discovery_projects(request: Request):
+    projects = await list_sdlc_projects(request)
+    session = _require_sdlc_session(request)
+    allowed = accounts.analyst_projects(session) if session else None
+    return [{**project.model_dump(), "can_create_task": allowed is None or project.id in allowed}
+            for project in projects]
 
 
 def _check_discovery(request: Request, session_id: str):
@@ -2309,6 +2540,13 @@ def _check_discovery(request: Request, session_id: str):
         raise discovery_http_error(exc) from exc
     if draft.owner_user_id != _discovery_owner(request, draft.project_id):
         raise HTTPException(403, "Private draft.")
+    return draft
+
+
+def _require_analyst(request: Request, draft=Depends(_check_discovery)):
+    session = _require_sdlc_session(request)
+    if session and draft.project_id not in accounts.analyst_projects(session):
+        raise HTTPException(403, "Only an analyst assigned to this project can create tasks.")
 
 
 @app.get("/api/task-discovery/sessions")
@@ -2335,7 +2573,7 @@ async def get_discovery_project_sources(request: Request, project_id: str):
         raise discovery_http_error(exc) from exc
 
 
-@app.get("/api/task-discovery/sessions/{session_id}", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.get("/api/task-discovery/sessions/{session_id}", dependencies=[Depends(_check_discovery), Depends(_cli_account)], response_model=TaskDiscoverySession)
 async def get_discovery_session(session_id: str):
     try:
         return task_discovery_service.load(session_id)
@@ -2343,7 +2581,7 @@ async def get_discovery_session(session_id: str):
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/jira/select", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/jira/select", dependencies=[Depends(_require_analyst)], response_model=TaskDiscoverySession)
 async def select_discovery_jira_issue(session_id: str, body: JiraSelectRequest, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.select_jira_issue(session_id, body.key)
@@ -2351,7 +2589,7 @@ async def select_discovery_jira_issue(session_id: str, body: JiraSelectRequest, 
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/jira/new", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/jira/new", dependencies=[Depends(_require_analyst)], response_model=TaskDiscoverySession)
 async def create_discovery_jira_issue(session_id: str, body: NewJiraRequest, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.use_new_jira_issue(session_id, body)
@@ -2359,7 +2597,7 @@ async def create_discovery_jira_issue(session_id: str, body: NewJiraRequest, _: 
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/jira/skip", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/jira/skip", dependencies=[Depends(_check_discovery), Depends(_cli_account)], response_model=TaskDiscoverySession)
 async def skip_discovery_jira(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.skip_jira(session_id)
@@ -2367,7 +2605,7 @@ async def skip_discovery_jira(session_id: str, _: str = Depends(require_admin)):
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/runner", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/runner", dependencies=[Depends(_check_discovery), Depends(_cli_account)], response_model=TaskDiscoverySession)
 async def select_discovery_runner(session_id: str, body: RunnerSelectionRequest, _: str = Depends(require_admin)):
     try:
         return task_discovery_service.select_runner(session_id, body)
@@ -2375,7 +2613,7 @@ async def select_discovery_runner(session_id: str, body: RunnerSelectionRequest,
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/chat/start", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/chat/start", dependencies=[Depends(_check_discovery), Depends(_cli_account)], response_model=TaskDiscoverySession)
 async def start_discovery_chat(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.start_chat(session_id)
@@ -2383,7 +2621,7 @@ async def start_discovery_chat(session_id: str, _: str = Depends(require_admin))
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/chat", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/chat", dependencies=[Depends(_check_discovery), Depends(_cli_account)], response_model=TaskDiscoverySession)
 async def chat_with_discovery_analyst(session_id: str, body: DiscoveryMessageRequest, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.chat(session_id, body.message)
@@ -2391,7 +2629,7 @@ async def chat_with_discovery_analyst(session_id: str, body: DiscoveryMessageReq
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/final", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/final", dependencies=[Depends(_require_analyst)], response_model=TaskDiscoverySession)
 async def finalize_discovery_task(session_id: str, _: str = Depends(require_admin)):
     try:
         return await task_discovery_service.finalize(session_id)
@@ -2399,7 +2637,7 @@ async def finalize_discovery_task(session_id: str, _: str = Depends(require_admi
         raise discovery_http_error(exc) from exc
 
 
-@app.put("/api/task-discovery/sessions/{session_id}/draft", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.put("/api/task-discovery/sessions/{session_id}/draft", dependencies=[Depends(_require_analyst)], response_model=TaskDiscoverySession)
 async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _: str = Depends(require_admin)):
     try:
         return task_discovery_service.update_draft(session_id, body)
@@ -2407,7 +2645,7 @@ async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _
         raise discovery_http_error(exc) from exc
 
 
-@app.post("/api/task-discovery/sessions/{session_id}/approve", dependencies=[Depends(_check_discovery)], response_model=TaskDiscoverySession)
+@app.post("/api/task-discovery/sessions/{session_id}/approve", dependencies=[Depends(_require_analyst)], response_model=TaskDiscoverySession)
 async def approve_discovery_task(session_id: str, _: str = Depends(require_admin),
                                  split_task: bool = Body(False, embed=True)):
     try:
@@ -2437,19 +2675,21 @@ async def integrate_sdlc_task(task: SDLCTask, project: SDLCProjectConfig | None)
     task as soon as Git has confirmed it; a failure never marks anything as merged."""
     problems: list[str] = []
     for key, repo in list(task.repos.items()):
-        root = Path(key)
-        stage = await stage_for_repository(project, key) if project else None
-        token = sdlc_project_manager.github_token(project.id, stage) if project and stage else None
+        root = Path(repo.path)
+        stage = repo.stage or (await stage_for_repository(project, repo.path) if project else None)
         try:
-            await commit_task_work(Path(repo.worktree_path or key), repo.branch, commit_message(task))
+            token = sdlc_project_manager.github_token(project.id, stage) if project and stage else None
+            if personal_git.required() and await GitRepo(root).has_origin():
+                token = personal_git.for_remote(await personal_git.origin_url(root, push=True))
+            await commit_task_work(Path(repo.worktree_path or repo.path), repo.branch, commit_message(task))
             result = await integrate_task(root, task.base_task.task_id, repo.branch, token)
             def record(latest, key=key, result=result):
-                record_merge(latest.repos[key].integration, Path(key), result)
-                policy.record_event(latest, "merged", f"{Path(key).name}: `{latest.repos[key].branch}` merged into develop "
+                record_merge(latest.repos[key].integration, Path(repo.path), result)
+                policy.record_event(latest, "merged", f"{Path(repo.path).name}: `{latest.repos[key].branch}` merged into develop "
                                     f"({result.merge_commit_sha[:10] or 'already merged'})")
         except (GitFlowError, RuntimeError) as exc:
             problems.append(f"{root.name}: {exc}")
-            record = lambda latest, key=key, exc=exc: record_failure(latest.repos[key].integration, Path(key), exc)
+            record = lambda latest, key=key, exc=exc: record_failure(latest.repos[key].integration, Path(repo.path), exc)
         await sdlc_task_manager.update_task(task.base_task.task_id, record)
     return problems
 
@@ -2596,13 +2836,13 @@ async def publish_approved_task(task_id: str) -> list[str]:
         return []
     notes: list[str] = []
     for root_text, repo in list(task.repos.items()):
-        stage = await stage_for_repository(project, root_text)
+        stage = repo.stage or await stage_for_repository(project, repo.path)
         if stage is None:
             notes.append(f"{Path(root_text).name}: no GitHub repository is configured for it, so the task branch was not pushed.")
             continue
         repository = project.stage_repository(stage)
-        token = sdlc_project_manager.github_token(project.id, stage)
         try:
+            token = sdlc_project_manager.github_token(project.id, stage)
             repo_url = repository.url
             if not repo_url and repository.mode.value == "create":
                 repo_url = await create_github_repository(project, stage, token, allow_rename=True)
@@ -2659,7 +2899,7 @@ async def _current_branch(root: Path) -> str:
 
 class GitHubActionRequest(BaseModel):
     """Body of the dashboard's GitHub buttons. `agent` selects the stage whose repository is used;
-    empty URL/token fall back to that stage's saved repository settings, then to GITHUB_TOKEN."""
+    signed-in users always use their own connection."""
     agent: str = ""
     repo_url: str = ""
     github_token: str = ""
@@ -2683,7 +2923,14 @@ async def _github_context(task_id: str, request: GitHubActionRequest, need_repo:
         repo_url = request.repo_url.strip() or saved_url
         if repository.provider == GitProvider.gitlab:
             repo_url = gitlab_integration.repository_url(repo_url, repository.gitlab_url)
-        token = request.github_token.strip() or sdlc_project_manager.github_token(project.id, request.agent)
+        if personal_git.required():
+            try:
+                token = (personal_git.gitlab(repository.gitlab_url)
+                         if repository.provider == GitProvider.gitlab else personal_git.github())
+            except GitFlowError as exc:
+                raise HTTPException(409, str(exc)) from exc
+        else:
+            token = request.github_token.strip() or sdlc_project_manager.github_token(project.id, request.agent)
         folder = project.stage_path(request.agent)
     elif not need_repo:  # validating a URL/token typed into the dashboard
         managed, repo_url, token, folder = False, request.repo_url.strip(), request.github_token.strip(), ""
@@ -2696,7 +2943,7 @@ async def _github_context(task_id: str, request: GitHubActionRequest, need_repo:
         root = await git_root(Path(folder))
         if root is None:
             raise HTTPException(400, f"Not a Git repository: {folder}")
-        repo = task.repos.get(str(root))
+        repo = task.repos.get(repo_key(task, root, request.agent))
         if repo is None:
             raise HTTPException(400, f"The {request.agent} stage of this task has not worked in {root} yet")
     return task, project, repo, repo_url, token, managed
@@ -2736,7 +2983,7 @@ async def github_commit_push(task_id: str, request: GitHubActionRequest):
     except (GitHubError, RuntimeError) as exc:
         raise HTTPException(400, str(exc)) from exc
     # Git/GitHub took a while; merge only the repository record into the latest task.
-    await sdlc_task_manager.update_task(task_id, lambda latest: latest.repos.__setitem__(repo.path, repo))
+    await sdlc_task_manager.update_task(task_id, lambda latest: latest.repos.__setitem__(repo_key(latest, Path(repo.path), request.agent), repo))
     return {**result, "repository_url": repo_url}
 
 
@@ -2756,10 +3003,10 @@ async def github_create_pr(task_id: str, request: GitHubActionRequest):
             repo.pr_number, repo.pr_url = result["pr_number"], result["pr_url"]
         else:
             result = await create_pull_request(task, repo, repo_url, token, request.title, None)
-    except GitHubError as exc:
+    except (GitHubError, gitlab_integration.GitLabError) as exc:
         raise HTTPException(400, str(exc)) from exc
     # Git/GitHub took a while; merge only the repository record into the latest task.
-    await sdlc_task_manager.update_task(task_id, lambda latest: latest.repos.__setitem__(repo.path, repo))
+    await sdlc_task_manager.update_task(task_id, lambda latest: latest.repos.__setitem__(repo_key(latest, Path(repo.path), request.agent), repo))
     return result
 
 
@@ -2814,9 +3061,10 @@ async def prepare_stage_repository(project_id: str, agent: str, request: Request
         if setup or (options.start and not options.install):
             run = config.run_command.strip() if options.start else ""
             cmd = f"({setup}) && ({run})" if setup and run else setup or run
+            _, _, target = await _run_target(project_id, agent)
             process = run_processes.start_process(project_id, agent, lambda key: run_processes.RunProcess(
                 key, cmd, setup or run, str(path), mode="bootstrap" if run else "setup",
-                **({"then_run": run} if setup and run else {})))
+                **({"target": target} if run else {}), **({"then_run": run} if setup and run else {})))
         code, branch = await command(["git", "branch", "--show-current"], path)
         return {"path": str(path), "url": project.stage_repository(agent).url,
                 "branch": branch.strip() if code == 0 else "", "process": process,
@@ -2869,8 +3117,8 @@ async def respond_to_human_intervention(
         if task:
             project_id = task.project_config_id
         allowed = (
-            accounts.has_permission(session["user"], "human_intervention.respond",
-                                    project_id=project_id, stage_id=stage_id)
+            accounts.can_act_on_stage(session["user"], "human_intervention.respond",
+                                      project_id=project_id, stage_id=stage_id)
             if project_id
             else session["user"].get("is_super_admin")
         )
@@ -2888,16 +3136,20 @@ async def respond_to_human_intervention(
 
 @app.get("/api/sdlc/human-inbox/pending", response_model=list[HumanIntervention])
 async def list_pending_human_interventions(request: Request):
-    """List pending human intervention requests (oldest first)"""
+    """List pending human intervention requests (oldest first) that the current user may answer."""
     session = _require_sdlc_session(request)
     items = sdlc_task_manager.list_pending_interventions()
-    if session and not session["user"].get("is_super_admin"):
-        allowed = {
-            task.base_task.task_id
-            for task in await sdlc_task_manager.list_tasks()
-            if accounts.can_access_project(session["user"], task.project_config_id)
-        }
-        items = [item for item in items if item.task_id in allowed]
+    if session:
+        projects_by_task = {task.base_task.task_id: task.project_config_id
+                            for task in await sdlc_task_manager.list_tasks()}
+        items = [
+            item for item in items
+            if projects_by_task.get(item.task_id) and accounts.can_act_on_stage(
+                session["user"], "human_intervention.respond",
+                project_id=projects_by_task[item.task_id],
+                stage_id=item.context.get("stage") or item.requesting_agent,
+            )
+        ]
     return items
 
 
@@ -3346,7 +3598,7 @@ async def get_runtimes():
         raise HTTPException(500, f"Failed to get runtimes: {exc}")
 
 
-@app.get("/api/execution/combo-models")
+@app.get("/api/execution/combo-models", dependencies=[Depends(_cli_account)])
 async def get_execution_combos(force: bool = False):
     """
     Get the catalog of runtime+model combinations ("who writes the code").
@@ -4254,10 +4506,10 @@ async def agent_chat(request: dict):
             agent = OllamaCodingAgent(base_url=base_url, model=model)
         elif provider in ("avalai", "openai"):
             if provider == "avalai":
-                api_key = os.getenv("AVALAI_API_KEY")
+                api_key = personal_credentials.ai_key("avalai") or os.getenv("AVALAI_API_KEY")
                 base_url = os.getenv("AVALAI_BASE_URL", "https://api.avalai.ir/v1")
             else:  # openai
-                api_key = os.getenv("OPENAI_API_KEY")
+                api_key = personal_credentials.ai_key("openai") or os.getenv("OPENAI_API_KEY")
                 base_url = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
             
             if not api_key:
@@ -4352,8 +4604,8 @@ async def collect_integrated_tasks() -> list[IntegratedTask]:
             if integration.merged_into_develop and integration.history:
                 found.append(IntegratedTask(
                     task_id=task.base_task.task_id, workflow="SDLC", title=task.title, status=task.sdlc_status.value,
-                    project_id=task.project_config_id, repository_id=repository_id_for(key), repository_path=key,
-                    repository_name=Path(key).name, branch=repo.branch,
+                    project_id=task.project_config_id, repository_id=repository_id_for(repo.path), repository_path=repo.path,
+                    repository_name=Path(repo.path).name, branch=repo.branch,
                     merges=[MergeEntry.model_validate(entry) for entry in integration.history]))
     for state in tasks.values():
         integration = state.git_integration
@@ -4403,11 +4655,15 @@ async def validation_plan_for(repository_path: str, task_ids: list[str]) -> list
 
 
 def release_token(repository_path: str) -> str | None:
-    """GitHub token for fetch/push of a repository: the one saved on the stage that manages it, else GITHUB_TOKEN."""
+    """Resolve the fetch credential. GitRepo.push independently verifies the current actor."""
+    target = str(Path(repository_path).expanduser().resolve())
     for project in sdlc_project_manager.list_projects():
-        for stage, config in project.agents.items():
+        for stage in project.agents:
             folder = project.stage_path(stage)
-            if config.repository.mode.value != "none" and folder and str(Path(folder).expanduser().resolve()) == str(Path(repository_path).resolve()):
+            repository = project.stage_repository(stage)
+            if repository.mode.value == "none" or not folder:
+                continue
+            if str(Path(folder).expanduser().resolve()) == target:
                 return sdlc_project_manager.github_token(project.id, stage) or None
     return None
 

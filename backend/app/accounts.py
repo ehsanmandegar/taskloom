@@ -60,6 +60,7 @@ PERMISSION_KEYS = {row["key"] for row in PERMISSION_CATALOG}
 
 SYSTEM_ROLE_PERMISSIONS: dict[str, list[str]] = {
     "team_admin": sorted(PERMISSION_KEYS),
+    "analyst": ["sdlc.view", "sdlc.create_tasks"],
     "member": ["sdlc.view", "human_review.respond", "human_intervention.respond"],
     "reviewer": ["sdlc.view", "human_review.respond", "human_intervention.respond"],
     "project_manager": [
@@ -891,21 +892,22 @@ def _ensure_system_roles(team_id: str, created_by: str | None = None) -> None:
             _set_role_permissions(team_id, role["id"], permissions)
 
 
-def _list_assignments(team_id: str) -> list[dict[str, Any]]:
+def _list_assignments(team_id: str, user_id: str | None = None) -> list[dict[str, Any]]:
     if db.is_enabled():
         return _db_rows(
             "SELECT a.id, a.team_id, a.user_id, a.role_id, a.project_id, a.stage_id, a.granted_by, a.created_at, "
             "u.username, u.display_name, r.name AS role_name, p.name AS project_name "
             "FROM user_role_assignments a JOIN app_users u ON u.id = a.user_id "
             "JOIN access_roles r ON r.id = a.role_id LEFT JOIN projects p ON p.id = a.project_id "
-            "WHERE a.team_id = %s ORDER BY u.username, r.name", (team_id,),
+            "WHERE a.team_id = %s " + ("AND a.user_id = %s " if user_id else "") + "ORDER BY u.username, r.name",
+            (team_id, user_id) if user_id else (team_id,),
         )
     def read(state):
         users = state["users"]
         roles = state["roles"]
         rows = []
         for assignment in state["assignments"]:
-            if assignment.get("team_id") != team_id:
+            if assignment.get("team_id") != team_id or (user_id and assignment.get("user_id") != user_id):
                 continue
             user = users.get(assignment.get("user_id")) or {}
             role = roles.get(assignment.get("role_id")) or {}
@@ -1272,6 +1274,123 @@ def has_permission(user: dict[str, Any] | None, permission: str, *,
                for row in _team_permission_rows(user_id, project_id, stage_id, any_scope))
 
 
+def _explicit_stage_owner_rows(project_id: str | None, stage_id: str | None = None,
+                               permission: str | None = None) -> list[dict[str, Any]]:
+    """Assignments scoped to exactly one stage (never a stage-less team-wide grant or an admin bypass)."""
+    if not project_id:
+        return []
+    project_team = _project_team(project_id)
+    if not project_team:
+        return []
+    if db.is_enabled():
+        clauses = ["a.team_id = %s", "a.stage_id IS NOT NULL",
+                   "(a.project_id IS NULL OR a.project_id = %s)"]
+        params: list[Any] = [project_team, project_id]
+        if stage_id is not None:
+            clauses.append("a.stage_id = %s")
+            params.append(stage_id)
+        if permission is not None:
+            clauses.append("rp.permission_key = %s")
+            params.append(permission)
+        return _db_rows(
+            "SELECT a.user_id, a.project_id, a.stage_id, rp.permission_key, u.username, u.display_name "
+            "FROM user_role_assignments a "
+            "JOIN app_users u ON u.id = a.user_id AND u.is_active "
+            "JOIN team_members tm ON tm.team_id = a.team_id AND tm.user_id = a.user_id "
+            "JOIN teams t ON t.id = a.team_id AND t.is_active "
+            "JOIN role_permissions rp ON rp.role_id = a.role_id "
+            f"WHERE {' AND '.join(clauses)}",
+            tuple(params),
+        )
+
+    def read(state):
+        team = state["teams"].get(project_team) or {}
+        if not team.get("is_active", True):
+            return []
+        members = {m.get("user_id") for m in state["memberships"] if m.get("team_id") == project_team}
+        rows = []
+        for assignment in state["assignments"]:
+            if assignment.get("team_id") != project_team or not assignment.get("stage_id"):
+                continue
+            if stage_id is not None and assignment.get("stage_id") != stage_id:
+                continue
+            if assignment.get("project_id") not in (None, project_id):
+                continue
+            if assignment.get("user_id") not in members:
+                continue
+            user = state["users"].get(assignment.get("user_id")) or {}
+            if not user.get("is_active", True):
+                continue
+            for key in state["role_permissions"].get(assignment.get("role_id"), []):
+                if permission is not None and key != permission:
+                    continue
+                rows.append({
+                    "user_id": assignment.get("user_id"), "project_id": assignment.get("project_id"),
+                    "stage_id": assignment.get("stage_id"), "permission_key": key,
+                    "username": user.get("username", ""), "display_name": user.get("display_name", ""),
+                })
+        return rows
+
+    return _file_read(read)
+
+
+def explicit_stage_owners(project_id: str | None, stage_id: str | None, permission: str) -> list[dict[str, Any]]:
+    """Users explicitly owning this stage for `permission`; a project-scoped grant wins over a team-wide one."""
+    rows = _explicit_stage_owner_rows(project_id, stage_id, permission)
+    project_rows = [row for row in rows if row.get("project_id") == project_id]
+    chosen = project_rows or [row for row in rows if row.get("project_id") is None]
+    owners: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for row in chosen:
+        user_id = row.get("user_id")
+        if not user_id or user_id in seen:
+            continue
+        seen.add(user_id)
+        owners.append(row)
+    return owners
+
+
+def project_stage_owners(project_id: str | None) -> list[dict[str, Any]]:
+    """Every explicit stage owner of a project with the permissions granted on that stage."""
+    rows = _explicit_stage_owner_rows(project_id)
+    project_scopes = {(row.get("stage_id"), row.get("permission_key"))
+                      for row in rows if row.get("project_id") == project_id}
+    owners: dict[tuple[str, str], dict[str, Any]] = {}
+    for row in rows:
+        scope = (row.get("stage_id"), row.get("permission_key"))
+        if scope in project_scopes:
+            if row.get("project_id") != project_id:
+                continue
+        elif row.get("project_id") is not None:
+            continue
+        key = (row.get("stage_id") or "", row.get("user_id") or "")
+        owner = owners.setdefault(key, {
+            "project_id": project_id, "stage_id": row.get("stage_id"), "user_id": row.get("user_id"),
+            "username": row.get("username", ""), "display_name": row.get("display_name", ""),
+            "permissions": set(),
+        })
+        if row.get("permission_key"):
+            owner["permissions"].add(row["permission_key"])
+    return [{**owner, "permissions": sorted(owner["permissions"])} for owner in owners.values()]
+
+
+def can_act_on_stage(user: dict[str, Any] | None, permission: str, *,
+                     project_id: str | None = None, stage_id: str | None = None) -> bool:
+    """Whether `user` may act on this stage.
+
+    When Roles & Members binds a stage to explicit owners, only those owners may act on it: team
+    administrators and the system administrator do not bypass that binding. A stage with no explicit
+    owner keeps the normal permission rules.
+    """
+    if not user:
+        return False
+    if project_id and stage_id:
+        owners = explicit_stage_owners(project_id, stage_id, permission)
+        if owners:
+            return any(row.get("user_id") == user.get("id") for row in owners)
+    return has_permission(user, permission, project_id=project_id, stage_id=stage_id)
+
+
 def auth_configured() -> bool:
     """Whether this deployment has an account store in use.
 
@@ -1298,6 +1417,20 @@ def is_team_admin(user: dict[str, Any] | None) -> bool:
     if not user_id:
         return False
     return any(row.get("membership_role") == "team_admin" for row in list_team_memberships(user_id))
+
+
+def analyst_projects(session: dict) -> set[str]:
+    """Only explicit project assignments qualify, including analysis-stage assignments."""
+    projects = set()
+    for membership in session["memberships"]:
+        team = membership["team_id"]
+        for row in _list_assignments(team, session["user"]["id"]):
+            project = row.get("project_id")
+            role = row["role_name"].strip().casefold().replace("‌", "").replace(" ", "")
+            if (project and role in {"analyst", "تحلیلگر"} and row.get("stage_id") in (None, "", "analysis")
+                    and _project_team(project) == team):
+                projects.add(project)
+    return projects
 
 
 def can_access_project(user: dict[str, Any] | None, project_id: str) -> bool:
@@ -1420,6 +1553,15 @@ def login(body: LoginRequest, request: Request) -> dict[str, Any]:
 @router.get("/auth/me")
 def me(request: Request) -> dict[str, Any]:
     return require_session(request)
+
+
+@router.get("/auth/me/roles")
+def my_roles(request: Request):
+    session = require_session(request)
+    fields = ("team_id", "role_name", "project_id", "project_name", "stage_id")
+    return [{field: row.get(field) for field in fields}
+            for membership in session["memberships"]
+            for row in _list_assignments(membership["team_id"], session["user"]["id"])]
 
 
 @router.post("/auth/logout")

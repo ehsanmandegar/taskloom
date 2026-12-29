@@ -34,7 +34,8 @@ def _configured_codex_providers() -> set[str]:
     does not ship them as built-in providers.
     """
     providers: set[str] = set()
-    codex_home = Path.home() / ".codex"
+    from .cli_accounts import config_dir
+    codex_home = config_dir("codex")
     if not codex_home.is_dir():
         return providers
     try:
@@ -322,11 +323,18 @@ class CodexRuntimeAdapter(RuntimeAdapter):
         args.extend(["-s", sandbox])
         
         # Profile: explicit option wins, otherwise auto-detect from the model
+        from .execution_combos import codex_profile_entries
         profile = config.runtime_specific_options.get("codex_profile")
+        entries = codex_profile_entries()
         if profile is None:
-            profile = self._find_profile_for_model(config.model)
-        if profile:
+            profile = next((p["profile"] for p in entries if p["model"] == config.model), None)
+        entry = next((p for p in entries if p["profile"] == profile), None)
+        if entry and entry.get("base_profile"):
+            args.extend(["-p", entry["base_profile"], "-m", entry["model"]])
+        elif profile:
             args.extend(["-p", profile])
+            if entry and config.model and entry["model"] != config.model:
+                args.extend(["-m", config.model])
         elif config.model:
             args.extend(["-m", config.model])
         
@@ -348,32 +356,6 @@ class CodexRuntimeAdapter(RuntimeAdapter):
             args.extend(["--", "-"])
         
         return args
-    
-    def _find_profile_for_model(self, model: str) -> Optional[str]:
-        """
-        Find a ~/.codex/<name>.config.toml profile whose model matches.
-        
-        Returns the profile name, or None when no profile matches (in which
-        case the model is used with Codex's default provider).
-        """
-        if not model:
-            return None
-        codex_home = Path.home() / ".codex"
-        if not codex_home.is_dir():
-            return None
-        try:
-            import tomllib
-        except ImportError:  # Python < 3.11
-            return None
-        for config_file in sorted(codex_home.glob("*.config.toml")):
-            try:
-                with open(config_file, "rb") as handle:
-                    data = tomllib.load(handle)
-                if str(data.get("model", "")) == model:
-                    return config_file.name[: -len(".config.toml")]
-            except Exception:
-                continue
-        return None
     
     # ========== Advanced Features ==========
     

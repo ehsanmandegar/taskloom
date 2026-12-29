@@ -41,7 +41,7 @@ function json(method, body, admin = true) {
 
 export const taskDiscoveryApi = {
   async projects() {
-    const response = await fetch(`${API}/api/sdlc/projects`, { headers: authHeaders() });
+    const response = await fetch(`${API}/api/task-discovery/projects`, { headers: authHeaders() });
     const rows = await read(response, t('create_task_err_load_projects'));
     return Array.isArray(rows) ? rows.filter(project => project.enabled && project.sdlc_enabled) : [];
   },

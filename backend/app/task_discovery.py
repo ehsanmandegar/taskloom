@@ -19,7 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from . import db, jira_integration
+from . import db, jira_integration, personal_credentials
 from .file_lock import FileLock, replace_with_retry
 from .models import (
     AgentConfig,
@@ -162,6 +162,7 @@ class TaskDiscoverySession(BaseModel):
     jira_synced: bool = False
     runner: str = ""
     provider: str = ""
+    codex_profile: str = ""
     model: str = ""
     priority: str = "medium"
     initial_request: str = ""
@@ -213,6 +214,7 @@ class JiraProjectRequest(BaseModel):
 
 
 class RunnerSelectionRequest(BaseModel):
+    codex_profile: str = Field(default="", max_length=200)
     runner: str = Field(min_length=1, max_length=80)
     provider: str = Field(min_length=1, max_length=80)
     model: str = Field(min_length=1, max_length=300)
@@ -634,17 +636,22 @@ class TaskDiscoveryService:
         return session
 
     # ---------- Jira ----------
+    @property
+    def _jira_secrets(self):
+        # The service is shared by concurrent requests. Never change self.secrets in place.
+        return personal_credentials.active() or self.secrets
+
     def jira_status(self) -> dict:
-        return jira_integration.status(self.secrets)
+        return jira_integration.status(self._jira_secrets)
 
     async def save_jira_connection(self, url: str, username: str = "", secret: str = "", auth_mode: str = "auto") -> dict:
-        return await jira_integration.save_connection(self.secrets, url, username, secret, auth_mode)
+        return await jira_integration.save_connection(self._jira_secrets, url, username, secret, auth_mode)
 
     def clear_jira_connection(self) -> dict:
-        return jira_integration.clear_connection(self.secrets)
+        return jira_integration.clear_connection(self._jira_secrets)
 
     async def jira_projects(self, search: str = "") -> list[dict]:
-        base, username, secret, auth_mode = jira_integration.credentials(self.secrets)
+        base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
         rows = await jira_integration.list_projects(base, username, secret, auth_mode=auth_mode)
         text = search.strip().lower()
         if text:
@@ -652,15 +659,15 @@ class TaskDiscoveryService:
         return sorted(rows, key=lambda row: row["name"].lower())[:200]
 
     async def jira_issue_types(self, project_key: str) -> list[dict]:
-        base, username, secret, auth_mode = jira_integration.credentials(self.secrets)
+        base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
         return await jira_integration.list_issue_types(base, username, secret, project_key, auth_mode=auth_mode)
 
     async def jira_search(self, query: str = "", jql: str = "", start_at: int = 0, max_results: int = 25) -> dict:
-        base, username, secret, auth_mode = jira_integration.credentials(self.secrets)
+        base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
         return await jira_integration.search(base, username, secret, query, jql, start_at, max_results, auth_mode=auth_mode)
 
     async def jira_issue(self, key: str) -> dict:
-        base, username, secret, auth_mode = jira_integration.credentials(self.secrets)
+        base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
         return await jira_integration.get_issue(base, username, secret, key, auth_mode=auth_mode)
 
     async def select_jira_issue(self, session_id: str, key: str) -> TaskDiscoverySession:
@@ -669,6 +676,7 @@ class TaskDiscoveryService:
             if session.status == DiscoveryStatus.completed:
                 raise DiscoveryConflict("This discovery session is already completed.")
             issue = await self.jira_issue(key)
+            session.jira.url = self.jira_status()["url"]
             session.jira_mode = JiraMode.existing
             session.jira_issue = DiscoveryJiraIssue(**issue)
             session.jira_synced = False
@@ -686,6 +694,7 @@ class TaskDiscoveryService:
             session = self.load(session_id)
             if session.status == DiscoveryStatus.completed:
                 raise DiscoveryConflict("This discovery session is already completed.")
+            session.jira.url = self.jira_status()["url"]
             session.jira_mode = JiraMode.new
             session.jira_issue = None
             session.jira_synced = False
@@ -733,6 +742,14 @@ class TaskDiscoveryService:
                 raise DiscoveryError(f"Unknown runtime '{runtime}'.")
         if not provider or not model:
             raise DiscoveryError("Provider and model are required.")
+        if request.codex_profile:
+            from .execution_combos import codex_profile_entries
+            if runtime != "codex" or not any(
+                p["profile"] == request.codex_profile and p["model_provider"] == provider
+                for p in codex_profile_entries()
+            ):
+                raise DiscoveryError("Unknown Codex profile.")
+        session.codex_profile = request.codex_profile
         session.runner = runtime
         session.provider = provider
         session.model = model
@@ -786,6 +803,8 @@ class TaskDiscoveryService:
         options = {"extra_read_dirs": [], "codex_sandbox": "read-only"}
         if session.runner == "codex":
             options["codex_json"] = True
+            if session.codex_profile or session.provider == "openai":
+                options["codex_profile"] = session.codex_profile
         apply_combo_env(session.runner, session.provider, options)
         config = ExecutionConfig(
             workdir=workdir,
@@ -923,7 +942,9 @@ class TaskDiscoveryService:
     async def _sync_jira(self, session: TaskDiscoverySession) -> DiscoveryJiraIssue:
         if session.jira_synced and session.jira_issue:
             return session.jira_issue
-        base, username, secret, auth_mode = jira_integration.credentials(self.secrets)
+        base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
+        if session.jira.url and session.jira.url != base:
+            raise DiscoveryError("The Jira server has changed. Select the issue or project again.")
         if session.jira_mode == JiraMode.existing:
             if not session.jira_issue:
                 raise DiscoveryConflict("Choose an existing Jira issue first.")

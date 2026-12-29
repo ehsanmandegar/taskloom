@@ -118,6 +118,160 @@ def test_every_new_task_branches_from_the_latest_remote_sandbox(tmp_path, remote
     assert (path / "app.py").read_text(encoding="utf-8") == "v = 2\n"
 
 
+def make_existing_remote(tmp_path: Path, branches=("main",)):
+    """A bare remote whose branches each carry their own commit (no sandbox/develop unless requested)."""
+    bare = tmp_path / "bare.git"
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(bare)], check=True)
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git(seed, "init", "-q", "-b", "main")
+    git(seed, "config", "user.name", "T")
+    git(seed, "config", "user.email", "t@example.com")
+    (seed / "app.py").write_text("base\n", encoding="utf-8")
+    git(seed, "add", "-A")
+    git(seed, "commit", "-q", "-m", "base")
+    for branch in branches:
+        if branch == "main":
+            continue
+        git(seed, "switch", "-q", "-c", branch)
+        (seed / f"{branch}.txt").write_text(f"{branch}\n", encoding="utf-8")
+        git(seed, "add", "-A")
+        git(seed, "commit", "-q", "-m", branch)
+    git(seed, "switch", "-q", "main")
+    git(seed, "push", "-q", str(bare), *branches)
+    return bare, seed
+
+
+def remote_heads(bare: Path) -> dict[str, str]:
+    output = subprocess.run(
+        ["git", "for-each-ref", "--format=%(refname:short) %(objectname)", "refs/heads"],
+        cwd=bare, check=True, capture_output=True, text=True,
+    ).stdout
+    return dict(line.split() for line in output.splitlines() if line)
+
+
+def point_at_bare(monkeypatch, bare: Path) -> None:
+    monkeypatch.setattr(sdlc_git, "clean_github_url", lambda url: str(bare))
+    monkeypatch.setattr(sdlc_git, "parse_github_url", lambda url: ("acme", "shop-backend"))
+
+
+def test_existing_repo_with_only_main_gets_develop_and_sandbox(tmp_path, monkeypatch):
+    bare, _ = make_existing_remote(tmp_path, ("main",))
+    point_at_bare(monkeypatch, bare)
+    project = project_with(tmp_path, backend=existing(tmp_path))
+
+    path = run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+
+    main_sha = git(path, "rev-parse", "main")
+    assert git(path, "branch", "--show-current") == "main"
+    remote = remote_heads(bare)
+    assert set(remote) == {"main", "develop", "sandbox"}
+    assert remote["main"] == main_sha and remote["develop"] == main_sha and remote["sandbox"] == main_sha
+    assert git(path, "rev-parse", "develop") == main_sha and git(path, "rev-parse", "sandbox") == main_sha
+    assert TOKEN not in (path / ".git" / "config").read_text(encoding="utf-8")
+
+
+def test_existing_repo_with_main_and_develop_adds_only_sandbox(tmp_path, monkeypatch):
+    bare, _ = make_existing_remote(tmp_path, ("main", "develop"))
+    point_at_bare(monkeypatch, bare)
+    before = remote_heads(bare)
+    project = project_with(tmp_path, backend=existing(tmp_path))
+
+    path = run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+
+    after = remote_heads(bare)
+    assert set(after) == {"main", "develop", "sandbox"}
+    assert after["main"] == before["main"] and after["develop"] == before["develop"]
+    assert after["sandbox"] == before["main"]
+    assert git(path, "rev-parse", "develop") == before["develop"]
+
+
+def test_existing_repo_keeps_its_develop_and_sandbox_untouched(tmp_path, monkeypatch):
+    bare, _ = make_existing_remote(tmp_path, ("main", "develop", "sandbox"))
+    point_at_bare(monkeypatch, bare)
+    before = remote_heads(bare)
+    project = project_with(tmp_path, backend=existing(tmp_path))
+
+    path = run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+
+    assert remote_heads(bare) == before
+    assert git(path, "branch", "--show-current") == "main"
+    assert git(path, "rev-parse", "develop") == before["develop"]
+    assert git(path, "rev-parse", "sandbox") == before["sandbox"]
+
+
+def test_existing_repo_prepares_branches_from_the_selected_default_branch(tmp_path, monkeypatch):
+    bare, _ = make_existing_remote(tmp_path, ("main", "develop"))
+    point_at_bare(monkeypatch, bare)
+    before = remote_heads(bare)
+    repo = RepositoryConfig(mode="existing", url=URL, local_path=str(tmp_path / "ws" / "backend"),
+                            default_branch="develop")
+    project = project_with(tmp_path, backend=repo)
+
+    path = run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+
+    assert git(path, "branch", "--show-current") == "develop"
+    assert remote_heads(bare)["sandbox"] == before["develop"]
+    assert remote_heads(bare)["main"] == before["main"]
+
+
+def test_existing_repo_branch_preparation_is_idempotent(tmp_path, monkeypatch):
+    bare, _ = make_existing_remote(tmp_path, ("main",))
+    point_at_bare(monkeypatch, bare)
+    project = project_with(tmp_path, backend=existing(tmp_path))
+    path = run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+    before = remote_heads(bare)
+    pushes = []
+    original = sdlc_git.command
+
+    async def spy(args, cwd, *extra, **kwargs):
+        if "push" in args:
+            pushes.append(args)
+        return await original(args, cwd, *extra, **kwargs)
+
+    monkeypatch.setattr(sdlc_git, "command", spy)
+    assert run(sdlc_git.ensure_workspace(project, "backend", TOKEN)) == path
+    assert pushes == []
+    assert remote_heads(bare) == before
+
+
+def test_prepare_existing_repository_branches_without_a_remote_stays_local(tmp_path):
+    repo = tmp_path / "local"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "config", "user.name", "T")
+    git(repo, "config", "user.email", "t@example.com")
+    (repo / "app.py").write_text("v = 1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "init")
+
+    created = run(sdlc_git.prepare_existing_repository_branches(repo, None, "main"))
+
+    assert created == ["develop", "sandbox"]
+    assert git(repo, "rev-parse", "develop") == git(repo, "rev-parse", "main")
+    assert git(repo, "rev-parse", "sandbox") == git(repo, "rev-parse", "main")
+    assert run(sdlc_git.prepare_existing_repository_branches(repo, None, "main")) == []
+
+
+def test_existing_repo_push_failure_reports_the_error_without_the_token(tmp_path, monkeypatch):
+    bare, _ = make_existing_remote(tmp_path, ("main",))
+    point_at_bare(monkeypatch, bare)
+    project = project_with(tmp_path, backend=existing(tmp_path))
+    original = sdlc_git.command
+
+    async def failing(args, cwd, *extra, **kwargs):
+        if "push" in args:
+            return 1, f"fatal: Authentication failed for {URL} (token {TOKEN})"
+        return await original(args, cwd, *extra, **kwargs)
+
+    monkeypatch.setattr(sdlc_git, "command", failing)
+    with pytest.raises(RuntimeError) as error:
+        run(sdlc_git.ensure_workspace(project, "backend", TOKEN))
+    assert TOKEN not in str(error.value)
+    assert "***" in str(error.value)
+    assert set(remote_heads(bare)) == {"main"}
+
+
 def test_new_stage_repo_starts_locally_with_an_initial_commit(tmp_path):
     project = project_with(tmp_path, frontend=RepositoryConfig(mode="create", local_path=str(tmp_path / "ws" / "frontend")))
 
@@ -197,6 +351,7 @@ def test_claude_gets_the_other_stages_folders_as_readable_dirs(tmp_path):
 
 @pytest.fixture
 def api(tmp_path, monkeypatch):
+    monkeypatch.setenv("TASKLOOM_AUTH_PATH", str(tmp_path / "auth.data.json"))
     projects = SDLCProjectManager(tmp_path / "data" / "projects")
     tasks = SDLCTaskManager(data_dir=tmp_path / "data" / "tasks")
     monkeypatch.setattr(main_module, "sdlc_project_manager", projects)
@@ -274,7 +429,7 @@ def test_stages_work_in_their_own_repos_and_see_each_other(tmp_path, remote, mon
     assert sdlc_runner.resolve_runner(frontend, project.stage_path("frontend")) == StageRunner.claude
     result = run(sdlc_runner.run_cli_stage("frontend", task, project, frontend, StageRunner.claude, repo_token=TOKEN))
 
-    frontend_repo = (tmp_path / "ws" / "frontend").resolve()
+    frontend_repo = (tmp_path / "ws" / ".frontend-taskloom" / "t1").resolve()
     backend_repo = str((tmp_path / "ws" / "backend").resolve())
     assert seen["repo"] == frontend_repo
     assert [c.file for c in result.changes] == ["App.tsx"]

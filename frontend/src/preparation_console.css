@@ -1,5 +1,6 @@
 ﻿.prep-console{background:#121c27;color:#d9e7f2;border:1px solid #354453;border-radius:12px;box-shadow:0 10px 24px #0002;overflow:auto;max-height:min(40vh,365px);font-size:12px}
-.sdlc-dashboard>.prep-console{position:fixed;inset-inline-end:18px;bottom:18px;z-index:90;width:min(570px,calc(100vw - 36px))}
+.sdlc-dashboard:has(>.prep-console){padding-bottom:92px}
+.sdlc-dashboard>.prep-console{position:fixed;inset-inline-end:18px;bottom:18px;z-index:90;width:min(560px,calc(100vw - 36px));max-height:min(34vh,300px)}
 .sdlc-wizard-nav:has(>.prep-console){flex-wrap:wrap;row-gap:8px;padding-block:8px}
 .sdlc-wizard-nav>.prep-console{flex:0 0 100%;min-width:0;max-height:min(34vh,300px)}
 .prep-job+.prep-job{border-top:1px solid #354453}

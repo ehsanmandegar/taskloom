@@ -22,6 +22,41 @@ export function stageLabel(stage, t, catalog = []) {
   return Object.hasOwn(STAGE_KEY_MAP, stage) && t ? t(STAGE_KEY_MAP[stage]) : definition?.name || stage;
 }
 
+// Timeline messages are recorded by the server in English; render the known kinds in the active language.
+const RESPONSE_REASONS = {agent_unavailable: 'sdlc_reason_agent_unavailable'};
+const RESPONSE_CONFIRMATIONS = {resume: 'sdlc_response_resume', stop: 'sdlc_response_stop'};
+export function eventMessage(event, t, catalog = []) {
+  const message = event?.message || '';
+  if (event?.kind === 'created') {
+    return tf('sdlc_event_message_created', message.replace(/^Task created:\s*/i, ''));
+  }
+  if (event?.kind === 'stage_started') {
+    const fromMessage = message.replace(/^Started\s+/i, '');
+    return tf('sdlc_event_message_stage_started', stageLabel(event.stage || fromMessage, t, catalog));
+  }
+  if (event?.kind === 'awaiting_handoff') {
+    return tf('sdlc_event_message_awaiting_handoff', stageLabel(event.stage, t, catalog));
+  }
+  if (event?.kind === 'handoff') {
+    const match = /^(.*?)\s*(?:\u2192|->)\s*(.*)$/.exec(message);
+    return match
+      ? tf('sdlc_event_message_handoff', stageLabel(match[1].trim(), t, catalog), stageLabel(match[2].trim(), t, catalog))
+      : message;
+  }
+  if (event?.kind === 'human_response') {
+    const index = message.indexOf(':');
+    const reason = (index >= 0 ? message.slice(0, index) : message).trim();
+    const response = index >= 0 ? message.slice(index + 1).trim() : '';
+    const reasonLabel = RESPONSE_REASONS[reason] ? t(RESPONSE_REASONS[reason]) : reason;
+    const responseLabel = RESPONSE_CONFIRMATIONS[response] ? t(RESPONSE_CONFIRMATIONS[response]) : response;
+    return tf('sdlc_event_message_human_response', reasonLabel, responseLabel);
+  }
+  if (event?.kind === 'escalated') {
+    return tf('sdlc_event_message_escalated', stageLabel(event.stage, t, catalog));
+  }
+  return message;
+}
+
 // Labels are getters so the active language is resolved at render time, not at import time.
 export const EVENT_LABELS = {
   awaiting_handoff: {get label() { return t('awaiting_handoff'); }, tone: 'amber'},

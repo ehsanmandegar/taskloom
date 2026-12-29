@@ -97,7 +97,7 @@ export default function ComboManagement() {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))', gap: '24px', overflowWrap: 'anywhere' }}>
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
             <h2 style={{ fontSize: '16px', fontWeight: 600, margin: 0 }}>
@@ -136,6 +136,7 @@ export default function ComboManagement() {
               background: '#f9fafb',
               borderRadius: '6px',
               display: 'flex',
+              flexWrap: 'wrap',
               gap: '16px',
               justifyContent: 'space-around',
             }}>

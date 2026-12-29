@@ -4,6 +4,16 @@ from backend.app import live
 from backend.app.live_socket import visible
 
 
+def test_live_socket_reaches_its_own_authentication_without_http_request():
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+
+    with TestClient(app).websocket_connect("/api/live") as socket:
+        socket.send_json({})
+        frame = socket.receive()
+        assert frame["type"] == "websocket.close" and frame["code"] == 4401
+
+
 def test_project_events_require_matching_team_and_permission():
     session = {
         "user": {"id": "member"},

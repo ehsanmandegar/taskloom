@@ -19,7 +19,11 @@ Combos that need a credential (AVALAI_API_KEY) are still listed but flagged
 
 from __future__ import annotations
 
+import asyncio
+import http.client
+import json
 import os
+from urllib.parse import urlsplit
 import shutil
 import time
 from pathlib import Path
@@ -38,6 +42,7 @@ CLAUDE_MODELS = [
 _combo_cache: Optional[dict] = None
 _combo_cache_at: float = 0.0
 _COMBO_CACHE_TTL = 30.0
+_CODEX_VARIANTS = Path(__file__).resolve().parents[2] / "codex-profiles"
 
 
 def codex_profile_entries() -> list[dict]:
@@ -51,7 +56,9 @@ def codex_profile_entries() -> list[dict]:
     if not codex_home.is_dir():
         return []
     entries = []
-    for config_file in sorted(codex_home.glob("*.config.toml")):
+    installed = sorted(codex_home.glob("*.config.toml"))
+    installed_names = {path.name.casefold() for path in installed}
+    for config_file in installed:
         name = config_file.name[: -len(".config.toml")]
         try:
             with open(config_file, "rb") as handle:
@@ -69,7 +76,61 @@ def codex_profile_entries() -> list[dict]:
                 "model_provider": provider or "openai",
             }
         )
+        # A local variant can be run with -p <installed profile> --model <variant>.
+        # Only the model may differ. A user's own profile always takes priority.
+        for variant in sorted((_CODEX_VARIANTS / name).glob("*.config.toml")):
+            if variant.name.casefold() in installed_names:
+                continue
+            try:
+                with variant.open("rb") as handle:
+                    settings = tomllib.load(handle)
+            except (OSError, ValueError):
+                continue
+            alternate = settings.get("model")
+            if not isinstance(alternate, str) or not alternate.strip() or alternate == model:
+                continue
+            if settings != {**data, "model": alternate}:
+                continue
+            entries.append({
+                "profile": variant.name.removesuffix(".config.toml"),
+                "model": alternate,
+                "model_provider": provider or "openai",
+                "base_profile": name,
+            })
     return entries
+
+
+def _aifa_models(profile: str, provider: str) -> list[str]:
+    """Use the installed profile's configured provider. Never follow credential redirects."""
+    import tomllib
+    from .cli_accounts import config_dir
+
+    home = config_dir("codex")
+    config = tomllib.loads((home / "config.toml").read_text("utf-8"))
+    override = tomllib.loads((home / f"{profile}.config.toml").read_text("utf-8"))
+    settings = override.get("model_providers", {}).get(provider) or config["model_providers"][provider]
+    url = urlsplit(settings["base_url"])
+    if url.scheme not in ("https", "http") or not url.hostname:
+        raise ValueError("Invalid AIFA URL")
+    headers = dict(settings.get("http_headers", {}))
+    key = os.getenv(settings.get("env_key") or "") or settings.get("experimental_bearer_token")
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+    client = http.client.HTTPSConnection if url.scheme == "https" else http.client.HTTPConnection
+    connection = client(url.hostname, url.port, timeout=5)
+    try:
+        connection.request("GET", url.path.rstrip("/") + "/models", headers=headers)
+        response = connection.getresponse()
+        if response.status != 200:
+            raise ConnectionError(response.status)
+        payload = json.loads(response.read(4_000_000))
+    finally:
+        connection.close()
+    rows = payload.get("data", payload.get("models")) if isinstance(payload, dict) else payload
+    if not isinstance(rows, list):
+        raise ValueError("Invalid catalog")
+    names = [row.get("id") if isinstance(row, dict) else row for row in rows]
+    return list(dict.fromkeys(name.strip() for name in names if isinstance(name, str) and name.strip()))
 
 
 async def _codex_app_server_models() -> list[str]:
@@ -132,7 +193,8 @@ async def _opencode_models() -> list[str]:
 
 
 def _avalai_key() -> str:
-    return os.environ.get("AVALAI_API_KEY", "").strip()
+    from .personal_credentials import ai_key
+    return ai_key("avalai") or os.environ.get("AVALAI_API_KEY", "").strip()
 
 
 def _combo_id(runtime: str, model: str, profile: Optional[str] = None) -> str:
@@ -149,10 +211,12 @@ async def list_execution_combos(force_refresh: bool = False) -> dict:
         dict: {"combos": [...], "generated_at": epoch, "notes": [...]}
     """
     global _combo_cache, _combo_cache_at
+    from .personal_credentials import active
+    shared_cache = active() is None and not os.getenv("TASKLOOM_CLI_USERS_DIR")
 
     now = time.time()
     if (
-        not force_refresh
+        shared_cache and not force_refresh
         and _combo_cache is not None
         and now - _combo_cache_at < _COMBO_CACHE_TTL
     ):
@@ -163,10 +227,19 @@ async def list_execution_combos(force_refresh: bool = False) -> dict:
 
     # ---------- Codex ----------
     if shutil.which("codex"):
-        seen_codex = set()
 
         # Profile-based combos (local Ollama models, AvalAI, ...)
-        for entry in codex_profile_entries():
+        entries = codex_profile_entries()
+        aifa = next((p for p in entries if p["profile"].casefold() == "aifa"), None)
+        if aifa:
+            try:
+                names = await asyncio.to_thread(_aifa_models, aifa["profile"], aifa["model_provider"])
+                known = {p["model"] for p in entries if p["model_provider"] == aifa["model_provider"]}
+                entries.extend({**aifa, "model": name, "catalog": True} for name in names if name not in known)
+            except (OSError, KeyError, ValueError, TypeError, http.client.HTTPException) as exc:
+                status = exc.args[0] if isinstance(exc, ConnectionError) and exc.args else None
+                notes.append("AIFA: HTTP 429" if status == 429 else "AIFA: model catalog unavailable")
+        for entry in entries:
             provider = entry["model_provider"]
             is_ollama = provider == "ollama"
             is_avalai = provider == "avalai"
@@ -174,7 +247,7 @@ async def list_execution_combos(force_refresh: bool = False) -> dict:
             if is_avalai and not _avalai_key():
                 available = False
             label_model = entry["model"]
-            suffix = {"ollama": "local", "avalai": "AvalAI"}.get(provider, provider)
+            suffix = "AIFA" if entry["profile"].casefold().startswith("aifa") else {"ollama": "local", "avalai": "AvalAI"}.get(provider, provider)
             combo = {
                 "id": _combo_id("codex", entry["model"], entry["profile"]),
                 "runtime": "codex",
@@ -183,21 +256,17 @@ async def list_execution_combos(force_refresh: bool = False) -> dict:
                 "model": entry["model"],
                 "codex_profile": entry["profile"],
                 "label": f"codex · {label_model} ({suffix})",
-                "source": "codex_profile",
+                "source": "aifa_models" if entry.get("catalog") else "codex_profile",
                 "available": available,
                 "requires": "AVALAI_API_KEY" if (is_avalai and not available) else "",
             }
-            key = (combo["runtime"], combo["model"], combo.get("codex_profile"))
-            seen_codex.add(key)
             combos.append(combo)
 
         # App Server (account) models
-        for model in await _codex_app_server_models():
-            key = ("codex", model, None)
-            if key in seen_codex or any(
-                c["model"] == model and c["runtime"] == "codex" for c in combos
-            ):
-                continue
+        from .providers import _cached_codex_models
+        live_models = await _codex_app_server_models()
+        cached = [row["model"] for row in _cached_codex_models()]
+        for model in dict.fromkeys(live_models + cached):
             combos.append(
                 {
                     "id": _combo_id("codex", model),
@@ -207,7 +276,7 @@ async def list_execution_combos(force_refresh: bool = False) -> dict:
                     "model": model,
                     "codex_profile": "",
                     "label": f"codex · {model} (OpenAI account)",
-                    "source": "codex_app_server",
+                    "source": "codex_app_server" if model in live_models else "codex_cache",
                     "available": True,
                     "requires": "",
                 }
@@ -331,8 +400,9 @@ async def list_execution_combos(force_refresh: bool = False) -> dict:
         )
 
     result = {"combos": combos, "generated_at": now, "notes": notes}
-    _combo_cache = result
-    _combo_cache_at = now
+    if shared_cache:
+        _combo_cache = result
+        _combo_cache_at = now
     return result
 
 
@@ -344,7 +414,9 @@ def apply_combo_env(runtime_id: str, provider: str, options: dict) -> dict:
     - claude + avalai  ->  ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN
     - codex  + avalai  ->  AVALAI_API_KEY (consumed by the codex profile)
     """
+    from .personal_credentials import cli_keys
     env = dict(options.get("env") or {})
+    env.update(cli_keys(runtime_id, provider))
     key = _avalai_key()
     if provider == "avalai" and key:
         env.setdefault("AVALAI_API_KEY", key)

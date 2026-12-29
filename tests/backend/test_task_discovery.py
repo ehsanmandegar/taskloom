@@ -753,3 +753,36 @@ def test_codex_analyst_chat_stores_only_the_final_answer(api, monkeypatch):
     assert messages[0]["content"] == "PODW-396: change value column type"
     assert messages[-1]["content"] == "Which environments need the multiline value?"
     assert "OpenAI Codex" not in messages[-1]["content"]
+
+
+def test_combo_catalog_uses_cache_and_aifa_override(monkeypatch, tmp_path):
+    from backend.app import execution_combos as combos
+    from unittest.mock import AsyncMock
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "models_cache.json").write_text(json.dumps({"models": [
+        {"slug": "astra", "visibility": "list"}, {"slug": "sol", "visibility": "list"},
+        {"slug": "hidden", "visibility": "hide"}]}))
+    (tmp_path / "aifa.config.toml").write_text('model="default"\nmodel_provider="company"')
+    monkeypatch.setattr(combos, "_combo_cache", None)
+    monkeypatch.setattr(combos, "_combo_cache_at", 0)
+    monkeypatch.setattr(combos.shutil, "which", lambda name: name == "codex")
+    monkeypatch.setattr(combos, "_codex_app_server_models", AsyncMock(return_value=["astra"]))
+    monkeypatch.setattr(combos, "_ollama_model_names", AsyncMock(return_value=[]))
+    monkeypatch.setattr(combos, "_aifa_models", lambda *args: ["default", "extra"])
+    rows = asyncio.run(combos.list_execution_combos(True))["combos"]
+    codex = [(c["model"], c["codex_profile"]) for c in rows if c["runtime"] == "codex"]
+    assert sorted(codex) == [("astra", ""), ("default", "aifa"), ("extra", "aifa"), ("sol", "")]
+
+
+def test_jira_comment_is_scoped_to_the_connected_server(monkeypatch):
+    from unittest.mock import AsyncMock
+    monkeypatch.setattr(jira_integration, "credentials", lambda _: (BASE, "", TOKEN, "bearer"))
+    send = AsyncMock()
+    monkeypatch.setattr(jira_integration, "request_json", send)
+    with pytest.raises(jira_integration.JiraError):
+        asyncio.run(jira_integration.add_comment(None, "SHOP-7", "https://other/browse/SHOP-7", "work"))
+    send.assert_not_awaited()
+    asyncio.run(jira_integration.add_comment(None, "SHOP-7", issue()["url"], "work"))
+    send.assert_awaited_once_with(BASE, "", TOKEN, "/rest/api/2/issue/SHOP-7/comment",
+                                  "POST", {"body": "work"}, auth_mode="bearer")

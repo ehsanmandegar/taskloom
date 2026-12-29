@@ -97,6 +97,29 @@ def test_changes_of_unselected_tasks_in_the_same_file_are_not_dragged_along(tmp_
     assert set(git(repo, "diff", "--name-only", "sandbox", "release/1.0.3").splitlines()) == {"other.txt"}
 
 
+def test_direct_develop_commit_on_files_of_a_selected_task_ships_with_the_release(tmp_path):
+    repo, registry, manager = make_world(tmp_path)
+    work_on_task(repo, "DWS-20", {"feature.txt": "v1\n", "other.txt": "keep\n"})
+    registry.integrate("DWS-20")
+    git(repo, "switch", "-q", "develop")
+    (repo / "feature.txt").write_text("v2\n", encoding="utf-8")
+    git(repo, "add", "feature.txt")
+    git(repo, "commit", "-q", "-m", "fix feature.txt directly on develop")
+    direct_fix = git(repo, "rev-parse", "HEAD")
+    (repo / "unrelated.txt").write_text("not part of DWS-20\n", encoding="utf-8")
+    git(repo, "add", "unrelated.txt")
+    git(repo, "commit", "-q", "-m", "direct commit outside the selected tasks")
+    git(repo, "switch", "-q", "main")
+
+    release = run(build(manager, registry, "1.2.0", ["DWS-20"]))
+
+    assert release.status == ReleaseStatus.waiting_approval
+    assert git(repo, "show", "release/1.2.0:feature.txt") == "v2"
+    assert git(repo, "show", "release/1.2.0:other.txt") == "keep"
+    assert not git_ok(repo, "cat-file", "-e", "release/1.2.0:unrelated.txt")
+    assert any("Direct `develop` commits" in line and direct_fix[:10] in line for line in release.logs)
+
+
 def test_validation_failure_blocks_the_release(tmp_path):
     repo, registry, manager = make_world(tmp_path)
     work_on_task(repo, "DWS-5", {"broken.txt": "this makes check.py fail\n"})

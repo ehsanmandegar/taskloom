@@ -33,6 +33,8 @@ async function call(path, {method = 'GET', body, token, user} = {}) {
 }
 
 const formatDate = value => (value ? new Date(value).toLocaleString(getLanguage() === 'fa' ? 'fa-IR-u-nu-latn' : 'en-US') : '—');
+const localizeWarning = message => (/^No validation command is configured/i.test(message || '')
+  ? t('release_validation_no_command_warning') : message);
 const Badge = ({tone, children}) => <span className={`rm-badge rm-${tone}`}>{children}</span>;
 const Sha = ({value}) => <code className="rm-sha" dir="ltr" title={value}>{shortSha(value) || '—'}</code>;
 
@@ -140,7 +142,9 @@ export default function ReleaseManagement() {
 
   async function approve(release) {
     const ids = release.tasks.map(task => task.task_id).join(', ');
-    if (!await confirmDialog(t('release_cancel_confirm').replace('{version}', release.version) + `\n${ids} ${release.target_branch}`)) return;
+    const question = t('release_approve_confirm').replace('{version}', release.version)
+      .replace('{tasks}', ids).replace('{branch}', release.target_branch);
+    if (!await confirmDialog(question)) return;
     act('approve', `/api/releases/${release.id}/approve`, null, () => t('release_approved_message').replace('{version}', release.version).replace('{branch}', release.target_branch));
   }
 
@@ -282,7 +286,7 @@ function ReleaseDetails({release, busy, onApprove, onAct}) {
       </div>
 
       {release.error && <p className="rm-error" role="alert"><AlertTriangle size={14} /> {release.error}{release.failed_phase ? tf('release_stage_suffix', release.failed_phase) : ''}</p>}
-      {release.validation_warning && <p className="rm-warning"><AlertTriangle size={14} /> {release.validation_warning}</p>}
+      {release.validation_warning && <p className="rm-warning"><AlertTriangle size={14} /> {localizeWarning(release.validation_warning)}</p>}
       {release.status === 'waiting_approval' && <p className="rm-notice">{t('release_tests_finished')} <code>{release.target_branch}</code> {t('release_before_approval')}</p>}
 
       <dl className="rm-meta">

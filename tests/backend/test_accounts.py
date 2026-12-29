@@ -750,6 +750,18 @@ def test_project_admin_and_discovery_are_scoped(auth_env, tmp_path, monkeypatch)
     assert client.get(drafts + "?project_id=new", headers=a).json()[0]["title"] == "private"
     assert client.get(drafts + "?project_id=new", headers=b).status_code == 403
     url = drafts + "/" + row.json()["id"]
+    assert client.get("/api/task-discovery/projects", headers=a).json()[0]["can_create_task"] is False
+    draft_headers = {**a, "X-Taskloom-Admin-Token": os.environ["TASKLOOM_ADMIN_TOKEN"]}
+    assert client.post(url + "/jira/skip", headers=draft_headers).status_code == 200
+    assert client.post(url + "/jira/select", headers=draft_headers, json={"key": "PODW-202"}).status_code == 403
+    assert client.post(url + "/approve", headers=draft_headers).status_code == 403
+    session = client.get("/api/auth/me", headers=draft_headers).json()
+    team = session["memberships"][0]["team_id"]
+    role = accounts._role_by_name(team, "analyst")
+    accounts._create_assignment(team, session["user"]["id"], role["id"], "new", None, None)
+    assert client.get("/api/task-discovery/projects", headers=draft_headers).json()[0]["can_create_task"] is True
+    assert client.post(url + "/approve", headers=draft_headers).status_code == 409
+
     assert client.get(url, headers=b).status_code == 403
     assert client.get(url, headers=bearer(root)).status_code == 403
     assert client.get(url).status_code == 401
@@ -789,3 +801,51 @@ def test_orchestration_registers_team_project_and_limits_progress(auth_env, tmp_
     assert client.get(path, headers=bearer(b)).status_code == 403
     assert client.get("/api/workspace/tree", params={"project_path": str(tmp_path / "new")},
                       headers=bearer(b)).status_code == 403
+
+
+def test_explicit_stage_owner_cannot_be_bypassed_by_team_admin_or_super_admin(auth_env: TestClient):
+    client = auth_env
+    root = login(client, "root", "rootpass123")
+    team = client.post(
+        "/api/admin/teams",
+        headers=bearer(root),
+        json={"name": "Owners", "slug": "owners", "owner_username": "ownerslead", "owner_password": "ownerslead123"},
+    ).json()
+    lead = login(client, "ownerslead", "ownerslead123")
+    assert client.post(
+        f"/api/team/{team['id']}/projects", headers=bearer(lead), json={"project_id": "demo"}
+    ).status_code == 201
+    role = client.post(
+        f"/api/team/{team['id']}/roles", headers=bearer(lead),
+        json={"name": "stage_owner", "description": "Owns one stage"},
+    ).json()
+    assert client.put(
+        f"/api/team/{team['id']}/roles/{role['id']}/permissions", headers=bearer(lead),
+        json={"permissions": ["sdlc.view", "human_review.respond", "human_intervention.respond"]},
+    ).status_code == 200
+    member = client.post(
+        f"/api/team/{team['id']}/members", headers=bearer(lead),
+        json={"username": "stageowner", "display_name": "Stage Owner", "password": "stageowner123",
+              "grant_default_role": False},
+    ).json()
+    assert client.post(
+        f"/api/team/{team['id']}/assignments", headers=bearer(lead),
+        json={"user_id": member["id"], "role_id": role["id"], "project_id": "demo", "stage_id": "qa"},
+    ).status_code == 201
+    owner = login(client, "stageowner", "stageowner123")
+
+    # The explicit owner of `qa` is the only one who may answer that stage.
+    assert accounts.can_act_on_stage(owner["user"], "human_review.respond", project_id="demo", stage_id="qa")
+    assert not accounts.can_act_on_stage(owner["user"], "human_review.respond", project_id="demo", stage_id="backend")
+    assert not accounts.can_act_on_stage(lead["user"], "human_review.respond", project_id="demo", stage_id="qa")
+    assert not accounts.can_act_on_stage(root["user"], "human_review.respond", project_id="demo", stage_id="qa")
+    # A stage with no explicit owner keeps the normal rules.
+    assert accounts.can_act_on_stage(lead["user"], "human_review.respond", project_id="demo", stage_id="backend")
+    assert accounts.can_act_on_stage(root["user"], "human_review.respond", project_id="demo", stage_id="backend")
+
+    owners = accounts.project_stage_owners("demo")
+    assert len(owners) == 1
+    assert owners[0]["stage_id"] == "qa"
+    assert owners[0]["user_id"] == member["id"]
+    assert owners[0]["username"] == "stageowner"
+    assert set(owners[0]["permissions"]) == {"sdlc.view", "human_review.respond", "human_intervention.respond"}

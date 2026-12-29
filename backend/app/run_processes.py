@@ -18,7 +18,7 @@ import sys
 import threading
 import uuid
 
-from . import live
+from . import live, run_ports
 from collections import deque
 from datetime import datetime, timezone
 from pathlib import Path
@@ -56,7 +56,35 @@ def format_claude_event(line: str) -> str:
 class RunProcess:
     def __init__(self, key: str, label: str, args: list[str] | str, cwd: str, *, mode: str = "command",
                  stdin_text: str | None = None, pid_file: Path | None = None,
-                 formatter: Callable[[str], str] | None = None, then_run: str = "") -> None:
+                 formatter: Callable[[str], str] | None = None, then_run: str = "",
+                 target: dict | None = None) -> None:
+        self.target = target or {}
+        self.port = None
+        self.explicit_port = False
+        env = os.environ.copy()
+        for name in ("GITHUB_TOKEN", "GH_TOKEN", "GITLAB_TOKEN", "GL_TOKEN", "TASKLOOM_SUPERADMIN_PASSWORD"):
+            env.pop(name, None)
+        if mode in ("command", "bootstrap", "real"):
+            claimed = {p.port for p in _processes.values() if p.port and p.running}
+            raw = then_run or (args if isinstance(args, str) else "")
+            project, _, stage = key.rpartition("/")
+            if stage != "backend":
+                backend = _processes.get(_key(project, "backend"))
+                if (backend and backend.port and backend.running
+                        and backend.target.get("task_id") == self.target.get("task_id")):
+                    env["TASKLOOM_BACKEND_PORT"] = str(backend.port)
+                    raw = raw.replace("{backend_port}", str(backend.port))
+                elif "{backend_port}" in raw:
+                    raise run_ports.RunConflict("Start the backend for this project and task first.")
+            effective, self.port, self.explicit_port = run_ports.plan(raw, Path(cwd), claimed)
+            env.update(PORT=str(self.port), TASKLOOM_PORT=str(self.port), HOST="127.0.0.1",
+                       UVICORN_HOST="127.0.0.1", UVICORN_PORT=str(self.port))
+            if then_run:
+                then_run = effective
+            elif isinstance(args, str):
+                args = effective
+            elif stdin_text:
+                stdin_text += f"\nUse only 127.0.0.1:{self.port} for this server. If unavailable, report the error."
         self.key = key
         self.label = label
         self.mode = mode
@@ -84,7 +112,7 @@ class RunProcess:
         else:
             kwargs["start_new_session"] = True
         self.proc = subprocess.Popen(
-            args, shell=isinstance(args, str), cwd=cwd,
+            args, shell=isinstance(args, str), cwd=cwd, env=env,
             stdin=subprocess.PIPE if self.interactive or stdin_text is not None else subprocess.DEVNULL,
             stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             text=True, encoding="utf-8", errors="replace", **kwargs,
@@ -188,6 +216,9 @@ class RunProcess:
             "stopped": self._stopped,
             "command": self.label,
             "cwd": self.cwd,
+            "port": self.port,
+            "port_explicit": self.explicit_port,
+            **self.target,
             "started_at": self.started_at,
             "log": self._output if self.interactive else "\n".join(self.lines),
         }
@@ -201,16 +232,19 @@ def _key(project_id: str, stage: str) -> str:
     return f"{project_id}/{stage}"
 
 
-def start(project_id: str, stage: str, command: str, cwd: str) -> dict:
+def start(project_id: str, stage: str, command: str, cwd: str, target=None) -> dict:
     """Start the stage's plain command; an already running one is left alone (idempotent)."""
-    return start_process(project_id, stage, lambda key: RunProcess(key, command, command, cwd))
+    return start_process(project_id, stage, lambda key: RunProcess(key, command, command, cwd, target=target),
+                         repeat_command=(command, cwd, target or {}))
 
 
-def start_process(project_id: str, stage: str, factory: Callable[[str], RunProcess]) -> dict:
+def start_process(project_id: str, stage: str, factory: Callable[[str], RunProcess], *, repeat_command=None) -> dict:
     key = _key(project_id, stage)
     with _lock:
         current = _processes.get(key)
         if current and current.running:
+            if current.mode != "command" or repeat_command != (current.label, current.cwd, current.target):
+                raise run_ports.RunConflict("Another run is active for this stage. Stop it before changing the target.")
             return current.status()
         run = factory(key)
         _processes[key] = run
