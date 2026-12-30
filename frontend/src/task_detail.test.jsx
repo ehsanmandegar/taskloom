@@ -50,9 +50,29 @@ async function openTask({changes = {}, analysis = false, session, project = {}} 
   return {dialog, ui:within(dialog), requests};
 }
 
+function selectDetailTab(ui, name) {
+  const tab = ui.getByRole('tab', {name});
+  fireEvent.mouseDown(tab, {button:0});
+  expect(tab.getAttribute('aria-selected')).toBe('true');
+}
+
+it('keeps the comment draft and Jira choice while inspecting task history', async () => {
+  const {ui, requests} = await openTask({changes:{jira_issue_key:'PODW-413'}});
+  selectDetailTab(ui, /Comments/);
+  const field = ui.getByPlaceholderText('What did this stage accomplish?');
+  fireEvent.change(field, {target:{value:'Ready for review'}});
+  fireEvent.click(ui.getByRole('checkbox', {name:/Also post to Jira/}));
+  selectDetailTab(ui, /Run history/);
+  selectDetailTab(ui, /Comments/);
+  expect(ui.getByPlaceholderText('What did this stage accomplish?').value).toBe('Ready for review');
+  expect(ui.getByRole('checkbox', {name:/Also post to Jira/}).checked).toBe(true);
+  expect(requests).toEqual([]);
+});
+
 it('opens an agent file from M3-D and returns to the same task on Escape', async () => {
   const change = {file:'src/login.py', kind:'modified'};
   const {ui, dialog} = await openTask({changes:{agent_results:{scrum:{status:'completed', changes:[change]}}}});
+  selectDetailTab(ui, /Results/);
   const original = fetch.getMockImplementation();
   fetch.mockImplementation(async (url, opts) => url.endsWith('/results/scrum/changes/0')
     ? {ok:true, json:async () => ({...change, before:['old\n'], after:['new\n'], blocks:[['replace',0,1,0,1]]})}
@@ -122,6 +142,7 @@ it('shows GitLab actions using the shared monorepo and omits the GitHub credenti
   const project = {repository_strategy:'monorepo', monorepo:{
     repository:{mode:'existing', provider:'gitlab',url:'https://gitlab.example/team/app'}}};
   const {ui, dialog} = await openTask({project});
+  selectDetailTab(ui, /Repositories/);
   expect(ui.getByText('Repository actions')).toBeTruthy();
   expect(dialog.querySelector('.sdlc-stage-repos').textContent).toContain(t('sdlc_mono_repo_heading','en'));
   expect(ui.queryByText(t('sdlc_github_settings','en'))).toBeNull();

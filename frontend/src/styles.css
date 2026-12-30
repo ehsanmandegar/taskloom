@@ -1,4 +1,4 @@
-.codex-cli-title{cursor:pointer;user-select:none;list-style:none}
+﻿.codex-cli-title{cursor:pointer;user-select:none;list-style:none}
 .codex-cli-title::-webkit-details-marker{display:none}
 .codex-cli-title:before{content:"▸";font-size:15px;transition:transform .2s}
 .codex-cli[open] .codex-cli-title:before{transform:rotate(90deg)}
@@ -647,6 +647,18 @@ pre{
 .create-task-history-panel[hidden]{display:none}
 .create-task-history-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(250px,100%),1fr));gap:8px;margin:0;padding:0;list-style:none}
 .create-task-history-list li{display:flex;min-width:0}
+.create-task-history-actions{display:flex;align-items:center;gap:8px;padding-inline-end:8px}
+.create-task-history-actions>.create-task-archive-button{margin-inline-start:auto}
+.create-task-history-panel li{align-items:stretch;gap:4px}
+.create-task-archive-button{display:inline-flex;align-items:center;justify-content:center;gap:5px;flex:none;padding:7px 9px;border:1px solid transparent;border-radius:8px;background:transparent;color:var(--accent-11);font:inherit;font-size:.8rem;white-space:nowrap;cursor:pointer}
+.create-task-archive-button:hover:not(:disabled){background:var(--accent-4);border-color:var(--accent-6)}
+.create-task-archive-button:focus-visible{outline:2px solid var(--accent-9);outline-offset:1px}
+.create-task-archive-button:disabled{opacity:.55;cursor:not-allowed}
+.create-task-archive-modal{width:min(560px,100%);max-height:85dvh;overflow:auto;padding:20px;border:1px solid var(--gray-6);border-radius:16px;background:var(--color-panel-solid);color:var(--gray-12);box-shadow:0 12px 40px #0003}
+.create-task-archive-modal>header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-block-end:14px}
+.create-task-archive-modal h2{margin:0;font-size:1rem}
+.create-task-archive-modal .create-task-history-list{grid-template-columns:1fr}
+.create-task-archive-modal .create-task-history-card{cursor:default}
 .create-task-history-card{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-width:0;padding:10px 11px;border:1px solid var(--accent-5);border-radius:10px;background:var(--color-panel-solid);color:var(--gray-12);font:inherit;text-align:start;cursor:pointer;transition:border-color .15s,background .15s,box-shadow .15s}
 .create-task-history-card:hover:not(:disabled){border-color:var(--accent-8);background:var(--accent-3);box-shadow:0 6px 16px #30442c12}
 .create-task-history-card:focus-visible{outline:2px solid var(--accent-9);outline-offset:2px}
@@ -710,8 +722,20 @@ pre{
 .create-task-chat-toggle:hover{text-decoration:underline}
 .create-task-chat-pending{align-self:flex-start;margin-right:auto;display:flex;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--accent-5);border-radius:10px;background:var(--color-panel-solid);color:var(--accent-11);font-size:11px}
 .create-task-chat-pending b{font-weight:600}
-.create-task-chat-form{display:flex;align-items:flex-end;gap:8px}
-.create-task-chat-form textarea{flex:1;box-sizing:border-box;height:40px;min-height:40px;margin:0;padding:8px 12px;line-height:1.6;resize:none;overflow-y:auto}
+.create-task-chat-form{display:flex;align-items:flex-end;flex-wrap:wrap;gap:8px}
+.create-task-chat-form .voice-mic,.voice-panel button{display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border:1px solid var(--accent-7);border-radius:9px;color:var(--accent-11);background:var(--accent-2);font:inherit}
+.create-task-chat-form .voice-mic{width:40px;height:40px;padding:0}
+.create-task-chat-form .voice-mic:hover,.voice-panel button:hover{background:var(--accent-4)}
+.create-task-chat-form .voice-mic.recording{color:white;background:#bd2342;border-color:#bd2342}
+.voice-panel{order:-1;flex:0 0 100%;display:flex;align-items:center;flex-wrap:wrap;gap:6px;color:var(--gray-12);font-size:12px}
+.voice-panel span{margin-inline-end:auto}
+.voice-panel button{min-height:32px;padding:4px 10px}
+.voice-call{box-sizing:border-box;padding:10px 12px;border:1px solid var(--accent-6);border-radius:12px;background:var(--accent-2)}
+.voice-call>svg{color:var(--accent-11)}
+.voice-call button{gap:6px}
+.voice-call .hangup{color:white;background:#b42340;border-color:#b42340}
+.voice-call .hangup:hover{background:#941933}
+.create-task-chat-form textarea{flex:1;box-sizing:border-box;height:auto;min-height:44px;max-height:min(34dvh,240px);margin:0;padding:10px 12px;line-height:1.6;resize:none;overflow-y:auto;field-sizing:content;transition:border-color .2s,box-shadow .2s}
 .create-task-chat-form .create-task-submit{margin-top:0}
 .create-task-final-text{min-height:320px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace!important;font-size:12px!important;line-height:1.7!important}
 .create-task-back{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;margin-top:16px;padding:6px 2px;border:0;background:transparent;color:var(--gray-10);font:600 11px Vazirmatn,system-ui,sans-serif;cursor:pointer}
@@ -1702,6 +1726,44 @@ pre{
   box-shadow:0 0 0 3px color-mix(in srgb,var(--accent-9) 20%,transparent);
   background-color:var(--color-panel-solid);
 }
+.sdlc-form-group label.stage-comment-jira{
+  display:flex;
+  align-items:center;
+  gap:6px 10px;
+  flex-wrap:wrap;
+  padding:9px 12px;
+  border:1px solid var(--gray-5);
+  border-radius:10px;
+  background:var(--gray-2);
+  color:var(--gray-12);
+  cursor:pointer;
+}
+.stage-comment-jira input[type="checkbox"]{
+  flex:none;
+  width:16px;
+  height:16px;
+  margin:0;
+  padding:0;
+  accent-color:var(--accent-9);
+  cursor:inherit;
+}
+.stage-comment-jira span{ flex:1 1 135px; font-size:12px; }
+.stage-comment-jira bdi{
+  padding:2px 7px;
+  border-radius:6px;
+  background:var(--blue-3);
+  color:var(--blue-11);
+  font:600 12px/1.6 ui-monospace,monospace;
+  overflow-wrap:anywhere;
+}
+.stage-comment-jira:dir(rtl) bdi{ margin-right:auto; }
+.stage-comment-jira:dir(ltr) bdi{ margin-left:auto; }
+.sdlc-form-group .stage-comment-jira:has(:checked){
+  background:var(--accent-2);
+  border-color:var(--accent-7);
+}
+.stage-comment-jira:has(:focus-visible){ outline:2px solid var(--accent-9); outline-offset:2px; }
+.sdlc-form-group .stage-comment-jira:has(:disabled){ opacity:.6; cursor:default; }
 .sdlc-form-group textarea{
   resize:vertical;
   min-height:80px;

@@ -21,7 +21,7 @@ export function ModalShell({onClose, label, children}) {
           <Dialog.Description className="sr-only">{label}</Dialog.Description>
           <Dialog.Content asChild dir={getDirection()} onOpenAutoFocus={event => {
             // focus the first field when there is one, otherwise the dialog itself
-            const field = event.currentTarget?.querySelector?.('input:not([type=hidden]),textarea,select');
+            const field = event.currentTarget.querySelector(':is(input:not([type=hidden]),textarea,select):enabled:not([data-state="inactive"] *)');
             if (field) { event.preventDefault(); field.focus(); }
           }}>
             {children}

@@ -1,8 +1,11 @@
+﻿
+import VoiceInput from './voice_input.jsx';
+import VoiceCall from './voice_call.jsx';
 import Skeleton from './skeleton.jsx';
 import React, { useEffect, useId, useRef, useState } from 'react';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ClipboardCheck, Clock, Copy, Cpu, Folder,
-  History, Link2, MessageCircle, Plus, RefreshCw, Send, Sparkles, Ticket,
+  AlertTriangle, Archive, ArrowLeft, ArrowRight, Check, CheckCircle2, ChevronDown, ClipboardCheck, Clock, Copy, Cpu, Folder,
+  History, Link2, MessageCircle, Plus, RefreshCw, Send, Sparkles, Ticket, X,
 } from 'lucide-react';
 import { useTranslation } from './translation_context';
 import { taskDiscoveryApi } from './create_task.js';
@@ -11,6 +14,7 @@ import { stageLabel } from './sdlc_automation.js';
 import { DEFAULT_STAGE_CATALOG, projectCatalog, enabledStages, canSplitTask } from './workflow_stages.js';
 import PrioritySelect from './priority_select.jsx';
 import JiraProjectPicker from './jira_project_picker.jsx';
+import { ModalShell } from './ui.jsx';
 
 const STEPS = ['project', 'jira', 'runner', 'chat', 'review'];
 const STEP_LABEL = {
@@ -137,6 +141,11 @@ export default function CreateTaskPage({ onCreated }) {
   const [jiraPending, setJiraPending] = useState(true);
   const [historyPending, setHistoryPending] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archivedHistory, setArchivedHistory] = useState([]);
+  const [archivePending, setArchivePending] = useState(false);
+  const [archiveError, setArchiveError] = useState('');
   const historyPanelId = useId();
   const [session, setSession] = useState(null);
   const [error, setError] = useState('');
@@ -164,6 +173,9 @@ export default function CreateTaskPage({ onCreated }) {
   const [combos, setCombos] = useState([]);
   const [combosLoading, setCombosLoading] = useState(false);
   const [comboId, setComboId] = useState('');
+  const [dictating, setDictating] = useState(false);
+  const [calling, setCalling] = useState(false);
+  const composer = useRef(null);
   const [message, setMessage] = useState('');
   const [pendingMessage, setPendingMessage] = useState('');
   const chatRef = useRef(null);
@@ -228,7 +240,9 @@ export default function CreateTaskPage({ onCreated }) {
     setCombosLoading(true);
     taskDiscoveryApi.combos()
       .then(data => {
-        const rows = data?.combos || [];
+        // AIFA also advertises audio, image and embedding endpoints in /models.
+        const rows = (data?.combos || []).filter(combo =>
+          !/^aifa-(?:asr|stt|tts|text-to-image|edit-image|embed)(?:-|$)/i.test(combo.model));
         setCatalogWarning(data?.notes?.find(note => note.startsWith("AIFA:")) || "");
         setCombos(rows);
         setComboId(current => current || (rows.find(combo => combo.available)?.id || rows[0]?.id || ''));
@@ -272,6 +286,10 @@ export default function CreateTaskPage({ onCreated }) {
     if (node && step === 'chat') node.scrollTop = node.scrollHeight;
   }, [step, session?.messages?.length, pendingMessage, busy]);
 
+
+  useEffect(() => {
+    resizeComposer(composer.current);
+  }, [message, step]);
   useEffect(() => {
     if (!projectId) { setSourcesLoading(false); setSources([]); setSelectedSources([]); return undefined; }
     let cancelled = false;
@@ -281,8 +299,7 @@ export default function CreateTaskPage({ onCreated }) {
     taskDiscoveryApi.projectSources(projectId)
       .then(data => {
         if (cancelled) return;
-        const rows = Array.isArray(data?.sources) ? data.sources : [];
-        const list = rows.length ? rows : fallback();
+        const list = Array.isArray(data?.sources) ? data.sources : [];
         setSources(list);
         setSelectedSources(list.filter(source => source.available !== false).map(source => source.id));
       })
@@ -423,7 +440,39 @@ export default function CreateTaskPage({ onCreated }) {
       .then(rows => { if (active) setHistory(rows); })
       .catch(err => { if (active) setError(err.message); }).finally(() => { if (active) setHistoryPending(false); });
     return () => { active = false; };
-  }, [projectId, step]);
+  }, [projectId, step, historyRevision]);
+
+  useEffect(() => {
+    if (!archiveOpen) return;
+    let active = true;
+    taskDiscoveryApi.history(projectId, true)
+      .then(rows => { if (active) setArchivedHistory(rows); })
+      .catch(err => { if (active) setArchiveError(err.message); })
+      .finally(() => { if (active) setArchivePending(false); });
+    return () => { active = false; };
+  }, [archiveOpen, projectId]);
+
+  function openArchive() {
+    setArchivedHistory([]);
+    setArchiveError('');
+    setArchivePending(true);
+    setArchiveOpen(true);
+  }
+
+  async function changeArchive(id, archived) {
+    const reportError = archived ? setError : setArchiveError;
+    setBusy(true);
+    reportError('');
+    try {
+      await taskDiscoveryApi.setArchived(id, archived);
+      if (!archived) setArchivedHistory(rows => rows.filter(row => row.id !== id));
+      setHistoryRevision(value => value + 1);
+    } catch (err) {
+      reportError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function resumeDraft(id) {
     setBusy(true);
@@ -463,22 +512,43 @@ export default function CreateTaskPage({ onCreated }) {
     finally { setBusy(false); }
   }
 
-  async function sendMessage(event) {
+  function sendMessage(event) {
     event.preventDefault();
     const text = message.trim();
-    if (!text || busy) return;
+    if (!text || busy || dictating) return;
+    setMessage('');
+    return postMessage(text);
+  }
+
+  async function postMessage(text, fromCall = false) {
     setBusy(true); setError('');
     setPendingMessage(text);
-    setMessage('');
     try {
-      setSession(await taskDiscoveryApi.chat(session.id, text));
+      const updated = await taskDiscoveryApi.chat(session.id, text);
+      setSession(updated);
+      const last = updated.messages?.at(-1);
+      return last?.role === 'assistant' ? last.content : '';
     } catch (err) {
       setError(err.message);
-      setMessage(text);
+      if (fromCall) setMessage(current => [current, text].filter(Boolean).join(' '));
+      else setMessage(text);
+      return null;
     } finally {
       setPendingMessage('');
       setBusy(false);
     }
+  }
+
+  function resizeComposer(node) {
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${Math.min(node.scrollHeight, 240)}px`;
+  }
+
+  function handleMessageChange(event) {
+    const node = event.target;
+    setMessage(node.value);
+    resizeComposer(node);
   }
 
   function handleMessageKeyDown(event) {
@@ -556,15 +626,20 @@ export default function CreateTaskPage({ onCreated }) {
       )}
       {step === 'project' && !noProjects && <>
         {historyPending && <Skeleton />}
-        {history.length > 0 && <section className="create-task-history" aria-label={t('discovery_recent')}>
-          <button type="button" className="create-task-history-head" aria-expanded={historyOpen} aria-controls={historyPanelId}
+        {projectId && <section className="create-task-history" aria-label={t('discovery_recent')}>
+          <div className="create-task-history-actions">
+            {history.length > 0 && <button type="button" className="create-task-history-head" aria-expanded={historyOpen} aria-controls={historyPanelId}
             onClick={() => setHistoryOpen(open => !open)}>
             <History size={15} aria-hidden="true" />
             <strong>{t('discovery_recent')}</strong>
             <span className="create-task-history-count">{history.length}</span>
             <ChevronDown className="create-task-history-chevron" size={16} aria-hidden="true" />
-          </button>
-          <div id={historyPanelId} className="create-task-history-panel" hidden={!historyOpen}>
+            </button>}
+            <button type="button" className="create-task-archive-button" onClick={openArchive} disabled={busy} aria-haspopup="dialog">
+              <Archive size={15} aria-hidden="true" />{t('discovery_archive_list')}
+            </button>
+          </div>
+          {history.length > 0 && <div id={historyPanelId} className="create-task-history-panel" hidden={!historyOpen}>
             <ul className="create-task-history-list">
               {history.map(row => {
                 const statusKey = DISCOVERY_STATUS_LABEL[row.status];
@@ -580,11 +655,38 @@ export default function CreateTaskPage({ onCreated }) {
                     </span>
                     <ForwardArrow className="create-task-history-go" size={14} aria-hidden="true" />
                   </button>
+                  <button type="button" className="create-task-archive-button" disabled={busy}
+                    onClick={() => changeArchive(row.id, true)}
+                    aria-label={t('discovery_archive_named').replace('{0}', row.title || t('discovery_resume'))}>
+                    <Archive size={15} aria-hidden="true" />{t('discovery_archive')}
+                  </button>
                 </li>;
               })}
             </ul>
-          </div>
+          </div>}
         </section>}
+        {archiveOpen && <ModalShell label={t('discovery_archive_list')} onClose={() => { if (!busy) setArchiveOpen(false); }}>
+          <section className="create-task-archive-modal" aria-busy={archivePending || busy}>
+            <header>
+              <h2>{t('discovery_archive_list')}</h2>
+              <button type="button" className="create-task-archive-button" disabled={busy} onClick={() => setArchiveOpen(false)} aria-label={t('close')}>
+                <X size={18} aria-hidden="true" />
+              </button>
+            </header>
+            {archiveError && <p role="alert" className="create-task-error">{archiveError}</p>}
+            {archivePending ? <Skeleton /> : archivedHistory.length > 0 ?
+              <ul className="create-task-history-list">
+                {archivedHistory.map(row => <li key={row.id} className="create-task-history-card">
+                  <span className="create-task-history-card-body"><strong dir="auto">{row.title || t('discovery_resume')}</strong></span>
+                  <button type="button" className="create-task-archive-button" disabled={busy}
+                    onClick={() => changeArchive(row.id, false)}
+                    aria-label={t('discovery_restore_named').replace('{0}', row.title || t('discovery_resume'))}>
+                    {t('discovery_restore')}
+                  </button>
+                </li>)}
+              </ul> : !archiveError && <p className="create-task-muted">{t('discovery_archive_empty')}</p>}
+          </section>
+        </ModalShell>}
         <h2><Folder size={16} /> {t('create_task_select_project_hint')}</h2>
         <div className="create-task-row">
           <div>
@@ -613,7 +715,7 @@ export default function CreateTaskPage({ onCreated }) {
           </div>}
           <p className="create-task-muted">{t('create_task_knowledge_sources_hint')}</p>
         </div>}
-        <button type="button" className="create-task-submit" disabled={busy || !projectId || (availableSources.length > 0 && selectedSources.length === 0)} onClick={startSession}>{t('create_task_continue')} <ForwardArrow size={15} /></button>
+        <button type="button" className="create-task-submit" disabled={busy || !projectId || sourcesLoading} onClick={startSession}>{t('create_task_continue')} <ForwardArrow size={15} /></button>
       </>}
 
       {step === 'jira' && jiraPending && <Skeleton variant="form" />}
@@ -741,10 +843,18 @@ export default function CreateTaskPage({ onCreated }) {
           </div>}
         </div>
         <form className="create-task-chat-form" onSubmit={sendMessage}>
-          <textarea rows={1} value={message} onChange={event => setMessage(event.target.value)} onKeyDown={handleMessageKeyDown} placeholder={t('create_task_chat_placeholder')} disabled={busy} />
-          <button type="submit" className="create-task-submit" disabled={busy || !message.trim()}><Send size={14} /> {t('create_task_send')}</button>
+          <textarea ref={composer} rows={1} value={message} onChange={handleMessageChange} onKeyDown={handleMessageKeyDown} placeholder={t('create_task_chat_placeholder')} disabled={busy || calling} />
+          <VoiceCall key={'call-' + session.id} sessionId={session.id} disabled={busy || dictating}
+            onActive={active => { setCalling(active); setDictating(active); }}
+            onSend={text => postMessage(text, true)} />
+          {!calling && <VoiceInput key={session.id} sessionId={session.id} disabled={busy} onActive={setDictating}
+            onText={text => {
+              setMessage(current => current + (current && !/\s$/.test(current) ? ' ' : '') + text);
+              composer.current?.focus();
+            }} />}
+          <button type="submit" className="create-task-submit" disabled={busy || dictating || !message.trim()}><Send size={14} /> {t('create_task_send')}</button>
         </form>
-        {canCreate && <button type="button" className="create-task-secondary" disabled={busy || !(session.messages || []).some(item => item.role === 'assistant')} onClick={generateFinal}><Sparkles size={14} /> {busy ? t('create_task_loading') : t('create_task_generate_final')}</button>}
+        {canCreate && <button type="button" className="create-task-secondary" disabled={busy || dictating || !(session.messages || []).some(item => item.role === 'assistant')} onClick={generateFinal}><Sparkles size={14} /> {busy ? t('create_task_loading') : t('create_task_generate_final')}</button>}
       </>}
 
       {canCreate && step === 'review' && <>
@@ -766,7 +876,7 @@ export default function CreateTaskPage({ onCreated }) {
         </button>
       </>}
 
-      {canGoBack && <button type="button" className="create-task-back" disabled={busy} onClick={() => setStep(step === 'review' ? 'chat' : step === 'chat' ? 'runner' : step === 'runner' && canCreate ? 'jira' : 'project')}><BackArrow size={13} /> {t('create_task_back')}</button>}
+      {canGoBack && <button type="button" className="create-task-back" disabled={busy || dictating} onClick={() => setStep(step === 'review' ? 'chat' : step === 'chat' ? 'runner' : step === 'runner' && canCreate ? 'jira' : 'project')}><BackArrow size={13} /> {t('create_task_back')}</button>}
     </section>}
   </main>;
 }

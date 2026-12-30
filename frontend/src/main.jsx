@@ -39,6 +39,8 @@ import TeamAdminPanel, {AdminLoginModal} from './team_admin.jsx';
 import {authHeaders, authJson, clearSession, hasAnyPermission, isSuperAdmin, isTeamAdmin, loadSession, revokeSession, saveSession} from './auth.js';
 
 import './responsive.css';
+import './controls.css';
+import './task_detail.css';
 
 // Initialize language on app load
 initializeLanguage();

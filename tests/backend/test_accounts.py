@@ -758,7 +758,21 @@ def test_project_admin_and_discovery_are_scoped(auth_env, tmp_path, monkeypatch)
     session = client.get("/api/auth/me", headers=draft_headers).json()
     team = session["memberships"][0]["team_id"]
     role = accounts._role_by_name(team, "analyst")
-    accounts._create_assignment(team, session["user"]["id"], role["id"], "new", None, None)
+    user_id = session["user"]["id"]
+    project_manager = accounts._role_by_name(team, "project_manager")
+    reviewer = accounts._role_by_name(team, "reviewer")
+    accounts._create_assignment(team, user_id, project_manager["id"], "new", None, None)
+    accounts._create_assignment(team, user_id, project_manager["id"], "new", "backend", None)
+    accounts._create_assignment(team, user_id, reviewer["id"], "new", "analysis", None)
+    assert client.get("/api/task-discovery/projects", headers=draft_headers).json()[0]["can_create_task"] is False
+    assert client.post(url + "/approve", headers=draft_headers).status_code == 403
+
+    analysis_assignment = accounts._create_assignment(team, user_id, project_manager["id"], "new", "analysis", None)
+    assert client.get("/api/task-discovery/projects", headers=draft_headers).json()[0]["can_create_task"] is True
+    assert client.post(url + "/approve", headers=draft_headers).status_code == 409
+
+    accounts._delete_assignment(team, analysis_assignment["id"])
+    accounts._create_assignment(team, user_id, role["id"], "new", None, None)
     assert client.get("/api/task-discovery/projects", headers=draft_headers).json()[0]["can_create_task"] is True
     assert client.post(url + "/approve", headers=draft_headers).status_code == 409
 

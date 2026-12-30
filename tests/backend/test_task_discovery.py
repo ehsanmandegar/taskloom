@@ -49,6 +49,26 @@ def issue(key="SHOP-7"):
     }
 
 
+def test_archived_discovery_is_persisted_and_can_be_restored(api):
+    client, service, _ = api
+    session = client.post("/api/task-discovery/sessions", json={
+        "project_id": "shop", "initial_request": "Add cart",
+    }).json()
+    history = "/api/task-discovery/sessions?project_id=shop"
+    archive = f"/api/task-discovery/sessions/{session['id']}/archive"
+
+    assert [row["id"] for row in client.get(history).json()] == [session["id"]]
+    assert client.put(archive, json={"archived": True}).json() == {"archived": True}
+    assert client.get(history).json() == []
+    assert [row["id"] for row in client.get(history + "&archived=true").json()] == [session["id"]]
+    assert service.store.history("another-user", "shop", archived=True) == []
+    assert service.load(session["id"]).initial_request == "Add cart"
+
+    assert client.put(archive, json={"archived": False}).json() == {"archived": False}
+    assert client.get(history + "&archived=true").json() == []
+    assert [row["id"] for row in client.get(history).json()] == [session["id"]]
+
+
 def test_connect_never_returns_or_persists_the_token_in_the_response(api, monkeypatch):
     client, service, _ = api
     captured = {}
@@ -614,6 +634,35 @@ def test_project_sources_and_selected_sources_limit_what_the_analyst_reads(api, 
     assert not (workspace / "analysis").exists()
 
 
+def test_empty_selection_allows_mcp_without_copying_local_docs(api, monkeypatch, tmp_path):
+    client, service, _ = api
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    (docs / "local.md").write_text("Local notes")
+    project = service.project_manager.get_project("shop")
+    project.agents["analysis"] = AgentConfig(enabled=True, knowledge_path=str(docs))
+    service.project_manager.save_project(project)
+    assert service.project_sources("shop")["sources"]
+    session = client.post("/api/task-discovery/sessions", json={
+        "project_id": "shop", "knowledge_sources": [],
+    }).json()
+    assert session["knowledge_sources"] == []
+
+    async def fake(session, prompt):
+        assert "Cognia" in prompt
+        assert "Use only the selected" not in prompt
+        workspace = service._workspace(session)
+        assert list(workspace.iterdir()) == [workspace / "PROJECT_CONTEXT.md"]
+        return "What would you like to change?"
+
+    monkeypatch.setattr(service, "_run_analyst", fake)
+    base = f"/api/task-discovery/sessions/{session['id']}"
+    assert client.post(f"{base}/runner", json={
+        "runner": "native", "provider": "ollama", "model": "qwen3",
+    }).status_code == 200
+    assert client.post(f"{base}/chat/start").status_code == 200
+
+
 def test_chat_start_requires_a_runner(api):
     client, _, _ = api
     session = client.post("/api/task-discovery/sessions", json={"project_id": "shop"}).json()
@@ -694,6 +743,46 @@ def _fake_analyst(data: dict, final: bool):
     return fake
 
 
+@pytest.mark.parametrize("cleanup_denied", [False, True])
+def test_codex_startup_uses_temporary_config_only_when_denied(tmp_path, monkeypatch, cleanup_denied):
+    from backend.app import task_discovery
+    from backend.app.task_discovery import _analyst_codex_home
+
+    home = tmp_path / "home"
+    home.mkdir()
+    (home / "config.toml").write_text("[mcp_servers.cognia]")
+    (home / "company.config.toml").write_text('model = "test"')
+    (home / "auth.json").write_text("{}")
+    with _analyst_codex_home(home, "company") as original:
+        assert original == home
+    startup = home / "tmp" / "arg0-windows"
+    assert not list(startup.iterdir())
+    mkdir = Path.mkdir
+
+    def deny_probe(path, *args, **kwargs):
+        if path.parent == startup:
+            raise PermissionError
+        return mkdir(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", deny_probe)
+    if cleanup_denied:
+        def deny_cleanup(path):
+            raise PermissionError("Codex child process still holds a handle")
+
+        monkeypatch.setattr(task_discovery.tempfile, "mkdtemp", lambda **_: tmp_path / "isolated")
+        (tmp_path / "isolated").mkdir()
+        monkeypatch.setattr(task_discovery.shutil, "rmtree", deny_cleanup)
+
+    with pytest.raises(RuntimeError, match="runner failed"):
+        with _analyst_codex_home(home, "company") as isolated:
+            assert isolated != home
+            assert {p.name for p in isolated.iterdir()} == {"config.toml", "company.config.toml"}
+            assert (isolated / "config.toml").read_text() == "[mcp_servers.cognia]"
+            raise RuntimeError("runner failed")
+    assert isolated.exists() == cleanup_denied
+    assert (home / "auth.json").is_file()
+
+
 def test_codex_analyst_reply_keeps_only_the_last_agent_message():
     output = "\n".join([
         "OpenAI Codex v0.162.1",
@@ -755,6 +844,19 @@ def test_codex_analyst_chat_stores_only_the_final_answer(api, monkeypatch):
     assert "OpenAI Codex" not in messages[-1]["content"]
 
 
+def test_legacy_aifa_selection_tracks_installed_profile_only(monkeypatch, tmp_path):
+    from backend.app.task_discovery import _runner_provider
+
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    profile = tmp_path / "aifa-junior.config.toml"
+    profile.write_text('model="developer-model"\nmodel_provider="aifa"')
+    assert _runner_provider("codex", "company", "aifa-junior") == "aifa"
+    assert _runner_provider("codex", "company", "aifa-missing") == "company"
+    assert _runner_provider("native", "company", "aifa-junior") == "company"
+    profile.write_text('model="developer-model"\nmodel_provider="company"')
+    assert _runner_provider("codex", "company", "aifa-junior") == "company"
+
+
 def test_combo_catalog_uses_cache_and_aifa_override(monkeypatch, tmp_path):
     from backend.app import execution_combos as combos
     from unittest.mock import AsyncMock
@@ -786,3 +888,59 @@ def test_jira_comment_is_scoped_to_the_connected_server(monkeypatch):
     asyncio.run(jira_integration.add_comment(None, "SHOP-7", issue()["url"], "work"))
     send.assert_awaited_once_with(BASE, "", TOKEN, "/rest/api/2/issue/SHOP-7/comment",
                                   "POST", {"body": "work"}, auth_mode="bearer")
+
+
+def test_call_audio_is_private_and_does_not_change_chat(api, monkeypatch):
+    import httpx
+
+    client, service, _ = api
+    session = service.create_session(CreateDiscoverySessionRequest(project_id="shop"))
+    url = f"/api/task-discovery/sessions/{session.id}/speech"
+    monkeypatch.setenv("AIFA_ASR_TOKEN", "test-token")
+    monkeypatch.setenv("AIFA_ASR_USER_ID", "نام")
+    audio = b"RIFF1234WAVEdata"
+    results = [audio, b"not audio"]
+
+    async def synthesize(self, endpoint, **kwargs):
+        assert endpoint.endswith("/v1/audio/speech")
+        assert kwargs["headers"]["Authorization"] == "Bearer test-token"
+        assert "x-user-id" not in kwargs["headers"]
+        assert kwargs["json"] == {"input": "سلام", "model": "AIFA-tts", "voice": "alloy"}
+        return httpx.Response(200, content=results.pop(0), request=httpx.Request("POST", endpoint))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", synthesize)
+    assert client.post(url, json={"text": "a" * 501}).status_code == 422
+    response = client.post(url, json={"text": "سلام"})
+    assert response.content == audio
+    assert response.headers["cache-control"] == "no-store"
+    assert client.post(url, json={"text": "سلام"}).json() == {"detail": "voice_playback"}
+    assert service.load(session.id).messages == []
+
+
+def test_voice_input_only_returns_editable_text(api, monkeypatch):
+    import httpx
+    from backend.app import voice_input
+
+    client, service, _ = api
+    session = service.create_session(CreateDiscoverySessionRequest(project_id="shop"))
+    url = f"/api/task-discovery/sessions/{session.id}/transcribe"
+    headers = {"content-type": "audio/webm;codecs=opus"}
+    monkeypatch.setenv("AIFA_ASR_TOKEN", "test-token")
+    responses = [(200, {"text": " سلام "}), (401, {"error": "private"})]
+
+    async def upload(self, endpoint, **kwargs):
+        assert endpoint == voice_input.ENDPOINT
+        assert kwargs["headers"]["Authorization"] == "Bearer test-token"
+        assert kwargs["files"]["file"] == ("voice.webm", b"sample", "audio/webm")
+        assert kwargs["data"] == {"model": "AIFA-asr-telegram"}
+        status, body = responses.pop(0)
+        return httpx.Response(status, json=body, request=httpx.Request("POST", endpoint))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", upload)
+    assert client.post(url, content=b"sample").status_code == 415
+    assert client.post(url, headers=headers, content=b"").status_code == 422
+    assert client.post(url, headers=headers, content=b"sample").json() == {"text": "سلام"}
+    assert service.load(session.id).messages == []
+    assert client.post(url, headers=headers, content=b"sample").json() == {"detail": "voice_auth"}
+    monkeypatch.setattr(voice_input, "MAX_BYTES", 3)
+    assert client.post(url, headers=headers, content=b"sample").status_code == 413

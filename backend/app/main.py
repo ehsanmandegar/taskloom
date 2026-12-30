@@ -59,6 +59,7 @@ from .releases import HOLDING, ReleaseStatus, IntegratedTask, MergeEntry, Releas
 from pydantic import BaseModel
 
 from . import personal_credentials, personal_git
+from . import codex_gateway
 
 scheduler_worker: asyncio.Task | None = None
 
@@ -116,6 +117,7 @@ async def _credential_owner(request: Request = None):
 
 app = FastAPI(title="Taskloom", version="0.1.0", lifespan=lifespan, dependencies=[Depends(_credential_owner)])
 app.include_router(accounts.router)
+app.include_router(codex_gateway.router)
 app.add_api_websocket_route("/api/live", live_socket.events)
 
 
@@ -2550,9 +2552,9 @@ def _require_analyst(request: Request, draft=Depends(_check_discovery)):
 
 
 @app.get("/api/task-discovery/sessions")
-async def discovery_history(request: Request, project_id: str):
+async def discovery_history(request: Request, project_id: str, archived: bool = False):
     owner = _discovery_owner(request, project_id)
-    return task_discovery_service.store.history(owner, project_id)
+    return task_discovery_service.store.history(owner, project_id, archived=archived)
 
 
 @app.post("/api/task-discovery/sessions", response_model=TaskDiscoverySession, status_code=201)
@@ -2578,6 +2580,15 @@ async def get_discovery_session(session_id: str):
     try:
         return task_discovery_service.load(session_id)
     except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
+        raise discovery_http_error(exc) from exc
+
+
+@app.put("/api/task-discovery/sessions/{session_id}/archive", dependencies=[Depends(_check_discovery)])
+async def set_discovery_archive(session_id: str, body: task_discovery.DiscoveryArchiveRequest):
+    try:
+        draft = await task_discovery_service.set_archived(session_id, body.archived)
+        return {"archived": draft.archived}
+    except DiscoveryError as exc:
         raise discovery_http_error(exc) from exc
 
 
@@ -2619,6 +2630,20 @@ async def start_discovery_chat(session_id: str, _: str = Depends(require_admin))
         return await task_discovery_service.start_chat(session_id)
     except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict) as exc:
         raise discovery_http_error(exc) from exc
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/transcribe",
+          dependencies=[Depends(_check_discovery), Depends(require_admin)])
+async def transcribe_discovery_audio(request: Request):
+    from .voice_input import transcribe
+    return await transcribe(request)
+
+
+@app.post("/api/task-discovery/sessions/{session_id}/speech",
+          dependencies=[Depends(_check_discovery), Depends(require_admin)])
+async def speak_discovery_reply(text: str = Body(embed=True, min_length=1, max_length=500)):
+    from .voice_input import speak
+    return await speak(text)
 
 
 @app.post("/api/task-discovery/sessions/{session_id}/chat", dependencies=[Depends(_check_discovery), Depends(_cli_account)], response_model=TaskDiscoverySession)

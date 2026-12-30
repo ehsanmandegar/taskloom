@@ -90,9 +90,17 @@ export const taskDiscoveryApi = {
     );
   },
 
-  async history(projectId) {
+  async history(projectId, archived = false) {
     const query = new URLSearchParams({ project_id: projectId });
+    if (archived) query.set('archived', 'true');
     return read(await fetch(`${API}/api/task-discovery/sessions?${query}`, { headers: authHeaders() }), t('create_task_err_load_session'));
+  },
+
+  async setArchived(sessionId, archived) {
+    return read(
+      await fetch(`${API}/api/task-discovery/sessions/${encodeURIComponent(sessionId)}/archive`, json('PUT', { archived }, false)),
+      t('discovery_archive_failed'),
+    );
   },
 
   async session(sessionId) {
@@ -132,6 +140,28 @@ export const taskDiscoveryApi = {
       await fetch(`${API}/api/task-discovery/sessions/${sessionId}/chat/start`, json('POST', {})),
       t('create_task_err_analyst_open'),
     );
+  },
+
+  async transcribe(sessionId, audio, signal) {
+    if (audio.size > 10 * 1024 * 1024) throw Error('voice_size');
+    const types = {wav:'audio/wav', mp3:'audio/mpeg', m4a:'audio/mp4', mp4:'audio/mp4', webm:'audio/webm', ogg:'audio/ogg'};
+    const mime = types[audio.name?.split('.').pop().toLowerCase()] || audio.type;
+    const headers = authHeaders({...storedAdminHeaders(), 'Content-Type': mime});
+    const response = await fetch(API + '/api/task-discovery/sessions/' + encodeURIComponent(sessionId) + '/transcribe',
+      {method: 'POST', headers, body: audio, signal});
+    const data = await response.json();
+    if (!response.ok) throw Error(/^voice_[a-z]+$/.test(data.detail) ? data.detail : 'voice_failed');
+    return data.text;
+  },
+
+  async speak(sessionId, text, signal) {
+    const response = await fetch(API + '/api/task-discovery/sessions/' + encodeURIComponent(sessionId) + '/speech',
+      {...json('POST', {text}), signal});
+    if (!response.ok) {
+      const {detail} = await response.json();
+      throw Error(/^voice_[a-z]+$/.test(detail) ? detail : 'voice_playback');
+    }
+    return response.arrayBuffer();
   },
 
   async chat(sessionId, message) {

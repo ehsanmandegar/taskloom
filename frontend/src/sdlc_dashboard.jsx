@@ -1,3 +1,4 @@
+import { Tabs } from '@radix-ui/themes';
 import AgentChanges from './agent_changes.jsx';
 import Skeleton from './skeleton.jsx';
 import { usePreparation, RunInput } from './preparation_console.jsx';
@@ -60,11 +61,8 @@ function blankProject(catalog) {
   };
 }
 
-function StageComments({ task, busy, label, fa, allowed, submit }) {
+function StageComments({ task, busy, label, fa, stages, submit }) {
   const comments = task.stage_comments || [];
-  const stages = Object.keys(task.agent_results || {}).filter(stage =>
-    stage !== 'analysis_consult' && task.agent_results[stage]?.status === 'completed' && allowed(stage));
-  if (!comments.length && !stages.length) return null;
   async function send(event) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -72,7 +70,7 @@ function StageComments({ task, busy, label, fa, allowed, submit }) {
     const body = data.get('body').trim();
     if (body && await submit({ stage: data.get('stage'), body, jira: data.has('jira') })) form.reset();
   }
-  return <section className="sdlc-detail-section">
+  return <section className="sdlc-detail-section task-discussion">
     <h4>{fa ? 'گزارش و دیدگاه بخش‌ها' : 'Stage reports and comments'}</h4>
     {comments.map((comment, index) => <article key={index} className="sdlc-agent-result-card">
       <strong>{label(comment.stage)} · {comment.automatic ? (fa ? 'گزارش خودکار' : 'Automatic report') : comment.author}</strong>
@@ -85,9 +83,12 @@ function StageComments({ task, busy, label, fa, allowed, submit }) {
       </select>
       <textarea name="body" dir="auto" required maxLength={8000} disabled={busy}
         placeholder={fa ? 'در این بخش چه کاری انجام شد؟' : 'What did this stage accomplish?'} />
-      {task.jira_issue_key && <label><input type="checkbox" name="jira" disabled={busy} />
-        {fa ? 'ارسال به جیرا هم انجام شود' : 'Also post to Jira'} ({task.jira_issue_key})</label>}
-      <button className="sdlc-btn sdlc-btn-primary" disabled={busy}>{fa ? 'ثبت دیدگاه' : 'Add comment'}</button>
+      {task.jira_issue_key && <label className="stage-comment-jira">
+        <input type="checkbox" name="jira" disabled={busy} />
+        <span>{fa ? 'دیدگاه در جیرا هم ثبت شود' : 'Also post to Jira'}</span>
+        <bdi dir="ltr">{task.jira_issue_key}</bdi>
+      </label>}
+      <button className="sdlc-btn sdlc-btn-primary" disabled={busy}><Send size={15} />{fa ? 'ثبت دیدگاه' : 'Add comment'}</button>
     </form>}
   </section>;
 }
@@ -423,6 +424,15 @@ export default function SDLCDashboard({session, refreshSession}) {
     : taskStages.map(id => [id, stageRepository(id)]))
     .filter(([, repo]) => repo?.mode && repo.mode !== 'none');
   const githubStages = implementationStages(taskProject).filter(id => stageRepository(id)?.provider !== 'gitlab');
+  const commentStages = Object.keys(selectedTask?.agent_results || {}).filter(stage =>
+    stage !== 'analysis_consult' && selectedTask.agent_results[stage]?.status === 'completed'
+    && canActOnStage(selectedTask.project_config_id, stage, 'sdlc.view'));
+  const hasDiscussion = !!(commentStages.length || selectedTask?.stage_comments?.length);
+  const hasRepos = Object.keys(selectedTask?.repos || {}).length > 0;
+  const showRepoActions = selectedTask && manages(selectedTask.project_config_id)
+    && (githubStages.length > 0 || managedRepos.length > 0 || hasRepos);
+  const resultCount = Object.keys(selectedTask?.agent_results || {}).length;
+  const faDetail = direction === 'rtl';
   const taskBusy = !!pendingAction && pendingAction.id === selectedTask?.base_task.task_id;
   const mayTransition = selectedTask && canTransitionTask(selectedTask.project_config_id, selectedTask.current_stage);
   const mayStart = mayTransition && !selectedTask.stage_review && !selectedTask.part_push_failed
@@ -1485,9 +1495,9 @@ export default function SDLCDashboard({session, refreshSession}) {
           <div className="sdlc-task-detail-modal" data-ui="M3">
             <div className="sdlc-form-header">
               <div>
-                <h3>{selectedTask.title || selectedTask.base_task.session_name} <UiTag id="M3" name="TaskDetail"/></h3>
+                <h3><bdi>{selectedTask.title || selectedTask.base_task.session_name}</bdi> <UiTag id="M3" name="TaskDetail"/></h3>
                 <small className="sdlc-detail-subline">
-                  {selectedTask.base_task.task_id} · {taskProject?.name || selectedTask.project_config_id}
+                  <bdi dir="ltr">{selectedTask.base_task.task_id}</bdi> · {taskProject?.name || selectedTask.project_config_id}
                 </small>
               </div>
               <button type="button" className="sdlc-form-close" aria-label={t('close')} onClick={() => setSelectedTask(null)}>
@@ -1495,463 +1505,479 @@ export default function SDLCDashboard({session, refreshSession}) {
               </button>
             </div>
 
-            <div className="sdlc-form-body">
-              <section className="task-status-panel" aria-label={t('status')} data-state={pipelineColumn(selectedTask)}>
-                <div className="task-status-summary">
-                  {(() => {
-                    const status = getStageInfo(pipelineStatus(selectedTask));
-                    const StatusIcon = status.icon;
-                    return (
-                      <span className="task-status-pill" role="status">
-                        <StatusIcon size={16} aria-hidden="true" />
-                        {selectedTask.sdlc_status === 'stage_completed' ? t('awaiting_handoff')
-                          : selectedTask.sdlc_status === 'stage_running' ? t('cell_active') : status.label}
-                      </span>
-                    );
-                  })()}
-                  <span className="task-status-field">
-                    {t('stage')} <bdi>{taskLabel(pipelineTaskStage(selectedTask, projects))}</bdi>
-                  </span>
-                  {selectedTask.base_task.step && /(_running|analyzing|testing)$/.test(selectedTask.sdlc_status || '') && (
-                    <span className="task-status-field task-status-step" aria-live="polite">
-                      <RefreshCw size={14} aria-hidden="true" />
-                      <bdi>{selectedTask.base_task.step}</bdi>
-                    </span>
-                  )}
-                  {selectedTask.priority && (
-                    <span className="task-status-field" data-priority={selectedTask.priority}>
-                      <Flag size={14} aria-hidden="true" />
-                      {t('priority')} <strong>{t('priority_' + selectedTask.priority)}</strong>
-                    </span>
-                  )}
-                  {selectedTask.jira_issue_key && (
-                    <a className="sdlc-jira-link" dir="ltr" href={selectedTask.jira_issue_url || '#'} target="_blank" rel="noreferrer" title={t('create_task_jira_issue')}>
-                      {selectedTask.jira_issue_key}
-                    </a>
-                  )}
-                  <UiTag id="M3-A" name="Status"/>
-                </div>
-                {taskStages.length > 0 && (
-                  <ul className="task-stage-list" aria-label={t('workflow_stages_title')}>
-                    {taskStages.map(stage => (
-                      <li key={stage} aria-current={stage === selectedTask.current_stage ? 'step' : undefined}>
-                        {completedStages.has(stage) && <CheckCircle size={14} aria-label={t('timeline_stage_completed')} />}
-                        <bdi>{taskLabel(stage)}</bdi>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {mayStart && ['created', 'failed'].includes(selectedTask.sdlc_status) && (
-                  <TaskStageModel key={JSON.stringify([selectedTask.base_task.task_id, selectedTask.current_stage, selectedTask.sdlc_status])}
-                    task={selectedTask} project={taskProject} label={taskLabel(selectedTask.current_stage)}
-                    busy={taskBusy} onStart={handleRetryStage} />
-                )}
-                <div className="task-status-actions" aria-busy={taskBusy}>
-                  {selectedTask.sdlc_status === 'stage_completed' &&
-                    mayTransition && !selectedTask.stage_review &&
-                    destinations.map(stage => (
-                      <button disabled={taskBusy} key={stage} type="button" className="sdlc-btn sdlc-btn-primary"
-                        onClick={() => handleTransition(selectedTask.base_task.task_id, stage)}>
-                        {t('handoff')} {taskLabel(stage)}
-                      </button>
-                    ))}
-                  {manages(selectedTask.project_config_id) && !selectedTask.stage_review && selectedTask.sdlc_status === 'pending_approval' && (
-                    <button disabled={taskBusy} type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleApprove(selectedTask.base_task.task_id)}>
-                      <CheckCircle size={14} /> {t('approve_and_merge')}</button>
-                  )}
-                  {mayTransition && selectedTask.sdlc_status === 'failed' && selectedTask.split_task && selectedTask.part_push_failed && (
-                    <button disabled={taskBusy} type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleTransition(selectedTask.base_task.task_id, selectedTask.current_stage)}>
-                      <RefreshCw size={14} /> {t('split_task_retry')}
-                    </button>
-                  )}
-                  {maySendBack && problemText === null && (
-                    <button disabled={taskBusy} type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => setProblemText('')}>
-                      <MessageCircle size={14} /> {t('sdlc_issue_refer_to_analysis')}</button>
-                  )}
-                  {mayTransition && selectedTask.sdlc_status === 'failed' && (
-                    <button disabled={taskBusy} type="button" className="sdlc-btn task-status-delete" onClick={() => handleDeleteTask(selectedTask)}>
-                      <Trash2 size={15} /> {t('sdlc_delete_task')}</button>
-                  )}
-                </div>
-                {stageOwnerNotice && <p className="sdlc-intervention-hint sdlc-owner-note" role="note">{stageOwnerNotice}</p>}
-                {taskError && <p role="alert" className="sdlc-error">{taskError}</p>}
-                {selectedTask.base_task.error && (
-                  <p role="alert" className="sdlc-error sdlc-run-error"><strong>{t('sdlc_run_error')}:</strong> {String(selectedTask.base_task.error).slice(0, 2000)}</p>
-                )}
-              </section>
-
-              {maySendBack && problemText !== null && (
-                <div className="sdlc-send-back" role="group" aria-label={t('sdlc_refer_to_analysis')}>
-                  <label htmlFor="sdlc-send-back-text">{t('sdlc_issue_comment_label')}</label>
-                  <textarea id="sdlc-send-back-text" className="sdlc-send-back-text" rows={4} dir="auto" autoFocus
-                    maxLength={4000} value={problemText} onChange={event => setProblemText(event.target.value)}
-                    placeholder={t('sdlc_issue_comment_placeholder')} />
-                  <div className="sdlc-send-back-actions">
-                    <button type="button" className="sdlc-btn sdlc-btn-primary" disabled={taskBusy || !problemText.trim()}
-                      onClick={() => handleSendBack(selectedTask)}>
-                      <Send size={14} /> {taskBusy && pendingAction.action === 'send-back' ? t('sdlc_sending') : t('sdlc_send_to_analyst')}
-                    </button>
-                    <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={taskBusy} onClick={() => setProblemText(null)}>{t('cancel')}</button>
-                    <small>{t('sdlc_reanalysis_approval_note')}</small>
-                  </div>
-                </div>
-              )}
-
-              {selectedTask.stage_review && (
-                <StageReviewDecision key={selectedTask.stage_review.id} taskId={selectedTask.base_task.task_id}
-                  review={selectedTask.stage_review} member={reviewMember} members={reviewMembers} catalog={taskCatalog} roleCatalog={sharedCatalog}
-                  token={reviewToken} t={t} onDecision={updateReviewedTask}
-                  canDecide={canActOnStage(selectedTask.project_config_id, selectedTask.stage_review.stage,
-                    'human_review.respond')} />
-              )}
-
+            <div className="task-status-summary" data-state={pipelineColumn(selectedTask)}>
               {(() => {
-                const repos = Object.entries(selectedTask.repos || {});
-                if (repos.length === 0) return null;
-                const activePath = repos.some(([path]) => path === gitRepoPath) ? gitRepoPath : repos[0][0];
-                const activeRepo = repos.find(([path]) => path === activePath)[1];
-                const repoName = path => path.split(/[\\/]/).filter(Boolean).pop() || path;
+                const status = getStageInfo(pipelineStatus(selectedTask));
+                const StatusIcon = status.icon;
                 return (
-                  <div className="sdlc-task-git">
-                    {repos.length > 1 && (
-                      <div className="sdlc-task-git-tabs" role="tablist" aria-label={t('sdlc_task_git_repos')}>
-                        {repos.map(([path, repo]) => (
-                          <button key={path} type="button" role="tab" aria-selected={path === activePath}
-                            className={`sdlc-task-git-tab ${path === activePath ? 'active' : ''}`}
-                            title={path} onClick={() => setGitRepoPath(path)}>
-                            <bdi>{repoName(path)}</bdi>
-                            <small dir="ltr">{repo.branch}</small>
-                          </button>
+                  <span className="task-status-pill" role="status">
+                    <StatusIcon size={16} aria-hidden="true" />
+                    {selectedTask.sdlc_status === 'stage_completed' ? t('awaiting_handoff')
+                      : selectedTask.sdlc_status === 'stage_running' ? t('cell_active') : status.label}
+                  </span>
+                );
+              })()}
+              <span className="task-status-field">
+                {t('stage')} <bdi>{taskLabel(pipelineTaskStage(selectedTask, projects))}</bdi>
+              </span>
+              {selectedTask.base_task.step && /(_running|analyzing|testing)$/.test(selectedTask.sdlc_status || '') && (
+                <span className="task-status-field task-status-step" aria-live="polite">
+                  <RefreshCw size={14} aria-hidden="true" />
+                  <bdi>{selectedTask.base_task.step}</bdi>
+                </span>
+              )}
+              {selectedTask.priority && (
+                <span className="task-status-field" data-priority={selectedTask.priority}>
+                  <Flag size={14} aria-hidden="true" />
+                  {t('priority')} <strong>{t('priority_' + selectedTask.priority)}</strong>
+                </span>
+              )}
+              {selectedTask.jira_issue_key && (
+                <a className="sdlc-jira-link" dir="ltr" href={selectedTask.jira_issue_url || '#'} target="_blank" rel="noreferrer" title={t('create_task_jira_issue')}>
+                  {selectedTask.jira_issue_key}
+                </a>
+              )}
+              <UiTag id="M3-A" name="Status"/>
+            </div>
+            {taskError && <p role="alert" className="sdlc-error">{taskError}</p>}
+            <Tabs.Root className="task-detail-tabs" dir={direction} defaultValue="overview" key={selectedTask.base_task.task_id}>
+              <Tabs.List aria-label={t('sdlc_task_details')}>
+                <Tabs.Trigger value="overview"><ClipboardList size={16}/>{faDetail ? 'نمای کلی' : 'Overview'}</Tabs.Trigger>
+                {hasDiscussion && <Tabs.Trigger value="discussion"><MessageCircle size={16}/>{faDetail ? 'دیدگاه‌ها' : 'Comments'}
+                  {!!selectedTask.stage_comments?.length && <span className="task-tab-count">{selectedTask.stage_comments.length}</span>}
+                </Tabs.Trigger>}
+                {resultCount > 0 && <Tabs.Trigger value="results"><FileCode size={16}/>{faDetail ? 'نتایج' : 'Results'}<span className="task-tab-count">{resultCount}</span></Tabs.Trigger>}
+                <Tabs.Trigger value="history"><Clock size={16}/>{faDetail ? 'تاریخچه اجرا' : 'Run history'}</Tabs.Trigger>
+                {(hasRepos || showRepoActions) && <Tabs.Trigger value="repos"><GitBranch size={16}/>{faDetail ? 'مخزن‌ها' : 'Repositories'}</Tabs.Trigger>}
+              </Tabs.List>
+              <Tabs.Content value="overview" className="sdlc-form-body" forceMount>
+                <section className="task-status-panel" aria-label={t('status')} data-state={pipelineColumn(selectedTask)}>
+                  {taskStages.length > 0 && (
+                    <ul className="task-stage-list" aria-label={t('workflow_stages_title')}>
+                      {taskStages.map((stage, index) => (
+                        <li key={stage} aria-current={stage === selectedTask.current_stage ? 'step' : undefined}>
+                          {completedStages.has(stage) ? <CheckCircle size={16} aria-label={t('timeline_stage_completed')} />
+                            : <span aria-hidden="true">{index + 1}</span>}
+                          <bdi>{taskLabel(stage)}</bdi>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {mayStart && ['created', 'failed'].includes(selectedTask.sdlc_status) && (
+                    <TaskStageModel key={JSON.stringify([selectedTask.base_task.task_id, selectedTask.current_stage, selectedTask.sdlc_status])}
+                      task={selectedTask} project={taskProject} label={taskLabel(selectedTask.current_stage)}
+                      busy={taskBusy} onStart={handleRetryStage} />
+                  )}
+                  <div className="task-status-actions" aria-busy={taskBusy}>
+                    {selectedTask.sdlc_status === 'stage_completed' &&
+                      mayTransition && !selectedTask.stage_review &&
+                      destinations.map(stage => (
+                        <button disabled={taskBusy} key={stage} type="button" className="sdlc-btn sdlc-btn-primary"
+                          onClick={() => handleTransition(selectedTask.base_task.task_id, stage)}>
+                          {t('handoff')} {taskLabel(stage)}
+                        </button>
+                      ))}
+                    {manages(selectedTask.project_config_id) && !selectedTask.stage_review && selectedTask.sdlc_status === 'pending_approval' && (
+                      <button disabled={taskBusy} type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleApprove(selectedTask.base_task.task_id)}>
+                        <CheckCircle size={14} /> {t('approve_and_merge')}</button>
+                    )}
+                    {mayTransition && selectedTask.sdlc_status === 'failed' && selectedTask.split_task && selectedTask.part_push_failed && (
+                      <button disabled={taskBusy} type="button" className="sdlc-btn sdlc-btn-primary" onClick={() => handleTransition(selectedTask.base_task.task_id, selectedTask.current_stage)}>
+                        <RefreshCw size={14} /> {t('split_task_retry')}
+                      </button>
+                    )}
+                    {maySendBack && problemText === null && (
+                      <button disabled={taskBusy} type="button" className="sdlc-btn sdlc-btn-secondary" onClick={() => setProblemText('')}>
+                        <MessageCircle size={14} /> {t('sdlc_issue_refer_to_analysis')}</button>
+                    )}
+                    {mayTransition && selectedTask.sdlc_status === 'failed' && (
+                      <button disabled={taskBusy} type="button" className="sdlc-btn task-status-delete" onClick={() => handleDeleteTask(selectedTask)}>
+                        <Trash2 size={15} /> {t('sdlc_delete_task')}</button>
+                    )}
+                  </div>
+                  {stageOwnerNotice && <p className="sdlc-intervention-hint sdlc-owner-note" role="note">{stageOwnerNotice}</p>}
+                  {selectedTask.base_task.error && (
+                    <p role="alert" className="sdlc-error sdlc-run-error"><strong>{t('sdlc_run_error')}:</strong> {String(selectedTask.base_task.error).slice(0, 2000)}</p>
+                  )}
+                </section>
+
+                {maySendBack && problemText !== null && (
+                  <div className="sdlc-send-back" role="group" aria-label={t('sdlc_refer_to_analysis')}>
+                    <label htmlFor="sdlc-send-back-text">{t('sdlc_issue_comment_label')}</label>
+                    <textarea id="sdlc-send-back-text" className="sdlc-send-back-text" rows={4} dir="auto" autoFocus
+                      maxLength={4000} value={problemText} onChange={event => setProblemText(event.target.value)}
+                      placeholder={t('sdlc_issue_comment_placeholder')} />
+                    <div className="sdlc-send-back-actions">
+                      <button type="button" className="sdlc-btn sdlc-btn-primary" disabled={taskBusy || !problemText.trim()}
+                        onClick={() => handleSendBack(selectedTask)}>
+                        <Send size={14} /> {taskBusy && pendingAction.action === 'send-back' ? t('sdlc_sending') : t('sdlc_send_to_analyst')}
+                      </button>
+                      <button type="button" className="sdlc-btn sdlc-btn-secondary" disabled={taskBusy} onClick={() => setProblemText(null)}>{t('cancel')}</button>
+                      <small>{t('sdlc_reanalysis_approval_note')}</small>
+                    </div>
+                  </div>
+                )}
+
+                {selectedTask.stage_review && (
+                  <StageReviewDecision key={selectedTask.stage_review.id} taskId={selectedTask.base_task.task_id}
+                    review={selectedTask.stage_review} member={reviewMember} members={reviewMembers} catalog={taskCatalog} roleCatalog={sharedCatalog}
+                    token={reviewToken} t={t} onDecision={updateReviewedTask}
+                    canDecide={canActOnStage(selectedTask.project_config_id, selectedTask.stage_review.stage,
+                      'human_review.respond')} />
+                )}
+
+                {selectedTask.description && (
+                  <div className="sdlc-detail-section">
+                    <h4>{faDetail ? 'شرح تسک' : 'Task description'}<UiTag id="M3-C" name="Description"/></h4>
+                    <p className="sdlc-detail-text" dir="auto">{selectedTask.description}</p>
+                  </div>
+                )}
+
+                <RiskBadge risk={selectedTask.risk} />
+
+                {(selectedTask.transition_reason || selectedTask.revision_count > 0) && (
+                  <div className="sdlc-detail-section sdlc-detail-status">
+                    {selectedTask.transition_reason && <p><strong>{t('sdlc_transition_reason')}:</strong> {selectedTask.transition_reason}</p>}
+                    {selectedTask.revision_count > 0 && <p>{t('sdlc_review_count')} {selectedTask.revision_count}</p>}
+                  </div>
+                )}
+
+                {/* Questions stages asked the analyst (and the human, through the analyst) */}
+                {(selectedTask.stage_questions || []).length > 0 && (
+                  <div className="sdlc-detail-section">
+                    <h4>{t('sdlc_stage_qa')}{selectedTask.stage_questions.length}) <UiTag id="M3-Q" name="StageQuestions"/></h4>
+                    {selectedTask.stage_questions.map(q => (
+                      <div key={q.id} className="sdlc-agent-result-card">
+                        <div className="sdlc-agent-result-header">
+                          <span className="sdlc-agent-result-badge">{taskLabel(q.asking_stage)} {t('stage_question_to_analysis')}</span>
+                          <span className="sdlc-agent-result-status">
+                            {q.status === 'answered' ? (q.answered_by === 'human' ? t('sdlc_operator_answer') : t('sdlc_analyst_answer')) : t('sdlc_awaiting_answer')}
+                          </span>
+                        </div>
+                        <p className="sdlc-agent-result-summary" dir="auto"><b>{t('sdlc_question_label')}</b> {q.question}</p>
+                        {q.answer && <p className="sdlc-agent-result-summary" dir="auto"><b>{t('reply_colon')}</b> {q.answer}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Live output of the agent that is running right now */}
+                {selectedTask.base_task?.live_output && (
+                  <div className="sdlc-detail-section">
+                    <h4>{t('sdlc_live_agent_output')} {taskLabel(selectedTask.current_stage)} <UiTag id="M3-B" name="LiveOutput"/></h4>
+                    <pre className="sdlc-live-output" dir="ltr">{selectedTask.base_task.live_output.slice(-6000)}</pre>
+                  </div>
+                )}
+
+                {/* Analyst-planned parts, each published on the same task branch */}
+                {selectedTask.parts?.length > 0 && (() => {
+                  const parts = selectedTask.parts;
+                  const pushed = Math.min(selectedTask.part_index, parts.length);
+                  const percent = Math.round((pushed / parts.length) * 100);
+                  const isDone = selectedTask.sdlc_status === 'done';
+                  return (
+                    <div className="sdlc-detail-section sdlc-parts">
+                      <h4>
+                        {t('split_task_progress')} <span className="sdlc-parts-count">{pushed}/{parts.length}</span>
+                        <UiTag id="M3-P" name="TaskParts"/>
+                      </h4>
+                      <div className="sdlc-parts-body">
+                        <div className="sdlc-parts-progress" role="progressbar" aria-label={t('split_task_progress')}
+                          aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={pushed}>
+                          <span style={{width: `${percent}%`}} />
+                        </div>
+                        <ol className="sdlc-parts-list">
+                          {parts.map((part, i) => {
+                            const done = i < pushed;
+                            const failed = i === pushed && selectedTask.part_push_failed;
+                            const current = i === pushed && !failed && !isDone;
+                            const key = failed ? 'split_task_part_failed' : done ? 'split_task_part_done' : current ? 'split_task_part_current' : 'split_task_part_waiting';
+                            const state = failed ? 'failed' : done ? 'done' : current ? 'current' : 'waiting';
+                            const commits = [...new Set(Object.values(part.commits || {}).filter(Boolean))];
+                            return (
+                              <li key={i} className={`sdlc-part sdlc-part-${state}`} aria-current={current ? 'step' : undefined}>
+                                <span className="sdlc-part-marker" aria-hidden="true">{done ? <Check size={14}/> : failed ? <X size={14}/> : i + 1}</span>
+                                <div className="sdlc-part-content">
+                                  <div className="sdlc-part-head">
+                                    <strong>{part.title}</strong>
+                                    <span className="sdlc-part-state">{t(key)}</span>
+                                  </div>
+                                  <p dir="auto">{part.description}</p>
+                                  {commits.length > 0 && <div className="sdlc-part-commits">
+                                    <GitCommit size={13} aria-hidden="true"/>
+                                    {commits.map(sha => <code key={sha} dir="ltr">{sha.slice(0, 10)}</code>)}
+                                  </div>}
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </Tabs.Content>
+              <Tabs.Content value="discussion" className="sdlc-form-body" forceMount>
+                <StageComments key={selectedTask.base_task.task_id} task={selectedTask} busy={taskBusy}
+                  label={taskLabel} fa={direction === 'rtl'}
+                  stages={commentStages}
+                  submit={body => submitTaskAction(selectedTask.base_task.task_id, 'comments', body)} />
+
+              </Tabs.Content>
+              <Tabs.Content value="results" className="sdlc-form-body" forceMount>
+                {/* Agent results */}
+                {Object.keys(selectedTask.agent_results || {}).length > 0 && (
+                  <div className="sdlc-detail-section">
+                    <h4>{t('agent_results')} ({Object.keys(selectedTask.agent_results).length}) <UiTag id="M3-D" name="AgentResults"/></h4>
+                    {Object.entries(selectedTask.agent_results).map(([agentKey, result]) => (
+                      <div key={agentKey} className="sdlc-agent-result-card">
+                        <div className="sdlc-agent-result-header">
+                          <span className={`sdlc-agent-result-badge ${result.status}`}>{taskLabel(agentKey)}</span>
+                          <span className="sdlc-agent-result-status">{result.status}</span>
+                        </div>
+                        {result.summary && (
+                          <p className="sdlc-agent-result-summary" dir="auto">{result.summary}</p>
+                        )}
+                        {result.changes && result.changes.length > 0 && (
+                          <AgentChanges key={selectedTask.base_task.task_id} taskId={selectedTask.base_task.task_id}
+                            stage={agentKey} changes={result.changes}/>
+                        )}
+                        {result.issues && result.issues.length > 0 && (
+                          <div className="sdlc-agent-issues">
+                            <small>{t('sdlc_open_issues_count')}{result.issues.length}):</small>
+                            <ul>{result.issues.map((issue, i) => <li key={i} dir="auto">{issue}</li>)}</ul>
+                          </div>
+                        )}
+                        {result.raw_output && result.raw_output.length > 10 && (
+                          <details style={{marginTop:'8px'}}>
+                            <summary style={{cursor:'pointer', fontSize:'11px', color:'#6b8d72'}}>{t('sdlc_full_output')}</summary>
+                            <pre className="sdlc-raw-output">{result.raw_output}</pre>
+                          </details>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+              </Tabs.Content>
+              <Tabs.Content value="history" className="sdlc-form-body">
+                {/* Metadata */}
+                <div className="sdlc-detail-section">
+                  <h4>{t('sdlc_run_info')} <UiTag id="M3-E" name="RunInfo"/></h4>
+                  <div className="sdlc-review-row"><span>{t('current_stage')}</span><span>{taskLabel(selectedTask.current_stage)}</span></div>
+                  {selectedTask.current_agent && selectedTask.current_agent !== selectedTask.current_stage && (
+                    <div className="sdlc-review-row"><span>{t('sdlc_current_agent')}</span><span>{taskLabel(selectedTask.current_agent)}</span></div>
+                  )}
+                  {selectedTask.base_task.step && (
+                    <div className="sdlc-review-row"><span>{t('sdlc_current_step')}</span><span dir="auto">{selectedTask.base_task.step}</span></div>
+                  )}
+                  {selectedTask.base_task.status && (
+                    <div className="sdlc-review-row"><span>{t('sdlc_run_status')}</span><span><code dir="ltr">{selectedTask.base_task.status}</code></span></div>
+                  )}
+                  <div className="sdlc-review-row"><span>{t('revision_count')}</span><span>{selectedTask.revision_count}</span></div>
+                  <div className="sdlc-review-row"><span>{t('release_history_col_created')}</span><span>{formatDate(selectedTask.created_at)}</span></div>
+                  <div className="sdlc-review-row"><span>{t('sdlc_last_update')}</span><span>{formatDate(selectedTask.updated_at)}</span></div>
+                </div>
+
+                <Timeline events={selectedTask.timeline} />
+
+              </Tabs.Content>
+              <Tabs.Content value="repos" className="sdlc-form-body" forceMount>
+                {(() => {
+                  const repos = Object.entries(selectedTask.repos || {});
+                  if (repos.length === 0) return null;
+                  const activePath = repos.some(([path]) => path === gitRepoPath) ? gitRepoPath : repos[0][0];
+                  const activeRepo = repos.find(([path]) => path === activePath)[1];
+                  const repoName = path => path.split(/[\\/]/).filter(Boolean).pop() || path;
+                  return (
+                    <div className="sdlc-task-git">
+                      {repos.length > 1 && (
+                        <div className="sdlc-task-git-tabs" role="tablist" aria-label={t('sdlc_task_git_repos')}>
+                          {repos.map(([path, repo]) => (
+                            <button key={path} type="button" role="tab" aria-selected={path === activePath}
+                              className={`sdlc-task-git-tab ${path === activePath ? 'active' : ''}`}
+                              title={path} onClick={() => setGitRepoPath(path)}>
+                              <bdi>{repoName(path)}</bdi>
+                              <small dir="ltr">{repo.branch}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      <GitPanel key={activePath} taskId={selectedTask.base_task.task_id} repoPath={activePath} branch={activeRepo.branch}
+                        baseBranch={activeRepo.base_branch || 'sandbox'} commitSha={activeRepo.commit_sha} integration={activeRepo.integration} />
+                    </div>
+                  );
+                })()}
+
+                {/* GitHub Integration for agents */}
+                {showRepoActions && (
+                <div className="sdlc-detail-section">
+                  <h4>{t('task_repository_actions')} <UiTag id="M3-F" name="GitHub"/></h4>
+                  <div style={{padding: '12px 14px', fontSize: '12px', color: 'var(--gray-12)'}}>
+                    {Object.values(selectedTask.repos || {}).length > 0 ? (
+                      <div className="sdlc-task-repos">
+                        {Object.values(selectedTask.repos).map(repo => (
+                          <div key={repo.path} className="sdlc-task-repo" dir="ltr">
+                            <code>{repo.worktree_path || repo.path}</code>
+                            <span>{repo.branch} ← {repo.base_branch}</span>
+                            {repo.commit_sha && <span>commit {repo.commit_sha.slice(0, 8)}{repo.pushed ? ` (${t('sdlc_pushed')})` : ''}</span>}
+                            {repo.pr_url && <a href={repo.pr_url} target="_blank" rel="noreferrer">PR #{repo.pr_number}</a>}
+                          </div>
                         ))}
                       </div>
+                    ) : (
+                      <p className="sdlc-intervention-hint">{t('sdlc_task_no_git_folder')} <code dir="ltr">sdlc/&lt;task-id&gt;</code> {t('sdlc_branch_created_on_first_stage')}</p>
                     )}
-                    <GitPanel key={activePath} taskId={selectedTask.base_task.task_id} repoPath={activePath} branch={activeRepo.branch}
-                      baseBranch={activeRepo.base_branch || 'sandbox'} commitSha={activeRepo.commit_sha} integration={activeRepo.integration} />
-                  </div>
-                );
-              })()}
-
-              <RiskBadge risk={selectedTask.risk} />
-
-              {(selectedTask.transition_reason || selectedTask.revision_count > 0) && (
-                <div className="sdlc-detail-section sdlc-detail-status">
-                  {selectedTask.transition_reason && <p><strong>{t('sdlc_transition_reason')}:</strong> {selectedTask.transition_reason}</p>}
-                  {selectedTask.revision_count > 0 && <p>{t('sdlc_review_count')} {selectedTask.revision_count}</p>}
-                </div>
-              )}
-
-              <Timeline events={selectedTask.timeline} />
-
-              {/* Questions stages asked the analyst (and the human, through the analyst) */}
-              {(selectedTask.stage_questions || []).length > 0 && (
-                <div className="sdlc-detail-section">
-                  <h4>{t('sdlc_stage_qa')}{selectedTask.stage_questions.length}) <UiTag id="M3-Q" name="StageQuestions"/></h4>
-                  {selectedTask.stage_questions.map(q => (
-                    <div key={q.id} className="sdlc-agent-result-card">
-                      <div className="sdlc-agent-result-header">
-                        <span className="sdlc-agent-result-badge">{taskLabel(q.asking_stage)} {t('stage_question_to_analysis')}</span>
-                        <span className="sdlc-agent-result-status">
-                          {q.status === 'answered' ? (q.answered_by === 'human' ? t('sdlc_operator_answer') : t('sdlc_analyst_answer')) : t('sdlc_awaiting_answer')}
-                        </span>
-                      </div>
-                      <p className="sdlc-agent-result-summary" dir="auto"><b>{t('sdlc_question_label')}</b> {q.question}</p>
-                      {q.answer && <p className="sdlc-agent-result-summary" dir="auto"><b>{t('reply_colon')}</b> {q.answer}</p>}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Live output of the agent that is running right now */}
-              {selectedTask.base_task?.live_output && (
-                <div className="sdlc-detail-section">
-                  <h4>{t('sdlc_live_agent_output')} {taskLabel(selectedTask.current_stage)} <UiTag id="M3-B" name="LiveOutput"/></h4>
-                  <pre className="sdlc-live-output" dir="ltr">{selectedTask.base_task.live_output.slice(-6000)}</pre>
-                </div>
-              )}
-
-              {/* Analyst-planned parts, each published on the same task branch */}
-              {selectedTask.parts?.length > 0 && (() => {
-                const parts = selectedTask.parts;
-                const pushed = Math.min(selectedTask.part_index, parts.length);
-                const percent = Math.round((pushed / parts.length) * 100);
-                const isDone = selectedTask.sdlc_status === 'done';
-                return (
-                  <div className="sdlc-detail-section sdlc-parts">
-                    <h4>
-                      {t('split_task_progress')} <span className="sdlc-parts-count">{pushed}/{parts.length}</span>
-                      <UiTag id="M3-P" name="TaskParts"/>
-                    </h4>
-                    <div className="sdlc-parts-body">
-                      <div className="sdlc-parts-progress" role="progressbar" aria-label={t('split_task_progress')}
-                        aria-valuemin={0} aria-valuemax={parts.length} aria-valuenow={pushed}>
-                        <span style={{width: `${percent}%`}} />
-                      </div>
-                      <ol className="sdlc-parts-list">
-                        {parts.map((part, i) => {
-                          const done = i < pushed;
-                          const failed = i === pushed && selectedTask.part_push_failed;
-                          const current = i === pushed && !failed && !isDone;
-                          const key = failed ? 'split_task_part_failed' : done ? 'split_task_part_done' : current ? 'split_task_part_current' : 'split_task_part_waiting';
-                          const state = failed ? 'failed' : done ? 'done' : current ? 'current' : 'waiting';
-                          const commits = [...new Set(Object.values(part.commits || {}).filter(Boolean))];
-                          return (
-                            <li key={i} className={`sdlc-part sdlc-part-${state}`} aria-current={current ? 'step' : undefined}>
-                              <span className="sdlc-part-marker" aria-hidden="true">{done ? <Check size={14}/> : failed ? <X size={14}/> : i + 1}</span>
-                              <div className="sdlc-part-content">
-                                <div className="sdlc-part-head">
-                                  <strong>{part.title}</strong>
-                                  <span className="sdlc-part-state">{t(key)}</span>
-                                </div>
-                                <p dir="auto">{part.description}</p>
-                                {commits.length > 0 && <div className="sdlc-part-commits">
-                                  <GitCommit size={13} aria-hidden="true"/>
-                                  {commits.map(sha => <code key={sha} dir="ltr">{sha.slice(0, 10)}</code>)}
-                                </div>}
-                              </div>
-                            </li>
-                          );
-                        })}
-                      </ol>
-                    </div>
-                  </div>
-                );
-              })()}
-              {selectedTask.description && (
-                <div className="sdlc-detail-section">
-                  <h4>{t('task_description_field')}<UiTag id="M3-C" name="Description"/></h4>
-                  <p className="sdlc-detail-text" dir="auto">{selectedTask.description}</p>
-                </div>
-              )}
-
-              <StageComments key={selectedTask.base_task.task_id} task={selectedTask} busy={taskBusy}
-                label={taskLabel} fa={direction === 'rtl'}
-                allowed={stage => canActOnStage(selectedTask.project_config_id, stage, 'sdlc.view')}
-                submit={body => submitTaskAction(selectedTask.base_task.task_id, 'comments', body)} />
-
-              {/* Agent results */}
-              {Object.keys(selectedTask.agent_results || {}).length > 0 && (
-                <div className="sdlc-detail-section">
-                  <h4>{t('agent_results')} ({Object.keys(selectedTask.agent_results).length}) <UiTag id="M3-D" name="AgentResults"/></h4>
-                  {Object.entries(selectedTask.agent_results).map(([agentKey, result]) => (
-                    <div key={agentKey} className="sdlc-agent-result-card">
-                      <div className="sdlc-agent-result-header">
-                        <span className={`sdlc-agent-result-badge ${result.status}`}>{taskLabel(agentKey)}</span>
-                        <span className="sdlc-agent-result-status">{result.status}</span>
-                      </div>
-                      {result.summary && (
-                        <p className="sdlc-agent-result-summary" dir="auto">{result.summary}</p>
-                      )}
-                      {result.changes && result.changes.length > 0 && (
-                        <AgentChanges key={selectedTask.base_task.task_id} taskId={selectedTask.base_task.task_id}
-                          stage={agentKey} changes={result.changes}/>
-                      )}
-                      {result.issues && result.issues.length > 0 && (
-                        <div className="sdlc-agent-issues">
-                          <small>{t('sdlc_open_issues_count')}{result.issues.length}):</small>
-                          <ul>{result.issues.map((issue, i) => <li key={i} dir="auto">{issue}</li>)}</ul>
+                    <StageRepoActions key={selectedTask.base_task.task_id} task={selectedTask} stages={managedRepos} catalog={taskCatalog} monorepo={monorepoProject} onDone={() => loadSDLCData({quiet:true})} />
+                    {githubStages.length > 0 && hasSession && <p className="sdlc-intervention-hint">{t('personal_git_hint')}</p>}
+                    {githubStages.length > 0 && !hasSession && <p className="sdlc-intervention-hint">{t('sdlc_github_blank_uses_agent')} <code dir="ltr">github_config</code> {t('sdlc_github_blank_agent_project')} <code dir="ltr">GITHUB_TOKEN</code> {t('sdlc_github_token_not_stored')}</p>}
+                    {gitNotice && <p role="status" className="sdlc-form-hint">{gitNotice}</p>}
+                    {githubStages.map(agent => (
+                      <div key={agent} className="sdlc-github-agent">
+                        <div className="sdlc-github-header">
+                          <strong>{taskLabel(agent)} ({t('agent')})</strong>
+                          <button
+                            type="button"
+                            className="sdlc-github-button"
+                            onClick={() => setAgentGithubDialogs({...agentGithubDialogs, [agent]: !agentGithubDialogs[agent]})}
+                          >
+                            {agentGithubDialogs[agent] ? t('close') : t('sdlc_github_settings')}
+                          </button>
                         </div>
-                      )}
-                      {result.raw_output && result.raw_output.length > 10 && (
-                        <details style={{marginTop:'8px'}}>
-                          <summary style={{cursor:'pointer', fontSize:'11px', color:'#6b8d72'}}>{t('sdlc_full_output')}</summary>
-                          <pre className="sdlc-raw-output">{result.raw_output}</pre>
-                        </details>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              {/* Metadata */}
-              <div className="sdlc-detail-section">
-                <h4>{t('sdlc_run_info')} <UiTag id="M3-E" name="RunInfo"/></h4>
-                <div className="sdlc-review-row"><span>{t('current_stage')}</span><span>{taskLabel(selectedTask.current_stage)}</span></div>
-                {selectedTask.current_agent && selectedTask.current_agent !== selectedTask.current_stage && (
-                  <div className="sdlc-review-row"><span>{t('sdlc_current_agent')}</span><span>{taskLabel(selectedTask.current_agent)}</span></div>
-                )}
-                {selectedTask.base_task.step && (
-                  <div className="sdlc-review-row"><span>{t('sdlc_current_step')}</span><span dir="auto">{selectedTask.base_task.step}</span></div>
-                )}
-                {selectedTask.base_task.status && (
-                  <div className="sdlc-review-row"><span>{t('sdlc_run_status')}</span><span><code dir="ltr">{selectedTask.base_task.status}</code></span></div>
-                )}
-                <div className="sdlc-review-row"><span>{t('revision_count')}</span><span>{selectedTask.revision_count}</span></div>
-                <div className="sdlc-review-row"><span>{t('release_history_col_created')}</span><span>{formatDate(selectedTask.created_at)}</span></div>
-                <div className="sdlc-review-row"><span>{t('sdlc_last_update')}</span><span>{formatDate(selectedTask.updated_at)}</span></div>
-              </div>
-
-              {/* GitHub Integration for agents */}
-              {manages(selectedTask.project_config_id) && (githubStages.length > 0 || managedRepos.length > 0 || Object.keys(selectedTask.repos || {}).length > 0) && (
-              <div className="sdlc-detail-section">
-                <h4>{t('task_repository_actions')} <UiTag id="M3-F" name="GitHub"/></h4>
-                <div style={{padding: '12px 14px', fontSize: '12px', color: 'var(--gray-12)'}}>
-                  {Object.values(selectedTask.repos || {}).length > 0 ? (
-                    <div className="sdlc-task-repos">
-                      {Object.values(selectedTask.repos).map(repo => (
-                        <div key={repo.path} className="sdlc-task-repo" dir="ltr">
-                          <code>{repo.worktree_path || repo.path}</code>
-                          <span>{repo.branch} ← {repo.base_branch}</span>
-                          {repo.commit_sha && <span>commit {repo.commit_sha.slice(0, 8)}{repo.pushed ? ` (${t('sdlc_pushed')})` : ''}</span>}
-                          {repo.pr_url && <a href={repo.pr_url} target="_blank" rel="noreferrer">PR #{repo.pr_number}</a>}
-                        </div>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="sdlc-intervention-hint">{t('sdlc_task_no_git_folder')} <code dir="ltr">sdlc/&lt;task-id&gt;</code> {t('sdlc_branch_created_on_first_stage')}</p>
-                  )}
-                  <StageRepoActions key={selectedTask.base_task.task_id} task={selectedTask} stages={managedRepos} catalog={taskCatalog} monorepo={monorepoProject} onDone={() => loadSDLCData({quiet:true})} />
-                  {githubStages.length > 0 && hasSession && <p className="sdlc-intervention-hint">{t('personal_git_hint')}</p>}
-                  {githubStages.length > 0 && !hasSession && <p className="sdlc-intervention-hint">{t('sdlc_github_blank_uses_agent')} <code dir="ltr">github_config</code> {t('sdlc_github_blank_agent_project')} <code dir="ltr">GITHUB_TOKEN</code> {t('sdlc_github_token_not_stored')}</p>}
-                  {gitNotice && <p role="status" className="sdlc-form-hint">{gitNotice}</p>}
-                  {githubStages.map(agent => (
-                    <div key={agent} className="sdlc-github-agent">
-                      <div className="sdlc-github-header">
-                        <strong>{taskLabel(agent)} ({t('agent')})</strong>
-                        <button
-                          type="button"
-                          className="sdlc-github-button"
-                          onClick={() => setAgentGithubDialogs({...agentGithubDialogs, [agent]: !agentGithubDialogs[agent]})}
-                        >
-                          {agentGithubDialogs[agent] ? t('close') : t('sdlc_github_settings')}
-                        </button>
-                      </div>
                       
-                      {agentGithubDialogs[agent] && (
-                        <div className="sdlc-github-form">
-                          <div className="sdlc-github-form-group">
-                            <label className="sdlc-github-form-label">{t('sdlc_github_repository_url')}</label>
-                            <input
-                              className="sdlc-github-form-input"
-                              type="text"
-                              placeholder="https://github.com/user/repo"
-                              dir="ltr"
-                              value={githubCredentials[agent]?.url ?? ''}
-                              onChange={(e) => setGithubCredentials({
-                                ...githubCredentials,
-                                [agent]: {...githubCredentials[agent], url: e.target.value}
-                              })}
-                            />
-                          </div>
-                          
-                          {!hasSession && <div className="sdlc-github-form-group">
-                            <label className="sdlc-github-form-label">{t('github_token_pat')}</label>
-                            <div className="sdlc-github-input-group">
+                        {agentGithubDialogs[agent] && (
+                          <div className="sdlc-github-form">
+                            <div className="sdlc-github-form-group">
+                              <label className="sdlc-github-form-label">{t('sdlc_github_repository_url')}</label>
                               <input
                                 className="sdlc-github-form-input"
-                                type={githubCredentials[agent]?.showToken ? "text" : "password"}
-                                placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                type="text"
+                                placeholder="https://github.com/user/repo"
                                 dir="ltr"
-                                value={githubCredentials[agent]?.token ?? ''}
+                                value={githubCredentials[agent]?.url ?? ''}
                                 onChange={(e) => setGithubCredentials({
                                   ...githubCredentials,
-                                  [agent]: {...githubCredentials[agent], token: e.target.value}
+                                  [agent]: {...githubCredentials[agent], url: e.target.value}
                                 })}
                               />
+                            </div>
+                          
+                            {!hasSession && <div className="sdlc-github-form-group">
+                              <label className="sdlc-github-form-label">{t('github_token_pat')}</label>
+                              <div className="sdlc-github-input-group">
+                                <input
+                                  className="sdlc-github-form-input"
+                                  type={githubCredentials[agent]?.showToken ? "text" : "password"}
+                                  placeholder="ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                                  dir="ltr"
+                                  value={githubCredentials[agent]?.token ?? ''}
+                                  onChange={(e) => setGithubCredentials({
+                                    ...githubCredentials,
+                                    [agent]: {...githubCredentials[agent], token: e.target.value}
+                                  })}
+                                />
+                                <button
+                                  type="button"
+                                  className="sdlc-github-toggle-btn"
+                                  aria-label={githubCredentials[agent]?.showToken ? t('sdlc_hide_token') : t('sdlc_show_token')}
+                                  onClick={() => setGithubCredentials({
+                                    ...githubCredentials,
+                                    [agent]: {...githubCredentials[agent], showToken: !githubCredentials[agent]?.showToken}
+                                  })}
+                                >
+                                  {githubCredentials[agent]?.showToken ? <EyeOff size={16} /> : <Eye size={16} />}
+                                </button>
+                              </div>
+                              <small className="sdlc-github-hint">
+                                {t('sdlc_github_token_create_hint')}
+                              </small>
+                            </div>}
+
+                            <div className="sdlc-github-actions">
                               <button
                                 type="button"
-                                className="sdlc-github-toggle-btn"
-                                aria-label={githubCredentials[agent]?.showToken ? t('sdlc_hide_token') : t('sdlc_show_token')}
-                                onClick={() => setGithubCredentials({
-                                  ...githubCredentials,
-                                  [agent]: {...githubCredentials[agent], showToken: !githubCredentials[agent]?.showToken}
-                                })}
+                                className="sdlc-github-action-btn sdlc-github-action-save"
+                                onClick={() => {
+                                  // Save credentials and validate
+                                  setGitNotice('');
+                                  fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/validate`, {
+                                    method: 'POST',
+                                    headers: authHeaders({'Content-Type': 'application/json'}),
+                                    body: JSON.stringify({
+                                      agent: agent,
+                                      repo_url: githubCredentials[agent]?.url ?? '',
+                                      github_token: githubCredentials[agent]?.token ?? ''
+                                    })
+                                  })
+                                  .then(readJsonOrThrow)
+                                  .then(data => {
+                                    if (data.status === 'valid') {
+                                      setGitNotice(tf('sdlc_github_validated_log', data.owner, data.repo));
+                                    } else {
+                                      setGitNotice(tf('sdlc_github_validate_error_log', data.message));
+                                    }
+                                  })
+                                  .catch(err => setGitNotice(tf('sdlc_github_validate_error_log', err.message)));
+                                }}
+                              >{t('sdlc_check_access')}</button>
+                              <button
+                                type="button"
+                                className="sdlc-github-action-btn sdlc-github-action-commit"
+                                onClick={() => {
+                                  // Commit and push
+                                  setGitNotice('');
+                                  fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/commit-push`, {
+                                    method: 'POST',
+                                    headers: authHeaders({'Content-Type': 'application/json'}),
+                                    body: JSON.stringify({
+                                      agent: agent,
+                                      repo_url: githubCredentials[agent]?.url ?? '',
+                                      github_token: githubCredentials[agent]?.token ?? ''
+                                    })
+                                  })
+                                  .then(readJsonOrThrow)
+                                  .then(data => {
+                                    setGitNotice(`[A4 CommitPush] ${data.message}\n\nCommit: ${data.commit_sha}\nBranch: ${data.branch}`);
+                                    loadSDLCData();
+                                  })
+                                  .catch(err => setGitNotice(tf('sdlc_commit_push_error_log', err.message)));
+                                }}
+                              >{t('sdlc_commit_and_push')}</button>
+                              <button
+                                type="button"
+                                className="sdlc-github-action-btn sdlc-github-action-pr"
+                                onClick={() => {
+                                  // Create PR
+                                  setGitNotice('');
+                                  fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/create-pr`, {
+                                    method: 'POST',
+                                    headers: authHeaders({'Content-Type': 'application/json'}),
+                                    body: JSON.stringify({
+                                      agent: agent,
+                                      repo_url: githubCredentials[agent]?.url ?? '',
+                                      github_token: githubCredentials[agent]?.token ?? ''
+                                    })
+                                  })
+                                  .then(readJsonOrThrow)
+                                  .then(data => {
+                                    setGitNotice(`[A5 PullRequest] ${data.message}\n\nPR #${data.pr_number}\nURL: ${data.pr_url}`);
+                                    loadSDLCData();
+                                  })
+                                  .catch(err => setGitNotice(tf('sdlc_pull_request_error_log', err.message)));
+                                }}
                               >
-                                {githubCredentials[agent]?.showToken ? <EyeOff size={16} /> : <Eye size={16} />}
+                                <GitPullRequest size={14} /> {t('pull_request')}
                               </button>
                             </div>
-                            <small className="sdlc-github-hint">
-                              {t('sdlc_github_token_create_hint')}
-                            </small>
-                          </div>}
-                          
-                          <div className="sdlc-github-actions">
-                            <button
-                              type="button"
-                              className="sdlc-github-action-btn sdlc-github-action-save"
-                              onClick={() => {
-                                // Save credentials and validate
-                                setGitNotice('');
-                                fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/validate`, {
-                                  method: 'POST',
-                                  headers: authHeaders({'Content-Type': 'application/json'}),
-                                  body: JSON.stringify({
-                                    agent: agent,
-                                    repo_url: githubCredentials[agent]?.url ?? '',
-                                    github_token: githubCredentials[agent]?.token ?? ''
-                                  })
-                                })
-                                .then(readJsonOrThrow)
-                                .then(data => {
-                                  if (data.status === 'valid') {
-                                    setGitNotice(tf('sdlc_github_validated_log', data.owner, data.repo));
-                                  } else {
-                                    setGitNotice(tf('sdlc_github_validate_error_log', data.message));
-                                  }
-                                })
-                                .catch(err => setGitNotice(tf('sdlc_github_validate_error_log', err.message)));
-                              }}
-                            >{t('sdlc_check_access')}</button>
-                            <button
-                              type="button"
-                              className="sdlc-github-action-btn sdlc-github-action-commit"
-                              onClick={() => {
-                                // Commit and push
-                                setGitNotice('');
-                                fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/commit-push`, {
-                                  method: 'POST',
-                                  headers: authHeaders({'Content-Type': 'application/json'}),
-                                  body: JSON.stringify({
-                                    agent: agent,
-                                    repo_url: githubCredentials[agent]?.url ?? '',
-                                    github_token: githubCredentials[agent]?.token ?? ''
-                                  })
-                                })
-                                .then(readJsonOrThrow)
-                                .then(data => {
-                                  setGitNotice(`[A4 CommitPush] ${data.message}\n\nCommit: ${data.commit_sha}\nBranch: ${data.branch}`);
-                                  loadSDLCData();
-                                })
-                                .catch(err => setGitNotice(tf('sdlc_commit_push_error_log', err.message)));
-                              }}
-                            >{t('sdlc_commit_and_push')}</button>
-                            <button
-                              type="button"
-                              className="sdlc-github-action-btn sdlc-github-action-pr"
-                              onClick={() => {
-                                // Create PR
-                                setGitNotice('');
-                                fetch(`${API}/api/sdlc/tasks/${selectedTask.base_task.task_id}/github/create-pr`, {
-                                  method: 'POST',
-                                  headers: authHeaders({'Content-Type': 'application/json'}),
-                                  body: JSON.stringify({
-                                    agent: agent,
-                                    repo_url: githubCredentials[agent]?.url ?? '',
-                                    github_token: githubCredentials[agent]?.token ?? ''
-                                  })
-                                })
-                                .then(readJsonOrThrow)
-                                .then(data => {
-                                  setGitNotice(`[A5 PullRequest] ${data.message}\n\nPR #${data.pr_number}\nURL: ${data.pr_url}`);
-                                  loadSDLCData();
-                                })
-                                .catch(err => setGitNotice(tf('sdlc_pull_request_error_log', err.message)));
-                              }}
-                            >
-                              <GitPullRequest size={14} /> {t('pull_request')}
-                            </button>
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        )}
+                      </div>
+                    ))}
+                  </div>
                 </div>
-              </div>
-              )}
-            </div>
-
-            <div className="sdlc-form-actions">
-              <button className="sdlc-btn sdlc-btn-primary" onClick={() => setSelectedTask(null)}>{t('close')}</button>
-            </div>
+                )}
+              </Tabs.Content>
+            </Tabs.Root>
           </div>
         </ModalShell>
       )}

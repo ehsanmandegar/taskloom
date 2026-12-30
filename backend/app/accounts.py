@@ -1420,16 +1420,22 @@ def is_team_admin(user: dict[str, Any] | None) -> bool:
 
 
 def analyst_projects(session: dict) -> set[str]:
-    """Only explicit project assignments qualify, including analysis-stage assignments."""
+    """Find explicit analyst assignments and project analysis grants for task creation."""
+    user_id = session["user"]["id"]
     projects = set()
     for membership in session["memberships"]:
         team = membership["team_id"]
-        for row in _list_assignments(team, session["user"]["id"]):
+        for row in _list_assignments(team, user_id):
             project = row.get("project_id")
             role = row["role_name"].strip().casefold().replace("‌", "").replace(" ", "")
             if (project and role in {"analyst", "تحلیلگر"} and row.get("stage_id") in (None, "", "analysis")
                     and _project_team(project) == team):
                 projects.add(project)
+    for row in _team_permission_rows(user_id, None, "analysis", any_scope=True):
+        project = row["project_id"]
+        if (project and row["stage_id"] == "analysis" and row["permission_key"] == "sdlc.create_tasks"
+                and _project_team(project) == row["team_id"]):
+            projects.add(project)
     return projects
 
 

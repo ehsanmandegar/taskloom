@@ -1,4 +1,4 @@
-import React from 'react';
+﻿import React from 'react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -18,12 +18,15 @@ const api = vi.hoisted(() => ({
   createSession: vi.fn(),
   combos: vi.fn(),
   history: vi.fn(),
+  setArchived: vi.fn(),
   session: vi.fn(),
   selectJiraIssue: vi.fn(),
   useNewJiraIssue: vi.fn(),
   skipJira: vi.fn(),
   selectRunner: vi.fn(),
   startChat: vi.fn(),
+  transcribe: vi.fn(),
+  speak: vi.fn(),
   chat: vi.fn(),
   finalize: vi.fn(),
   updateDraft: vi.fn(),
@@ -41,6 +44,7 @@ async function openJiraStep() {
   render(<CreateTaskPage />);
   await screen.findByRole('option', { name: 'Demo' });
   fireEvent.change(screen.getByLabelText('project'), { target: { value: 'p1' } });
+  await screen.findByText('create_task_no_sources');
   fireEvent.click(screen.getByRole('button', { name: /create_task_continue/ }));
   const yes = await screen.findByRole('radio', { name: 'create_task_jira_relevant_yes' });
   fireEvent.click(yes);
@@ -50,6 +54,7 @@ async function openChatStep() {
   render(<CreateTaskPage />);
   await screen.findByRole('option', { name: 'Demo' });
   fireEvent.change(screen.getByLabelText('project'), { target: { value: 'p1' } });
+  await screen.findByText('create_task_no_sources');
   fireEvent.click(screen.getByRole('button', { name: /create_task_continue/ }));
   fireEvent.click(await screen.findByRole('radio', { name: 'create_task_jira_relevant_no' }));
   await screen.findByLabelText('create_task_runner');
@@ -83,6 +88,17 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   delete navigator.clipboard;
+});
+
+it('continues with an explicit empty selection after clearing all local sources', async () => {
+  api.projectSources.mockResolvedValue({ sources: [{ id: 'analysis' }] });
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', { name: 'Demo' });
+  fireEvent.change(screen.getByLabelText('project'), { target: { value: 'p1' } });
+  fireEvent.click(await screen.findByRole('button', { name: 'create_task_all_sources_selected' }));
+  fireEvent.click(screen.getByRole('button', { name: /create_task_continue/ }));
+  await screen.findByRole('radio', { name: 'create_task_jira_relevant_yes' });
+  expect(api.createSession).toHaveBeenCalledWith(expect.objectContaining({ knowledge_sources: [] }));
 });
 
 describe('Jira connection box', () => {
@@ -280,7 +296,8 @@ describe('Analyst chat', () => {
     const input = await openChatStep();
     expect(input.getAttribute('rows')).toBe('1');
     expect(document.querySelector('.create-task-page').className).toContain('create-task-page-chat');
-    expect(stylesSource).toMatch(/\.create-task-chat-form textarea\{[^}]*min-height:40px/);
+    expect(stylesSource).toMatch(/\.create-task-chat-form textarea\{[^}]*max-height:min\(34dvh,240px\)/);
+    expect(stylesSource).toMatch(/\.create-task-chat-form textarea\{[^}]*field-sizing:content/);
     expect(stylesSource).toMatch(/\.create-task-page-chat\{[^}]*height:calc\(100vh - 64px\)/);
   });
 
@@ -349,7 +366,7 @@ it('resumes a private draft without creating another session', async () => {
   render(<CreateTaskPage />);
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
-  fireEvent.click(await screen.findByRole('button', {name: /Saved analysis/}));
+  fireEvent.click(await screen.findByRole('button', {name: /^Saved analysis/}));
   await screen.findByText('Previous answer');
   expect(api.session).toHaveBeenCalledWith('saved');
   expect(api.createSession).not.toHaveBeenCalled();
@@ -363,7 +380,7 @@ it('renders unfinished conversations as cards with their step and time and can c
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
 
-  const card = await screen.findByRole('button', {name: /Saved analysis/});
+  const card = await screen.findByRole('button', {name: /^Saved analysis/});
   expect(card.className).toContain('create-task-history-card');
   expect(card.textContent).toContain('discovery_status_chat_ready');
   const time = card.querySelector('time');
@@ -378,6 +395,28 @@ it('renders unfinished conversations as cards with their step and time and can c
   expect(panel?.hidden).toBe(true);
 });
 
+it('archives an unfinished conversation and restores it from the archive dialog', async () => {
+  const row = {id: 'saved', title: 'Saved analysis', status: 'chat_ready'};
+  let archived = false;
+  api.history.mockImplementation(async (_projectId, showArchived = false) => showArchived === archived ? [row] : []);
+  api.setArchived.mockImplementation(async (_id, value) => { archived = value; });
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', {name: 'Demo'});
+  fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+
+  fireEvent.click(await screen.findByRole('button', {name: /discovery_archive_named/}));
+  await waitFor(() => expect(screen.queryByRole('button', {name: /^Saved analysis/})).toBeNull());
+  expect(api.setArchived).toHaveBeenLastCalledWith('saved', true);
+
+  fireEvent.click(screen.getByRole('button', {name: 'discovery_archive_list'}));
+  expect(await screen.findByRole('dialog')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('button', {name: /discovery_restore_named/}));
+  await screen.findByText('discovery_archive_empty');
+  expect(api.setArchived).toHaveBeenLastCalledWith('saved', false);
+  fireEvent.click(screen.getByRole('button', {name: 'close'}));
+  expect(await screen.findByRole('button', {name: /^Saved analysis/})).toBeTruthy();
+});
+
 it('only requests automatic part pushes when the user checks the review option', async () => {
   api.projects.mockResolvedValue([{...project, workflow:{stages:['analysis', 'backend']}}]);
   api.projectSources.mockResolvedValue({sources:[]});
@@ -388,7 +427,7 @@ it('only requests automatic part pushes when the user checks the review option',
   render(<CreateTaskPage />);
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
-  fireEvent.click(await screen.findByRole('button', {name: /Review design/}));
+  fireEvent.click(await screen.findByRole('button', {name: /^Review design/}));
   const option = await screen.findByRole('checkbox', {name: 'split_task_option'});
   expect(option.checked).toBe(false);
   expect(option.closest('label')?.textContent).toContain('split_task_option_title');
@@ -400,18 +439,151 @@ it('only requests automatic part pushes when the user checks the review option',
 
 it('lets a developer chat without Jira or task approval and passes the selected profile', async () => {
   api.projects.mockResolvedValue([{ ...project, can_create_task: false }]);
-  api.combos.mockResolvedValue({ combos: [{ id: 'm', label: 'AIFA', available: true, runtime: 'codex',
-    provider: 'company', model: 'extra', codex_profile: 'aifa' }] });
+  api.combos.mockResolvedValue({ combos: [
+    { id: 'audio', label: 'Audio', available: true, runtime: 'codex', provider: 'aifa', model: 'AIFA-asr-telegram' },
+    { id: 'm', label: 'AIFA', available: true, runtime: 'codex',
+      provider: 'aifa', model: 'assistance-model', codex_profile: 'aifa-assistance' }] });
   render(<CreateTaskPage />);
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  await screen.findByText('create_task_no_sources');
   fireEvent.click(screen.getByRole('button', {name: /create_task_continue/}));
   await screen.findByLabelText('create_task_runner');
   expect(api.skipJira).toHaveBeenCalledWith('s1');
   fireEvent.click(screen.getByRole('button', {name: /create_task_continue/}));
   await screen.findByPlaceholderText('create_task_chat_placeholder');
   expect(api.selectRunner).toHaveBeenCalledWith('s1', {
-    runner: 'codex', provider: 'company', model: 'extra', codex_profile: 'aifa',
+    runner: 'codex', provider: 'aifa', model: 'assistance-model', codex_profile: 'aifa-assistance',
   });
   expect(screen.queryByText('create_task_generate_final')).toBeNull();
+});
+
+describe('Voice input', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    delete navigator.mediaDevices;
+  });
+
+  function fakeCall() {
+    const stop = vi.fn();
+    const getUserMedia = vi.fn().mockResolvedValue({getTracks: () => [{stop}]});
+    Object.defineProperty(navigator, 'mediaDevices', {configurable: true, value: {getUserMedia}});
+    const player = {connect: vi.fn(), start: vi.fn(), stop: vi.fn()};
+    let sample = 0;
+    vi.stubGlobal('AudioContext', class {
+      async resume() {}
+      close() {}
+      createMediaStreamSource() { return {connect() {}, disconnect() {}}; }
+      createAnalyser() { return {getFloatTimeDomainData(data) {data.fill(sample++ < 4 ? 0.1 : 0);}}; }
+      decodeAudioData() { return {}; }
+      createBufferSource() { return player; }
+    });
+    vi.stubGlobal('MediaRecorder', class {
+      mimeType = 'audio/webm';
+      start() { this.state = 'recording'; }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable({data: new Blob(['sample'])});
+        this.onstop();
+      }
+    });
+    api.transcribe.mockResolvedValue('سلام');
+    api.chat.mockResolvedValue({id:'s1', messages:[{role:'assistant', content:'پاسخ'}]});
+    api.speak.mockResolvedValue(new ArrayBuffer(4));
+    return {getUserMedia, stop, player};
+  }
+
+  it('reports an unreadable system microphone and accepts a file for a single call turn', async () => {
+    const {getUserMedia, player} = fakeCall();
+    getUserMedia.mockRejectedValue(new DOMException('Could not start audio source', 'NotReadableError'));
+    await openChatStep();
+    fireEvent.click(screen.getByRole('button', {name:'voice_call'}));
+    await screen.findByText('voice_device');
+    expect(api.transcribe).not.toHaveBeenCalled();
+    const file = new File(['recording'], 'sample.wav', {type:'audio/wav'});
+    fireEvent.change(document.querySelector('.voice-panel input[type=file]'), {target:{files:[file]}});
+    await screen.findByText('voice_speaking');
+    expect(api.transcribe).toHaveBeenCalledWith('s1', file, expect.any(AbortSignal));
+    expect(api.chat).toHaveBeenCalledWith('s1', 'سلام');
+    player.onended();
+    await screen.findByRole('button', {name:'voice_call'});
+    expect(getUserMedia).toHaveBeenCalledOnce();
+  });
+
+  it('auto-sends after silence and listens again only after playback ends', async () => {
+    const {getUserMedia, stop, player} = fakeCall();
+    const input = await openChatStep();
+    fireEvent.change(input, {target:{value:'draft'}});
+    fireEvent.click(screen.getByRole('button', {name:'voice_call'}));
+    await screen.findByText('voice_speaking', {}, {timeout: 5000});
+    expect(api.chat).toHaveBeenCalledWith('s1', 'سلام');
+    expect(api.speak).toHaveBeenCalledWith('s1', 'پاسخ', expect.any(AbortSignal));
+    expect(player.start).toHaveBeenCalledOnce();
+    expect(getUserMedia).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalled();
+    player.onended();
+    await waitFor(() => expect(getUserMedia).toHaveBeenCalledTimes(2));
+    fireEvent.click(screen.getByRole('button', {name:'voice_end'}));
+    expect(input.value).toBe('draft');
+    expect(input.disabled).toBe(false);
+  });
+
+  it('discards late transcription after hanging up', async () => {
+    const {player} = fakeCall();
+    let complete;
+    api.transcribe.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
+    await openChatStep();
+    fireEvent.click(screen.getByRole('button', {name:'voice_call'}));
+    fireEvent.click(await screen.findByRole('button', {name:'voice_now'}));
+    fireEvent.click(screen.getByRole('button', {name:'voice_end'}));
+    complete('سلام');
+    await Promise.resolve();
+    expect(api.chat).not.toHaveBeenCalled();
+    expect(player.start).not.toHaveBeenCalled();
+  });
+
+  it('records only after choosing AIFA and appends the transcript without sending', async () => {
+    const stop = vi.fn();
+    const getUserMedia = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] });
+    Object.defineProperty(navigator, 'mediaDevices', {configurable: true, value: {getUserMedia}});
+    vi.stubGlobal('MediaRecorder', class {
+      mimeType = 'audio/webm';
+      start() { this.state = 'recording'; }
+      stop() {
+        this.ondataavailable({data: new Blob(['recording'])});
+        this.onstop();
+      }
+    });
+    api.transcribe.mockResolvedValue('پیام صوتی');
+    const input = await openChatStep();
+    fireEvent.change(input, {target: {value: 'سلام'}});
+    fireEvent.click(screen.getByRole('button', {name:'voice_start'}));
+    expect(getUserMedia).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', {name:'AIFA'}));
+    fireEvent.click(await screen.findByRole('button', {name:'voice_stop'}));
+    await waitFor(() => expect(input.value).toBe('سلام پیام صوتی'));
+    expect(api.transcribe).toHaveBeenCalledWith('s1', expect.any(Blob), expect.any(AbortSignal));
+    expect(stop).toHaveBeenCalled();
+    expect(api.chat).not.toHaveBeenCalled();
+  });
+
+  it('uses the browser only when chosen and discards cancelled speech', async () => {
+    let recognizer;
+    vi.stubGlobal('SpeechRecognition', class {
+      start() { recognizer = this; this.onstart(); }
+      abort() {}
+      stop() { this.onend(); }
+    });
+    const input = await openChatStep();
+    for (const cancel of [true, false]) {
+      fireEvent.click(screen.getByRole('button', {name:'voice_start'}));
+      fireEvent.click(screen.getByRole('button', {name:'voice_browser'}));
+      recognizer.onresult({results:[[{transcript:'متن'}]]});
+      fireEvent.click(screen.getByRole('button', {name:cancel ? 'cancel' : 'voice_stop'}));
+      expect(input.value).toBe(cancel ? '' : 'متن');
+    }
+    expect(api.transcribe).not.toHaveBeenCalled();
+    expect(api.chat).not.toHaveBeenCalled();
+  });
 });

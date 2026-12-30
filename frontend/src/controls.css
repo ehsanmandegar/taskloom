@@ -1,0 +1,70 @@
+/* Keep native input semantics and isolate the box from text-field sizing. */
+.radix-themes input[type="checkbox"]:is(:enabled,:disabled) {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-grid;
+  place-content: center;
+  vertical-align: middle;
+  flex: none;
+  width: 18px !important;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--gray-8);
+  border-radius: 5px;
+  background: var(--color-panel-solid);
+  box-shadow: none;
+  cursor: pointer;
+  transition: background-color .14s, border-color .14s, box-shadow .14s;
+}
+.radix-themes input[type="checkbox"]:is(:checked,:indeterminate) {
+  border-color: var(--accent-9);
+  background: var(--accent-9);
+  color: var(--accent-contrast);
+}
+.radix-themes input[type="checkbox"]:checked::before {
+  content: "";
+  width: 9px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 0 0 2px 2px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+.radix-themes input[type="checkbox"]:indeterminate::before {
+  content: "";
+  width: 10px;
+  height: 2px;
+  background: currentColor;
+  transform: none;
+}
+.radix-themes input[type="checkbox"]:enabled:not([readonly]):hover {
+  border-color: var(--accent-9);
+  box-shadow: 0 0 0 4px var(--accent-a3);
+}
+.radix-themes input[type="checkbox"]:enabled:focus-visible {
+  outline: 2px solid var(--accent-9);
+  outline-offset: 3px;
+}
+.radix-themes input[type="checkbox"]:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+.radix-themes input[type="checkbox"][readonly] {
+  margin-inline-end: 7px;
+  cursor: default;
+}
+.radix-themes label:has(> input[type="checkbox"]:enabled) { cursor: pointer; }
+.radix-themes label:has(> input[type="checkbox"]:disabled) { cursor: not-allowed; }
+.radix-themes :is(.sdlc-checkbox-label,.sdlc-form-toggle,.rm-check,.ai-form-group label,.sdlc-checkbox-group label):has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  gap: 10px;
+  line-height: 1.65;
+}
+@media (forced-colors: active) {
+  .radix-themes input[type="checkbox"]:is(:enabled,:disabled) { appearance: auto; }
+  .radix-themes input[type="checkbox"]::before { display: none; }
+}
