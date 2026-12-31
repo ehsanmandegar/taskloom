@@ -178,20 +178,76 @@ def connection(secrets) -> dict:
     return {"url": url, "auth_mode": mode, "username": username, "secret": secret, "account": account}
 
 
+def _saved_error(secrets) -> str:
+    """The last failed Jira authentication for the saved connection, if any."""
+    raw = secrets.get(CONNECTION_KEY) if secrets is not None else None
+    try:
+        saved = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return ""
+    if not isinstance(saved, dict):
+        return ""
+    return str(saved.get("error") or "").strip()
+
+
 def status(secrets) -> dict:
     current = connection(secrets)
     has_secret = bool(current["secret"])
-    return {
+    error = _saved_error(secrets) if has_secret else ""
+    data = {
         "url": current["url"],
         **({"server_managed": bool(_environment(secrets)[0])} if isinstance(secrets, UserSecrets) else {}),
         "auth_mode": current["auth_mode"],
         "username": current["username"],
         "account": current["account"],
-        "connected": has_secret,
+        "connected": has_secret and not error,
         "token_saved": has_secret and current["auth_mode"] == AUTH_BEARER,
         "password_saved": has_secret and current["auth_mode"] == AUTH_BASIC,
         "cookie_saved": has_secret and current["auth_mode"] == AUTH_COOKIE,
     }
+    if error:
+        data["error"] = error
+    return data
+
+
+def mark_invalid(secrets, message: str) -> None:
+    """Remember that the saved credential was rejected so status stops reporting it connected."""
+    raw = secrets.get(CONNECTION_KEY) if secrets is not None else None
+    try:
+        saved = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        saved = {}
+    if not isinstance(saved, dict) or not (saved.get("secret") or saved.get("token")):
+        return
+    saved = {**saved, "error": (message or "").strip()[:300] or "Jira authentication failed."}
+    secrets.set(CONNECTION_KEY, json.dumps(saved))
+
+
+async def verify(secrets) -> dict:
+    """Check the saved credential against Jira and report the real connection state."""
+    current = connection(secrets)
+    if not current["secret"]:
+        return status(secrets)
+    try:
+        account = await connect(current["url"], current["username"], current["secret"], auth_mode=current["auth_mode"])
+    except JiraError as exc:
+        mark_invalid(secrets, str(exc))
+        return status(secrets)
+    clear_error(secrets)
+    data = status(secrets)
+    return {**data, "account": account.get("account") or data.get("account") or ""}
+
+
+def clear_error(secrets) -> None:
+    """Drop a previously recorded rejection after a successful check."""
+    raw = secrets.get(CONNECTION_KEY) if secrets is not None else None
+    try:
+        saved = json.loads(raw) if raw else {}
+    except (TypeError, ValueError):
+        return
+    if isinstance(saved, dict) and saved.get("error"):
+        saved = {key: value for key, value in saved.items() if key != "error"}
+        secrets.set(CONNECTION_KEY, json.dumps(saved))
 
 
 def credentials(secrets) -> tuple[str, str, str, str]:

@@ -1,0 +1,132 @@
+﻿/* ============================================================
+   TaskLoom UI Kit — shared primitives
+   ============================================================ */
+
+/* ---- StatusDot ---- */
+.tl-status-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--tl-tone);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tl-tone) 16%, transparent);
+}
+.tl-status-dot.is-pulse { animation: tl-pulse 1.8s var(--tl-ease) infinite; }
+@keyframes tl-pulse {
+  0%, 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--tl-tone) 16%, transparent); }
+  50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--tl-tone) 6%, transparent); }
+}
+
+/* ---- Badge ---- */
+.tl-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: var(--tl-radius-full);
+  background: var(--tl-tone-soft);
+  color: var(--tl-tone-ink);
+  font: 600 var(--tl-fs-xs)/1 var(--tl-font);
+  white-space: nowrap;
+  flex: none;
+}
+.tl-badge-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tl-tone); }
+
+/* ---- SectionLabel ---- */
+.tl-section-label {
+  display: block;
+  padding: 0 10px;
+  color: var(--tl-text-faint);
+  font: 700 var(--tl-fs-xs)/1.6 var(--tl-font);
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+}
+
+/* ---- Kbd ---- */
+.tl-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border: 1px solid var(--tl-border);
+  border-bottom-width: 2px;
+  border-radius: var(--tl-radius-xs);
+  background: var(--tl-surface);
+  color: var(--tl-text-muted);
+  font: 600 10px/1 var(--tl-font-mono);
+  direction: ltr;
+}
+
+/* ---- Tooltip ---- */
+.tl-tooltip { position: relative; display: inline-flex; }
+.tl-tooltip::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  z-index: 200;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 8px;
+  border-radius: var(--tl-radius-xs);
+  background: var(--gray-12);
+  color: var(--gray-1);
+  font: 500 var(--tl-fs-xs)/1.4 var(--tl-font);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--tl-dur-fast) var(--tl-ease);
+}
+.tl-tooltip-bottom::after { top: calc(100% + 6px); }
+.tl-tooltip-top::after { bottom: calc(100% + 6px); }
+.tl-tooltip-left::after { left: auto; right: calc(100% + 8px); top: 50%; transform: translateY(-50%); }
+.tl-tooltip-right::after { left: calc(100% + 8px); top: 50%; transform: translateY(-50%); }
+.tl-tooltip:hover::after, .tl-tooltip:focus-within::after { opacity: 1; }
+
+/* ---- Toast ---- */
+.tl-toast-region {
+  position: fixed;
+  z-index: 120;
+  inset-block-end: 20px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+[dir="rtl"] .tl-toast-region { transform: translateX(50%); }
+.tl-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 240px;
+  max-width: min(440px, 92vw);
+  padding: 10px 12px;
+  border: 1px solid var(--tl-border);
+  border-inline-start: 3px solid var(--tl-tone);
+  border-radius: var(--tl-radius-md);
+  background: var(--tl-surface-raised);
+  color: var(--tl-text);
+  box-shadow: var(--tl-shadow-md);
+  font: 500 var(--tl-fs-md)/1.5 var(--tl-font);
+  pointer-events: auto;
+  animation: tl-toast-in var(--tl-dur-base) var(--tl-ease);
+}
+@keyframes tl-toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.tl-toast > svg:first-child { flex: none; color: var(--tl-tone); }
+.tl-toast-message { min-width: 0; overflow-wrap: anywhere; }
+.tl-toast-close {
+  margin-inline-start: auto;
+  border: 0;
+  background: transparent;
+  color: var(--tl-text-faint);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.tl-toast-close:hover { color: var(--tl-text); }

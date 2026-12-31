@@ -1,0 +1,35 @@
+﻿/* TaskLoom — Conversation inspector */
+.ci {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px;
+  border: 1px solid var(--tl-border);
+  border-radius: var(--tl-radius-lg);
+  background: var(--tl-surface-raised);
+  overflow-y: auto;
+}
+.ci-head { padding: 0 2px; }
+.ci-block { display: flex; flex-direction: column; gap: 6px; padding-bottom: 12px; border-bottom: 1px solid var(--tl-border); }
+.ci-block:last-child { border-bottom: 0; padding-bottom: 0; }
+.ci-block-title { display: flex; align-items: center; gap: 6px; color: var(--tl-text-muted); font: 600 var(--tl-fs-xs)/1.4 var(--tl-font); }
+.ci-block-title svg { color: var(--tl-brand); }
+.ci-value { margin: 0; color: var(--tl-text); font: 500 var(--tl-fs-md)/1.5 var(--tl-font); overflow-wrap: anywhere; }
+.ci-muted { margin: 0; color: var(--tl-text-faint); font-size: var(--tl-fs-xs); }
+.ci-kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; margin: 0; }
+.ci-kv dt { color: var(--tl-text-faint); font-size: var(--tl-fs-xs); }
+.ci-kv dd { margin: 0; color: var(--tl-text); font-size: var(--tl-fs-sm); text-align: end; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ci-chips { display: flex; flex-wrap: wrap; gap: 6px; list-style: none; margin: 0; padding: 0; }
+.ci-chips li { padding: 3px 8px; border-radius: var(--tl-radius-full); background: var(--tl-brand-soft); color: var(--tl-brand-ink); font: 500 var(--tl-fs-xs)/1.5 var(--tl-font); }
+.ci-stages { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ci-stages li { display: flex; align-items: center; gap: 8px; color: var(--tl-text); font-size: var(--tl-fs-sm); }
+.ci-stages li span { display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--tl-surface-sunken); color: var(--tl-text-muted); font-size: 10px; flex: none; }
+
+/* Two-column chat layout */
+.create-task-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 264px; gap: 14px; align-items: start; }
+.create-task-workspace > .ci { position: sticky; top: 12px; max-height: calc(100dvh - 180px); }
+
+@media (max-width: 1080px) {
+  .create-task-workspace { grid-template-columns: 1fr; }
+  .create-task-workspace > .ci { position: static; max-height: none; order: -1; }
+}

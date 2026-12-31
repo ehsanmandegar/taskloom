@@ -2,14 +2,15 @@ import { stageLabel } from './sdlc_automation.js';
 import { projectCatalog } from './workflow_stages.js';
 import Skeleton from './skeleton.jsx';
 import {useLive} from './use_live.jsx';
-import { t, tf } from './i18n';
+import { t, tf, formatNumber } from './i18n';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Check, Folder, KeyRound, Link2, Lock, Pencil, Plus, RefreshCw,
+  Check, Folder, Grid2x2, List, KeyRound, Link2, Lock, Pencil, Plus, RefreshCw,
   ShieldCheck, Trash2, UserRound, Users, X,
 } from 'lucide-react';
 import { ModalShell, confirmDialog, InfoHint } from './ui.jsx';
 import { authJson, isSuperAdmin, isTeamAdmin, revokeSession, saveSession } from './auth.js';
+import './projects.css';
 import './team_admin.css';
 
 const json = body => ({
@@ -126,9 +127,116 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
   return <ModalShell label={label} onClose={onClose}>{form}</ModalShell>;
 }
 
-function AdminItemCard({ title, subtitle, actions, children }) {
+function TeamDirectory({teams, adminUsers, usersPending, projectTeams, teamView, openManagerEdit}) {
+  if (!teams.length) return null;
+  const rows = teams.map(row => {
+    const owner = adminUsers.find(user => user.id === row.owner_user_id);
+    const username = row.owner_username || owner?.username;
+    const name = row.owner_display_name || owner?.display_name || username || '\u2014';
+    const members = adminUsers.filter(user => user.memberships?.some(link => link.team_id === row.id));
+    const links = projectTeams?.filter(link => link.team_id === row.id);
+    const users = usersPending ? '\u2026' : formatNumber(members.length);
+    const projects = links ? formatNumber(links.length) : '\u2026';
+    const manager = <div className="team-manager-name">
+      <strong><bdi>{name}</bdi></strong>
+      {username && username !== name && <small dir="ltr">{username}</small>}
+    </div>;
+    const edit = <button type="button" className="tl-link team-directory-edit" onClick={() => openManagerEdit(row)}
+      title={t('team_edit_admin')} aria-label={tf('team_edit_admin_named', row.name)}><Pencil size={15}/></button>;
+
+    if (teamView === 'grid') return (
+      <article key={row.id} className="tl-panel project-card">
+        <header className="project-card-head">
+          <span className="project-card-icon"><Users size={16}/></span>
+          <div><h3><bdi>{row.name}</bdi></h3><p><bdi>{row.slug}</bdi></p></div>
+        </header>
+        {row.description && <div className="project-card-meta">{row.description}</div>}
+        <dl className="project-card-stats">
+          <div><dt>{t('team_users')}</dt><dd>{users}</dd></div>
+          <div><dt>{t('projects')}</dt><dd>{projects}</dd></div>
+        </dl>
+        <footer className="project-card-foot">
+          <div><span className="project-card-meta">{t('team_role_team_admin')}</span>{manager}</div>
+          {edit}
+        </footer>
+      </article>
+    );
+    return <tr key={row.id}>
+      <td><strong><bdi>{row.name}</bdi></strong><small dir="ltr">{row.slug}</small></td>
+      <td>{manager}</td><td>{users}</td><td>{projects}</td>
+      <td>{row.description || '\u2014'}</td><td>{edit}</td>
+    </tr>;
+  });
+  if (teamView === 'grid') return <div className="projects-grid team-directory">{rows}</div>;
+  return <div className="tl-panel team-directory">
+    <table className="projects-table" aria-label={t('team_teams_title')}>
+      <thead><tr>
+        {['team_team_name', 'team_role_team_admin', 'team_users', 'projects', 'team_description'].map(key =>
+          <th scope="col" key={key}>{t(key)}</th>)}
+        <th scope="col" aria-label={t('team_edit_admin')}/>
+      </tr></thead>
+      <tbody>{rows}</tbody>
+    </table>
+  </div>;
+}
+
+function useDirectoryView(section, viewer) {
+  const key = 'taskloom.' + section + '.view.' + viewer;
+  const [view, setView] = useState(() => localStorage.getItem(key) === 'list' ? 'list' : 'grid');
+  return [view, mode => {
+    localStorage.setItem(key, mode);
+    setView(mode);
+  }];
+}
+
+function ViewToggle({label, view, onChange}) {
+  return <div className="projects-view-toggle" role="group" aria-label={label}>
+    {['grid', 'list'].map(mode => (
+      <button key={mode} type="button" className={view === mode ? 'active' : ''}
+        title={t('projects_view_' + mode)} aria-label={t('projects_view_' + mode)}
+        aria-pressed={view === mode} onClick={() => onChange(mode)}>
+        {mode === 'grid' ? <Grid2x2 size={15}/> : <List size={15}/>}
+      </button>
+    ))}
+  </div>;
+}
+
+function AdminDirectory({section, viewer, label, icon, hint, firstColumn, children}) {
+  const [view, changeView] = useDirectoryView(section, viewer);
+  const items = React.Children.toArray(children);
+  const rows = items.filter(item => item.type === AdminItemCard);
+  const fields = React.Children.toArray(rows[0]?.props.children);
+  const hasActions = rows.some(row => row.props.actions);
+  return <>
+    <div className="team-directory-head">
+      <h2>{icon}{label}{hint}</h2>
+      <ViewToggle label={label} view={view} onChange={changeView}/>
+    </div>
+    {!rows.length ? children : view === 'grid' ? <div className="team-admin-cards">{rows}</div> :
+      <div className="tl-panel admin-directory-table">
+        <table className="projects-table" aria-label={label}>
+          <thead><tr>
+            <th scope="col">{firstColumn}</th>
+            {fields.map(({key, props: field}) => <th scope="col" key={key}>
+              {field.label} {field.hint && <InfoHint label={field.label}>{field.hint}</InfoHint>}
+            </th>)}
+            {hasActions && <th scope="col">{t('table_header_actions')}</th>}
+          </tr></thead>
+          <tbody>{rows.map(({key, props: row}) => (
+            <tr key={key} className={row.active ? 'admin-selected-role' : undefined}>
+              <td><strong>{row.title}</strong>{row.subtitle && <small dir="ltr">{row.subtitle}</small>}</td>
+              {React.Children.map(row.children, field => <td>{field.props.children}</td>)}
+              {hasActions && <td><div className="team-admin-actions">{row.actions}</div></td>}
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>}
+  </>;
+}
+
+function AdminItemCard({ title, subtitle, actions, children, active }) {
   return (
-    <article className="team-admin-item">
+    <article className="team-admin-item" data-selected={active || undefined}>
       <div className="team-admin-item-head">
         <div className="team-admin-item-title">
           <strong>{title}</strong>
@@ -314,6 +422,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
   const [projects, setProjects] = useState([]);
   const [stages, setStages] = useState([]);
   const [permissions, setPermissions] = useState([]);
+  const viewer = session?.user?.id || 'admin';
+  const [teamView, setTeamView] = useDirectoryView('teams', viewer);
   const [teamsPending, setTeamsPending] = useState(true);
   const [loadedTeam, setLoadedTeam] = useState(null);
   const [usersPending, setUsersPending] = useState(true);
@@ -337,6 +447,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
     name: '', slug: '', description: '', owner_username: '', owner_display_name: '', owner_password: '',
   });
   const [creatingTeam, setCreatingTeam] = useState(false);
+  // An owner that already exists can be picked without a password; a new username needs one.
+  const existingOwner = adminUsers.some(u => u.username && u.username.toLowerCase() === newTeamForm.owner_username.trim().toLowerCase());
   const [managerEdit, setManagerEdit] = useState(null);
   const [managerForm, setManagerForm] = useState({ user_id: '', username: '', display_name: '', password: '', is_active: true });
   const [savingManager, setSavingManager] = useState(false);
@@ -403,7 +515,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
   }, [superAdmin, tab]);
 
   useEffect(() => {
-    if (!superAdmin || tab !== 'projects') return;
+    if (!superAdmin || !['projects', 'new-team'].includes(tab)) return;
     let active = true;
     setTabPending(true);
     authJson('/api/admin/project-teams').then(rows => { if (active) setProjectTeams(rows); })
@@ -454,6 +566,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
       if (superAdmin) {
         await Promise.all([
           refreshAdminUsers(),
+          authJson('/api/admin/project-teams').then(setProjectTeams),
           authJson('/api/sdlc/projects').then(setProjects).catch(() => {}),
         ]);
       } else if (teamId) {
@@ -485,9 +598,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
         name: '', slug: '', description: '', owner_username: '', owner_display_name: '', owner_password: '',
       });
       await refreshTeams(created.id);
-      if (created.owner) {
-        setAdminUsers(rows => [...rows.filter(user => user.id !== created.owner.id), created.owner]);
-      }
+      await refreshAdminUsers();
       setNotice(tf('team_team_created', created.name, created.owner?.username || ownerUsername));
     } catch (err) {
       setError(err.message);
@@ -813,30 +924,16 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <label>{t('team_description')}<textarea rows={2} value={newTeamForm.description} onChange={event => setNewTeamForm({ ...newTeamForm, description: event.target.value })} /></label>
             <label>{t('team_admin_username')}<input dir="ltr" autoComplete="off" value={newTeamForm.owner_username} onChange={event => setNewTeamForm({ ...newTeamForm, owner_username: event.target.value })} required /></label>
             <label>{t('team_admin_display_name')}<input value={newTeamForm.owner_display_name} onChange={event => setNewTeamForm({ ...newTeamForm, owner_display_name: event.target.value })} /></label>
-            <label>{t('team_admin_password')}<input dir="ltr" type="password" autoComplete="new-password" minLength={8} value={newTeamForm.owner_password} onChange={event => setNewTeamForm({ ...newTeamForm, owner_password: event.target.value })} required /></label>
+            <label>{t('team_admin_password')}<input dir="ltr" type="password" autoComplete="new-password" value={newTeamForm.owner_password} placeholder={existingOwner ? t('team_admin_password_optional') : ''} minLength={existingOwner ? undefined : 8} onChange={event => setNewTeamForm({ ...newTeamForm, owner_password: event.target.value })} required={!existingOwner} /></label>
             <button className="sdlc-btn sdlc-btn-primary" disabled={creatingTeam}>{creatingTeam ? t('team_creating') : t('team_create_team_and_admin')}</button>
           </form>
           <div className="team-admin-card">
-            <h2><Users size={17}/>{t('team_teams_title')}</h2>
-            <div className="team-admin-cards">
-              {teams.map(row => {
-                const owner = adminUsers.find(user => user.id === row.owner_user_id);
-                const ownerName = row.owner_display_name || row.owner_username
-                  || (owner ? (owner.display_name || owner.username) : '—');
-                const ownerUsername = row.owner_username || owner?.username || '';
-                return (
-                  <AdminItemCard key={row.id} title={row.name} subtitle={row.slug}
-                    actions={<button type="button" onClick={() => openManagerEdit(row)} title={t('team_edit_admin')} aria-label={tf('team_edit_admin_named', row.name)}><Pencil size={14}/></button>}>
-                    <AdminItemField label={t('team_role_team_admin')}>
-                      <strong>{ownerName}</strong>
-                      {ownerUsername ? <small dir="ltr">{ownerUsername}</small> : null}
-                    </AdminItemField>
-                    <AdminItemField label={t('team_description')} wide>{row.description || '—'}</AdminItemField>
-                  </AdminItemCard>
-                );
-              })}
-              {!teams.length && <p className="team-admin-empty">{t('team_no_teams_yet')}</p>}
+            <div className="team-directory-head">
+              <h2><Users size={17}/>{t('team_teams_title')}</h2>
+              <ViewToggle label={t('team_teams_title')} view={teamView} onChange={setTeamView}/>
             </div>
+            <TeamDirectory {...{teams, adminUsers, usersPending, projectTeams, teamView, openManagerEdit}}/>
+              {!teams.length && <p className="team-admin-empty">{t('team_no_teams_yet')}</p>}
           </div>
         </section>
       )}
@@ -861,8 +958,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <button className="sdlc-btn sdlc-btn-primary" disabled={!draftId || !newOwner}>{t('assign_chat')}</button>
           </form>}
           <div className="team-admin-card team-admin-wide">
-            <h2><UserRound size={17}/>{t('team_users_title')}<InfoHint className="team-admin-title-hint" label={t('team_users_title')}>{t('team_users_unique_note')}</InfoHint></h2>
-            <div className="team-admin-cards">
+            <AdminDirectory key="users" section="users" viewer={viewer} label={t('team_users_title')}
+              icon={<UserRound size={17}/>} firstColumn={t('team_user')} hint={<InfoHint className="team-admin-title-hint" label={t('team_users_title')}>{t('team_users_unique_note')}</InfoHint>}>
               {adminUsers.map(user => (
                 <AdminItemCard key={user.id} title={user.display_name || user.username} subtitle={user.username}
                   actions={
@@ -893,7 +990,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
                 </AdminItemCard>
               ))}
               {!adminUsers.length && <p className="team-admin-empty">{t('team_no_users_yet')}</p>}
-            </div>
+            </AdminDirectory>
           </div>
         </section>
       )}
@@ -923,8 +1020,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
           </form>
 
           <div className="team-admin-card">
-            <h2><Users size={17}/>{t('team_team_members_title')}</h2>
-            <div className="team-admin-cards">
+            <AdminDirectory key="members" section="members" viewer={viewer} label={t('team_team_members_title')}
+              icon={<Users size={17}/>} firstColumn={t('team_user')}>
               {members.map(member => (
                 <AdminItemCard key={member.user_id} title={member.display_name || member.username} subtitle={member.username}
                   actions={<>
@@ -941,7 +1038,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
                 </AdminItemCard>
               ))}
               {!members.length && <p className="team-admin-empty">{t('team_no_members_yet')}</p>}
-            </div>
+            </AdminDirectory>
           </div>
         </section>
       )}
@@ -955,18 +1052,22 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <button className="sdlc-btn sdlc-btn-primary" disabled={loading}><Plus size={15}/>{t('team_create_role')}</button>
           </form>
           <div className="team-admin-card">
-            <h2><KeyRound size={17}/>{t('team_team_roles_title')}</h2>
-            <div className="team-admin-role-list">
+            <AdminDirectory key="roles" section="roles" viewer={viewer} label={t('team_team_roles_title')}
+              icon={<KeyRound size={17}/>} firstColumn={t('team_role_name')}>
               {roles.map(role => (
-                <div key={role.id} className={`team-admin-role-row ${selectedRoleId === role.id ? 'active' : ''}`}>
-                  <button type="button" className="team-admin-role-pick" onClick={() => setSelectedRoleId(role.id)}>
-                    <span><strong>{role.name}</strong><small>{role.is_system ? t('team_system') : tf('team_permissions_count', role.permissions?.length || 0)}</small></span>
-                    {role.is_system && <ShieldCheck size={15}/>}
-                  </button>
-                  {!role.is_system && <button type="button" className="team-admin-icon-danger" onClick={() => deleteRole(role)} aria-label={tf('team_delete_named', role.name)}><Trash2 size={14}/></button>}
-                </div>
+                <AdminItemCard key={role.id} active={selectedRoleId === role.id}
+                  title={<button type="button" className="tl-link admin-role-select" aria-pressed={selectedRoleId === role.id}
+                    onClick={() => setSelectedRoleId(role.id)}>
+                    {role.is_system && <ShieldCheck size={15}/>}{role.name}
+                  </button>}
+                  actions={!role.is_system && <button type="button" className="team-admin-icon-danger" onClick={() => deleteRole(role)} aria-label={tf('team_delete_named', role.name)}><Trash2 size={14}/></button>}>
+                  <AdminItemField label={t('team_type')} wide>
+                    {role.is_system ? t('team_system') : tf('team_permissions_count', role.permissions?.length || 0)}
+                  </AdminItemField>
+                  <AdminItemField label={t('team_description')} wide>{role.description || '—'}</AdminItemField>
+                </AdminItemCard>
               ))}
-            </div>
+            </AdminDirectory>
           </div>
           <div className="team-admin-card team-admin-wide">
             <h2><ShieldCheck size={17}/>{t('team_permissions_of')} {selectedRole ? selectedRole.name : t('team_role')}{selectedRole?.is_system && <InfoHint label={t('team_system')}>{t('team_system_role_readonly')}</InfoHint>}</h2>
@@ -1004,8 +1105,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <button className="sdlc-btn sdlc-btn-primary" disabled={loading}><Plus size={15}/>{t('team_add_scope')}</button>
           </form>
           <div className="team-admin-card">
-            <h2><Link2 size={17}/>{t('team_current_scopes')}</h2>
-            <div className="team-admin-cards">
+            <AdminDirectory key="scopes" section="scopes" viewer={viewer} label={t('team_current_scopes')}
+              icon={<Link2 size={17}/>} firstColumn={t('team_user')}>
               {assignments.map(assignment => (
                 <AdminItemCard key={assignment.id} title={assignment.display_name || assignment.username} subtitle={assignment.username}
                   actions={<button type="button" onClick={() => deleteAssignment(assignment)} title={t('delete')}><Trash2 size={14}/></button>}>
@@ -1021,7 +1122,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
                 </AdminItemCard>
               ))}
               {!assignments.length && <p className="team-admin-empty">{t('team_no_scopes_yet')}</p>}
-            </div>
+            </AdminDirectory>
           </div>
         </section>
       )}
@@ -1043,8 +1144,8 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
               <button className="sdlc-btn sdlc-btn-primary" disabled={!teamId || !projectToLink}>{t('team_connect_to_team')}</button>
             </form>}
           <div className="team-admin-card team-admin-wide">
-            <h2><Folder size={17}/>{t('team_system_projects')}</h2>
-            <div className="team-admin-cards">
+            <AdminDirectory key="system-projects" section="system-projects" viewer={viewer} label={t('team_system_projects')}
+              icon={<Folder size={17}/>} firstColumn={t('project')}>
               {projects.map(project => (
                 <AdminItemCard key={project.id} title={project.name || project.id} subtitle={project.id}>
                   <AdminItemField label={t('team_team')}>
@@ -1053,7 +1154,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
                 </AdminItemCard>
               ))}
               {!projects.length && <p className="team-admin-empty">{t('team_no_projects_yet')}</p>}
-            </div>
+            </AdminDirectory>
           </div>
         </section>
       )}
@@ -1066,14 +1167,14 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <button className="sdlc-btn sdlc-btn-primary" disabled={!projectToLink || loading}><Link2 size={15}/>{t('team_connect_to_team')}</button>
           </form>}
           <div className="team-admin-card">
-            <h2><Folder size={17}/>{t('team_team_projects')}</h2>
-            <div className="team-admin-cards">
+            <AdminDirectory key="team-projects" section="team-projects" viewer={viewer} label={t('team_team_projects')}
+              icon={<Folder size={17}/>} firstColumn={t('project')}>
               {linkedProjects.map(link => (
                 <AdminItemCard key={link.project_id} title={projects.find(project => project.id === link.project_id)?.name || link.project_id} subtitle={link.project_id}
                   actions={<button type="button" onClick={() => unlinkProject(link)} title={t('team_disconnect')}><Trash2 size={14}/></button>} />
               ))}
               {!linkedProjects.length && <p className="team-admin-empty">{t('team_no_projects_connected')}</p>}
-            </div>
+            </AdminDirectory>
           </div>
         </section>
       )}

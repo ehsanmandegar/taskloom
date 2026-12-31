@@ -1,4 +1,4 @@
-import { Tabs } from '@radix-ui/themes';
+﻿import { Tabs } from '@radix-ui/themes';
 import AgentChanges from './agent_changes.jsx';
 import Skeleton from './skeleton.jsx';
 import { usePreparation, RunInput } from './preparation_console.jsx';
@@ -29,6 +29,8 @@ import { loadSharedStages } from './workflow_stages.jsx';
 import { workflowFlow } from './workflow_flow.js';
 import WorkflowFlow from './workflow_flow.jsx';
 import SDLCPipelineView from './sdlc_pipeline_view.jsx';
+import StageRail from './stage_rail.jsx';
+import { useToast } from './ui_kit.jsx';
 import { ProjectStageReviews, ReviewDirectory, ReviewQueue, StageReviewDecision } from './stage_reviews.jsx';
 import { DEFAULT_STAGE_CATALOG, FIXED_STAGES, enabledStages, canSplitTask, needsFinalPolicy, toggleDraftStage, addProjectStage, moveProjectStage, projectCatalog, selectedStageAgent, PIPELINE_COLUMNS, pipelineColumn, pipelineRows, pipelineStages, pipelineStatus, pipelineTaskStage } from './workflow_stages.js';
 
@@ -93,8 +95,9 @@ function StageComments({ task, busy, label, fa, stages, submit }) {
   </section>;
 }
 
-export default function SDLCDashboard({session, refreshSession}) {
+export default function SDLCDashboard({session, refreshSession, initialProject = '', initialTab = '', focusTask = '', onFocusTaskDone}) {
   const { t, direction, language } = useTranslation();
+  const toast = useToast();
   const superAdmin = isSuperAdmin(session);
   const teamAdmin = isTeamAdmin(session) && !superAdmin;
 
@@ -139,7 +142,12 @@ export default function SDLCDashboard({session, refreshSession}) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [projectNotice, setProjectNotice] = useState('');
-  const [activeTab, setActiveTab] = useState('pipeline');
+  const [activeTab, setActiveTab] = useState(initialTab || 'pipeline');
+  useEffect(() => {
+    if (initialProject) setSelectedProject(initialProject);
+    if (initialTab) setActiveTab(initialTab);
+  }, [initialProject, initialTab]);
+
   // Per-stage visible task (by task id) in the pipeline view; index is derived so polling/filtering cannot make it jump.
   const [stageCursor, setStageCursor] = useState({});
   // "Report a problem" box in the task dialog (M3-A): the human's opinion that goes back to the analyst.
@@ -148,7 +156,7 @@ export default function SDLCDashboard({session, refreshSession}) {
   const [taskError, setTaskError] = useState('');
   const [gitNotice, setGitNotice] = useState('');
   const [gitRepoPath, setGitRepoPath] = useState('');
-  const [selectedProject, setSelectedProject] = useState('');
+  const [selectedProject, setSelectedProject] = useState(initialProject || '');
   const statusDefinitions = getSdlcStages();
   const stageCatalog = projectCatalog(sharedCatalog, projects.find(row => row.id === selectedProject));
   const sdlcStages = pipelineStages(statusDefinitions, projects, selectedProject, stageCatalog, tasks);
@@ -840,6 +848,16 @@ export default function SDLCDashboard({session, refreshSession}) {
     }
   };
 
+  // A notification click asks for one task's detail modal; open it once the task list has loaded.
+  // handleViewTask is declared above this effect on purpose (it is a const arrow).
+  useEffect(() => {
+    if (!focusTask || !Array.isArray(tasks) || tasks.length === 0) return;
+    const match = tasks.find(task => task.base_task?.task_id === focusTask);
+    if (!match) return;
+    handleViewTask(match);
+    onFocusTaskDone?.();
+  }, [focusTask, tasks]);
+
   // Handle create task from project
   const handleCreateTaskFromProject = (project) => {
     if (!taskProjects.includes(project)) return;
@@ -915,7 +933,9 @@ export default function SDLCDashboard({session, refreshSession}) {
 
         <div className="sdlc-stage-tasks">
           {[currentTask].map(task => (
-              <button type="button" key={task.base_task.id} className="sdlc-pipeline-task" onClick={() => handleViewTask(task)}>
+              <button type="button" key={task.base_task.id} className="sdlc-pipeline-task" draggable
+                onDragStart={event => { event.dataTransfer.setData('text/task-id', task.base_task.task_id); event.dataTransfer.effectAllowed = 'move'; }}
+                onClick={() => handleViewTask(task)}>
                 <span className="sdlc-task-header">
                   <span className="sdlc-task-id">{task.base_task.task_id}</span>
                   <span className={`sdlc-priority-dot sdlc-priority-${task.priority || 'medium'}`} title={task.priority}></span>
@@ -1290,6 +1310,7 @@ export default function SDLCDashboard({session, refreshSession}) {
             </div>
             {projectFilter}
           </div>
+          <StageRail rows={rows} catalog={stageCatalog} onPick={stage => setSelectedStage(current => current === stage ? '' : stage)} onDropTask={async (taskId, stage) => { const ok = await handleTransition(taskId, stage); if (ok) toast.success(t('dnd_moved')); else toast.error(t('dnd_failed')); }} />
           <SDLCPipelineView rows={rows} catalog={stageCatalog} renderGroup={renderPipelineGroup} />
         </div>
       )}

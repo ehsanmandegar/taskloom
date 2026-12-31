@@ -51,8 +51,9 @@ export const taskDiscoveryApi = {
     return read(response, t('create_task_err_load_combos'));
   },
 
-  async jiraStatus() {
-    return read(await fetch(`${API}/api/integrations/jira`, { headers: authHeaders() }), t('create_task_err_jira_connection_read'));
+  async jiraStatus(verify = false) {
+    const query = verify ? '?verify=true' : '';
+    return read(await fetch(`${API}/api/integrations/jira${query}`, { headers: authHeaders() }), t('create_task_err_jira_connection_read'));
   },
 
   async connectJira({ url, auth_mode, username, secret }) {
@@ -185,9 +186,12 @@ export const taskDiscoveryApi = {
     );
   },
 
-  async approve(sessionId, splitTask = false) {
+  async approve(sessionId, options = {}) {
+    const body = typeof options === 'boolean'
+      ? { split_task: options }
+      : { split_task: false, ...(options || {}) };
     return read(
-      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/approve`, json('POST', { split_task: splitTask })),
+      await fetch(`${API}/api/task-discovery/sessions/${sessionId}/approve`, json('POST', body)),
       t('create_task_err_create_issue'),
     );
   },

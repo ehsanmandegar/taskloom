@@ -384,6 +384,26 @@ _SCHEMA_STATEMENTS = [
     )""",
     """CREATE INDEX IF NOT EXISTS conversation_drafts_history
        ON conversation_drafts (kind, owner_id, project_id, updated_at DESC)""",
+    """CREATE TABLE IF NOT EXISTS notifications (
+        id uuid PRIMARY KEY,
+        user_id uuid NOT NULL REFERENCES app_users(id) ON DELETE CASCADE,
+        kind varchar(40) NOT NULL,
+        tone varchar(20) NOT NULL DEFAULT 'info',
+        title varchar(500) NOT NULL DEFAULT '',
+        body varchar(200) NOT NULL DEFAULT '',
+        task_id varchar(200) NOT NULL DEFAULT '',
+        project_id varchar(100) NOT NULL DEFAULT '',
+        view varchar(40) NOT NULL DEFAULT 'sdlc',
+        stage varchar(50) NOT NULL DEFAULT '',
+        created_at timestamptz NOT NULL DEFAULT now(),
+        read_at timestamptz,
+        deleted_at timestamptz)""",
+    "ALTER TABLE notifications ADD COLUMN IF NOT EXISTS stage varchar(50) NOT NULL DEFAULT ''",
+    "DROP INDEX IF EXISTS notifications_dedup",
+    """CREATE UNIQUE INDEX IF NOT EXISTS notifications_dedup_active
+       ON notifications (user_id, task_id, kind) WHERE deleted_at IS NULL""",
+    """CREATE INDEX IF NOT EXISTS notifications_user_idx
+       ON notifications (user_id, created_at DESC)""",
 ]
 
 

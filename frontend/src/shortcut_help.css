@@ -1,0 +1,6 @@
+﻿.sh-backdrop { position: fixed; inset: 0; z-index: 150; display: grid; place-items: center; background: color-mix(in srgb, var(--gray-12) 32%, transparent); backdrop-filter: blur(2px); }
+.sh-dialog { width: min(420px, 92vw); border: 1px solid var(--tl-border-strong); border-radius: var(--tl-radius-lg); background: var(--tl-surface-raised); box-shadow: var(--tl-shadow-lg); overflow: hidden; animation: tl-pop-in var(--tl-dur-fast) var(--tl-ease); }
+.sh-head { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid var(--tl-border); }
+.sh-title { display: inline-flex; align-items: center; gap: 8px; color: var(--tl-text); font: 600 var(--tl-fs-md)/1.4 var(--tl-font); }
+.sh-list { list-style: none; margin: 0; padding: 8px 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+.sh-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--tl-text-muted); font-size: var(--tl-fs-md); }

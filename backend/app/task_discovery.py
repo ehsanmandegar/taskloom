@@ -161,6 +161,7 @@ class TaskDiscoverySession(BaseModel):
     jira_issue: DiscoveryJiraIssue | None = None
     jira_project_key: str = ""
     jira_issue_type: str = "Task"
+    jira_prompt_target: Literal["description", "comment"] = "description"
     jira_synced: bool = False
     runner: str = ""
     provider: str = ""
@@ -706,6 +707,14 @@ class TaskDiscoveryService:
     def jira_status(self) -> dict:
         return jira_integration.status(self._jira_secrets)
 
+    async def jira_status_verified(self) -> dict:
+        return await jira_integration.verify(self._jira_secrets)
+
+    def _jira_auth_failed(self, exc: Exception) -> None:
+        """Stop reporting a connection as connected once Jira rejects its credential."""
+        if isinstance(exc, jira_integration.JiraError) and exc.status in (301, 302, 303, 307, 401):
+            jira_integration.mark_invalid(self._jira_secrets, str(exc))
+
     async def save_jira_connection(self, url: str, username: str = "", secret: str = "", auth_mode: str = "auto") -> dict:
         return await jira_integration.save_connection(self._jira_secrets, url, username, secret, auth_mode)
 
@@ -714,7 +723,11 @@ class TaskDiscoveryService:
 
     async def jira_projects(self, search: str = "") -> list[dict]:
         base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
-        rows = await jira_integration.list_projects(base, username, secret, auth_mode=auth_mode)
+        try:
+            rows = await jira_integration.list_projects(base, username, secret, auth_mode=auth_mode)
+        except jira_integration.JiraError as exc:
+            self._jira_auth_failed(exc)
+            raise
         text = search.strip().lower()
         if text:
             rows = [row for row in rows if text in row["key"].lower() or text in row["name"].lower()]
@@ -722,15 +735,27 @@ class TaskDiscoveryService:
 
     async def jira_issue_types(self, project_key: str) -> list[dict]:
         base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
-        return await jira_integration.list_issue_types(base, username, secret, project_key, auth_mode=auth_mode)
+        try:
+            return await jira_integration.list_issue_types(base, username, secret, project_key, auth_mode=auth_mode)
+        except jira_integration.JiraError as exc:
+            self._jira_auth_failed(exc)
+            raise
 
     async def jira_search(self, query: str = "", jql: str = "", start_at: int = 0, max_results: int = 25) -> dict:
         base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
-        return await jira_integration.search(base, username, secret, query, jql, start_at, max_results, auth_mode=auth_mode)
+        try:
+            return await jira_integration.search(base, username, secret, query, jql, start_at, max_results, auth_mode=auth_mode)
+        except jira_integration.JiraError as exc:
+            self._jira_auth_failed(exc)
+            raise
 
     async def jira_issue(self, key: str) -> dict:
         base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
-        return await jira_integration.get_issue(base, username, secret, key, auth_mode=auth_mode)
+        try:
+            return await jira_integration.get_issue(base, username, secret, key, auth_mode=auth_mode)
+        except jira_integration.JiraError as exc:
+            self._jira_auth_failed(exc)
+            raise
 
     async def select_jira_issue(self, session_id: str, key: str) -> TaskDiscoverySession:
         async with self._lock(session_id):
@@ -1023,47 +1048,75 @@ class TaskDiscoveryService:
         return session
 
     # ---------- Jira + pipeline hand-off ----------
-    async def _sync_jira(self, session: TaskDiscoverySession) -> DiscoveryJiraIssue:
+    async def _sync_jira(self, session: TaskDiscoverySession,
+                         prompt_target: Literal["description", "comment"] = "description"
+                         ) -> DiscoveryJiraIssue:
         if session.jira_synced and session.jira_issue:
             return session.jira_issue
         base, username, secret, auth_mode = jira_integration.credentials(self._jira_secrets)
         if session.jira.url and session.jira.url != base:
             raise DiscoveryError("The Jira server has changed. Select the issue or project again.")
+        comment = ""
         if session.jira_mode == JiraMode.existing:
             if not session.jira_issue:
                 raise DiscoveryConflict("Choose an existing Jira issue first.")
-            row = await jira_integration.update_issue(
-                base, username, secret, session.jira_issue.key, session.draft.title, session.draft.final_text,
-                auth_mode=auth_mode,
-            )
+            description = session.draft.final_text if prompt_target == "description" else session.jira_issue.description
+            try:
+                row = await jira_integration.update_issue(
+                    base, username, secret, session.jira_issue.key, session.draft.title, description,
+                    auth_mode=auth_mode,
+                )
+            except jira_integration.JiraError as exc:
+                self._jira_auth_failed(exc)
+                raise
+            if prompt_target == "comment":
+                comment = session.draft.final_text
         elif session.jira_mode == JiraMode.new:
             if not session.jira_project_key:
                 raise DiscoveryConflict("Choose the Jira project for the new issue first.")
-            row = await jira_integration.create_issue(
-                base,
-                username,
-                secret,
-                session.jira_project_key,
-                session.draft.title,
-                session.draft.final_text,
-                session.jira_issue_type,
-                auth_mode=auth_mode,
-            )
+            description = session.draft.final_text if prompt_target == "description" else ""
+            try:
+                row = await jira_integration.create_issue(
+                    base,
+                    username,
+                    secret,
+                    session.jira_project_key,
+                    session.draft.title,
+                    description,
+                    session.jira_issue_type,
+                    auth_mode=auth_mode,
+                )
+            except jira_integration.JiraError as exc:
+                self._jira_auth_failed(exc)
+                raise
+            if prompt_target == "comment":
+                comment = session.draft.final_text
         else:
             raise DiscoveryConflict("Choose whether the task already exists in Jira.")
         issue = DiscoveryJiraIssue(**row)
+        if comment:
+            try:
+                await jira_integration.add_comment(self._jira_secrets, issue.key, issue.url, comment)
+            except jira_integration.JiraError as exc:
+                self._jira_auth_failed(exc)
+                raise
         session.jira_issue = issue
         session.jira_synced = True
         self._save(session)
         return issue
 
-    async def approve(self, session_id: str, *, split_task: bool = False) -> TaskDiscoverySession:
+    async def approve(self, session_id: str, *, split_task: bool = False,
+                      jira_prompt_target: str = "", create_jira_issue: bool = False,
+                      jira_project_key: str = "", jira_issue_type: str = "") -> TaskDiscoverySession:
         async with self._lock(session_id):
             session = self.load(session_id)
             if session.pipeline_task_id and session.status == DiscoveryStatus.completed:
                 return session
             if not session.draft.title.strip() or len(session.draft.final_text.strip()) < 10:
                 raise DiscoveryConflict("Generate or enter the final task text first.")
+            target = (jira_prompt_target or session.jira_prompt_target or "description").strip().lower()
+            if target not in ("description", "comment"):
+                raise DiscoveryConflict("Choose whether the final prompt goes to the Jira description or a comment.")
             project = self._project(session.project_id)
             stages = self.task_manager.enabled_stages(project)
             if not stages:
@@ -1074,10 +1127,19 @@ class TaskDiscoveryService:
                         self.task_manager.validate_split(project)
                     except ValueError as exc:
                         raise DiscoveryConflict(str(exc)) from exc
+                if session.jira_mode == JiraMode.skip and create_jira_issue:
+                    key = (jira_project_key or "").strip().upper()
+                    if not key:
+                        raise DiscoveryConflict("Choose the Jira project for the new issue first.")
+                    session.jira_mode = JiraMode.new
+                    session.jira_project_key = key
+                    session.jira_issue_type = (jira_issue_type or "").strip() or "Task"
+                    session.jira_synced = False
+                session.jira_prompt_target = target
                 tags = [f"discovery:{session.id}"]
                 jira_issue_id = jira_issue_key = jira_issue_url = ""
                 if session.jira_mode != JiraMode.skip:
-                    issue = await self._sync_jira(session)
+                    issue = await self._sync_jira(session, target)
                     tags.insert(0, f"jira:{issue.key}")
                     jira_issue_id, jira_issue_key, jira_issue_url = issue.id, issue.key, issue.url
                 sdlc_task_id = self.task_manager.next_task_id("SDLC")

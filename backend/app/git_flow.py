@@ -197,7 +197,7 @@ class GitRepo:
     async def fetch(self) -> None:
         """Fetch the latest remote references; two attempts so a transient network error is not fatal.
         With an origin a failed fetch is an error: working from stale references would be silent staleness.
-        Exception: when the sandbox branch already exists locally, a failed fetch is a warning only —
+        Exception: when the sandbox branch already exists locally, a failed fetch is a warning only Ã¢â‚¬â€
         the task branch can still be created from the local sandbox (offline / no-network machines)."""
         if not await self.has_origin():
             return
@@ -240,10 +240,16 @@ async def repo_root(path: Path) -> Path | None:
 # ------------------------------------------------------------------------------------------- locking
 
 _active_operations: dict[str, str] = {}
+_active_locks: dict[str, tuple[FileLock, object]] = {}
+
+
+def repo_lock(root: Path, operation: str):
+    """Acquire the exclusive Git lock for one repository (helper for `_repo_lock_cm`)."""
+    return _repo_lock_cm(root, operation)
 
 
 @asynccontextmanager
-async def repo_lock(root: Path, operation: str):
+async def _repo_lock_cm(root: Path, operation: str):
     """Exclusive, non-waiting lock for mutating Git operations on a repository (all of its worktrees).
 
     The lock file lives in the common git dir, so it is shared by every worktree and every Taskloom
@@ -260,12 +266,26 @@ async def repo_lock(root: Path, operation: str):
         raise GitBusyError("Another Git operation" + (f" ({running})" if running else "") +
                            " is already running on this repository; try again when it has finished")
     _active_operations[key] = operation
+    owner = asyncio.current_task()
+    _active_locks[key] = (lock, owner)
     try:
         yield
     finally:
+        _active_locks.pop(key, None)
         _active_operations.pop(key, None)
         lock.release()
 
+
+def release_repo_locks_for_task(task) -> int:
+    """Release Git locks owned by `task` (called on worker shutdown before the loop dies)."""
+    released = 0
+    for key, (lock, owner) in list(_active_locks.items()):
+        if owner is task:
+            _active_locks.pop(key, None)
+            _active_operations.pop(key, None)
+            lock.release()
+            released += 1
+    return released
 
 # ------------------------------------------------------------------------------------------ worktrees
 
@@ -449,7 +469,7 @@ async def merge_stage_into_integration(repo: GitRepo, task_id: str, stage: str) 
     """Merge a completed stage branch into the task's integration branch (monorepo workflow).
     
     Merge order determines how conflicts appear. Caller is responsible for invoking stages
-    in a sensible order (e.g., analysis → backend → frontend → qa).
+    in a sensible order (e.g., analysis Ã¢â€ â€™ backend Ã¢â€ â€™ frontend Ã¢â€ â€™ qa).
     
     Conflicts abort the merge and leave the integration branch as it was.
     Push failures roll back the local merge.

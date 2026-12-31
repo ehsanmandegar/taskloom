@@ -2647,6 +2647,13 @@ class SDLCTaskManager:
 
                 await self.update_task(task_id, mark_failed)
         finally:
+            # Always release any Git locks this worker still holds, even if the loop is
+            # being torn down while the coroutine is suspended inside repo_lock.
+            try:
+                from .git_flow import release_repo_locks_for_task
+                release_repo_locks_for_task(asyncio.current_task())
+            except Exception:
+                pass
             if self.live_states.get(task_id) is task.base_task:
                 self.live_states.pop(task_id, None)
 

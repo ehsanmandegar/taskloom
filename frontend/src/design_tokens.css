@@ -1,0 +1,108 @@
+﻿/* ==========================================================================
+   TaskLoom Design System — tokens
+   Single source of truth for the TaskLoom visual language.
+   Colours derive from Radix Themes (var(--accent-*) is pinned to orange),
+   so Light/Dark and RTL work without per-theme overrides.
+   ========================================================================== */
+
+.radix-themes {
+  /* ---- Brand ---- */
+  --tl-brand: var(--accent-9);
+  --tl-brand-soft: var(--accent-3);
+  --tl-brand-soft-strong: var(--accent-4);
+  --tl-brand-ink: var(--accent-11);
+  --tl-brand-contrast: var(--accent-contrast);
+
+  /* ---- Surfaces ---- */
+  --tl-surface-app: var(--gray-1);
+  --tl-surface: var(--gray-2);
+  --tl-surface-raised: var(--color-panel-solid);
+  --tl-surface-sunken: var(--gray-3);
+  --tl-surface-hover: var(--gray-3);
+  --tl-surface-active: var(--gray-4);
+
+  /* ---- Text ---- */
+  --tl-text: var(--gray-12);
+  --tl-text-muted: var(--gray-11);
+  --tl-text-faint: var(--gray-10);
+  --tl-text-inverse: var(--gray-1);
+
+  /* ---- Borders ---- */
+  --tl-border: var(--gray-5);
+  --tl-border-strong: var(--gray-7);
+  --tl-border-brand: var(--accent-6);
+
+  /* ---- Radii ---- */
+  --tl-radius-xs: 6px;
+  --tl-radius-sm: 8px;
+  --tl-radius-md: 10px;
+  --tl-radius-lg: 14px;
+  --tl-radius-xl: 18px;
+  --tl-radius-full: 999px;
+
+  /* ---- Spacing scale ---- */
+  --tl-space-1: 4px;
+  --tl-space-2: 8px;
+  --tl-space-3: 12px;
+  --tl-space-4: 16px;
+  --tl-space-5: 20px;
+  --tl-space-6: 24px;
+  --tl-space-8: 32px;
+  --tl-space-10: 40px;
+
+  /* ---- Shadows (very subtle) ---- */
+  --tl-shadow-xs: 0 1px 2px rgba(16, 24, 20, 0.05);
+  --tl-shadow-sm: 0 2px 8px rgba(16, 24, 20, 0.06);
+  --tl-shadow-md: 0 8px 24px rgba(16, 24, 20, 0.08);
+  --tl-shadow-lg: 0 18px 48px rgba(16, 24, 20, 0.12);
+
+  /* ---- Type ---- */
+  --tl-font: Vazirmatn, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --tl-font-mono: "Cascadia Code", Consolas, "SF Mono", ui-monospace, monospace;
+  --tl-fs-xs: 11px;
+  --tl-fs-sm: 12px;
+  --tl-fs-md: 13px;
+  --tl-fs-lg: 15px;
+  --tl-fs-xl: 20px;
+  --tl-fs-2xl: 26px;
+
+  /* ---- Status ---- */
+  --tl-status-success: var(--green-9);
+  --tl-status-success-soft: var(--green-3);
+  --tl-status-success-ink: var(--green-11);
+  --tl-status-warning: var(--amber-9);
+  --tl-status-warning-soft: var(--amber-3);
+  --tl-status-warning-ink: var(--amber-11);
+  --tl-status-danger: var(--red-9);
+  --tl-status-danger-soft: var(--red-3);
+  --tl-status-danger-ink: var(--red-11);
+  --tl-status-info: var(--blue-9);
+  --tl-status-info-soft: var(--blue-3);
+  --tl-status-info-ink: var(--blue-11);
+  --tl-status-idle: var(--gray-9);
+  --tl-status-idle-soft: var(--gray-3);
+  --tl-status-idle-ink: var(--gray-11);
+
+  /* ---- Motion ---- */
+  --tl-ease: cubic-bezier(0.2, 0.6, 0.2, 1);
+  --tl-dur-fast: 120ms;
+  --tl-dur-base: 180ms;
+
+  /* ---- Frame ---- */
+  --tl-sidebar-width: 236px;
+  --tl-sidebar-width-collapsed: 60px;
+  --tl-topbar-height: 56px;
+}
+
+/* Compact the sidebar footprint once collapsed. */
+.taskloom-browser {
+  --tl-sidebar-width: var(--admin-menu-width, 236px);
+}
+
+/* ---- Status tone helpers (used by StatusDot / Badge) ---- */
+.tl-tone-success { --tl-tone: var(--tl-status-success); --tl-tone-soft: var(--tl-status-success-soft); --tl-tone-ink: var(--tl-status-success-ink); }
+.tl-tone-warning { --tl-tone: var(--tl-status-warning); --tl-tone-soft: var(--tl-status-warning-soft); --tl-tone-ink: var(--tl-status-warning-ink); }
+.tl-tone-danger  { --tl-tone: var(--tl-status-danger);  --tl-tone-soft: var(--tl-status-danger-soft);  --tl-tone-ink: var(--tl-status-danger-ink); }
+.tl-tone-info    { --tl-tone: var(--tl-status-info);    --tl-tone-soft: var(--tl-status-info-soft);    --tl-tone-ink: var(--tl-status-info-ink); }
+.tl-tone-brand   { --tl-tone: var(--tl-brand);          --tl-tone-soft: var(--tl-brand-soft);          --tl-tone-ink: var(--tl-brand-ink); }
+.tl-tone-idle    { --tl-tone: var(--tl-status-idle);    --tl-tone-soft: var(--tl-status-idle-soft);    --tl-tone-ink: var(--tl-status-idle-ink); }

@@ -1,12 +1,12 @@
-import MyProfile from './personal_git.jsx';
+﻿import MyProfile from './personal_git.jsx';
 import Skeleton from './skeleton.jsx';
 import {connectLive} from './live.js';
 import {useLive} from './use_live.jsx';
-import React, {useEffect, useRef, useState} from 'react';
+import React, {useEffect, useMemo, useRef, useState} from 'react';
 import ConversationHistory from './conversation_history.jsx';
 import { UiTag } from './ui_tag';
 import {createRoot} from 'react-dom/client';
-import {Bot, GitBranch, GitPullRequest, Play, CheckCircle2, XCircle, FileCode2, Code2, Eye, Terminal, GitCommit, Upload, Sparkles, Moon, Sun, Save, Trash2, MessageCircle, Send, Square, Bell, Copy, Plus, X, Folder, FolderOpen, File, ChevronLeft, RefreshCw, Menu, LayoutDashboard, ClipboardList, Users, BarChart3, ShieldCheck, LogOut, UserRound} from 'lucide-react';
+import {Activity, Bell, Search, Settings, Palette, Bot, GitBranch, GitPullRequest, Play, CheckCircle2, XCircle, FileCode2, Code2, Eye, Terminal, GitCommit, Upload, Sparkles, Moon, Sun, Save, Trash2, MessageCircle, Send, Square, Copy, Plus, X, Folder, FolderOpen, File, ChevronLeft, RefreshCw, Menu, LayoutDashboard, ClipboardList, Users, BarChart3, ShieldCheck, LogOut, UserRound} from 'lucide-react';
 import '@fontsource/vazirmatn/400.css';
 import '@fontsource/vazirmatn/500.css';
 import '@fontsource/vazirmatn/600.css';
@@ -34,6 +34,11 @@ import {GitMerge, Package} from 'lucide-react';
 import {KeyRound, Link2} from 'lucide-react';
 import {storedAdminHeaders} from './releases.js';
 import SDLCDashboard from './sdlc_dashboard.jsx';
+import NotificationsBell from './notifications.jsx';
+import ExecutionsPage from './executions.jsx';
+import ProjectsPage from './projects.jsx';
+import SettingsPage from './settings.jsx';
+import ShortcutHelp from './shortcut_help.jsx';
 import CreateTaskPage from './create_task.jsx';
 import TeamAdminPanel, {AdminLoginModal} from './team_admin.jsx';
 import {authHeaders, authJson, clearSession, hasAnyPermission, isSuperAdmin, isTeamAdmin, loadSession, revokeSession, saveSession} from './auth.js';
@@ -41,6 +46,11 @@ import {authHeaders, authJson, clearSession, hasAnyPermission, isSuperAdmin, isT
 import './responsive.css';
 import './controls.css';
 import './task_detail.css';
+import './design_tokens.css';
+import './ui_kit.css';
+import './shell.css';
+import './pages.css';
+import {Badge, Kbd, SectionLabel, StatusDot, ToastProvider, Tooltip} from './ui_kit.jsx';
 
 // Initialize language on app load
 initializeLanguage();
@@ -382,16 +392,14 @@ function App(){
   const adminArea=superAdmin?t('team_area_system'):t('team_area_team');
   const workspaceArea=t('workspace_label');
   const activePanelTab=panelTabs.find(([tabId])=>tabId===adminTab);
-  const viewTitles={overview:t('overview'),tasks:t('tasks'),'create-task':t('create_task'),roles:t('roles'),sdlc:t('sdlc_platform'),releases:t('release_management')};
+  const viewTitles={overview:t('overview'),tasks:t('tasks'),'create-task':t('create_task'),roles:t('roles'),sdlc:t('sdlc_platform'),releases:t('release_management'),executions:t('exec_nav'),projects:t('projects'),settings:t('settings_nav')};
   const inAdminPanel=view==='team-admin';
   const breadcrumbArea=inAdminPanel?adminArea:(superAdmin?adminArea:workspaceArea);
   const breadcrumbPage=inAdminPanel?(activePanelTab?activePanelTab[1]:adminArea):(viewTitles[view]||t('sdlc_platform'));
-  const sdlcMenu=superAdmin?[['roles',t('sdlc_roles_heading'),Users]]:[['overview',t('overview'),LayoutDashboard],['tasks',t('nav_task_stack'),ClipboardList],...(hasAnyPermission(session,'sdlc.view')?[['create-task',t('create_task'),MessageCircle]]:[]),...(teamAdmin?[['roles',t('sdlc_roles_heading'),Users]]:[]),['sdlc',t('sdlc_platform'),BarChart3],...(hasAnyPermission(session,'release.manage')?[['releases',t('release_management'),Package]]:[])];
-  const [accentColor,setAccentColor]=useState(()=>localStorage.getItem('taskloom-accent-color')||'orange');
-  useEffect(()=>{localStorage.setItem('taskloom-accent-color',accentColor)},[accentColor]);
+  const sdlcMenu=superAdmin?[['roles',t('sdlc_roles_heading'),Users]]:[['overview',t('overview'),LayoutDashboard],['projects',t('projects'),Folder],['tasks',t('nav_task_stack'),ClipboardList],...(hasAnyPermission(session,'sdlc.view')?[['create-task',t('create_task'),MessageCircle]]:[]),...(teamAdmin?[['roles',t('sdlc_roles_heading'),Users]]:[]),['sdlc',t('sdlc_platform'),BarChart3],['executions',t('exec_nav'),Activity],...(hasAnyPermission(session,'release.manage')?[['releases',t('release_management'),Package]]:[])];
   useEffect(()=>{if(superAdmin)setAdminTab(current=>['new-team','users','projects'].includes(current)?current:'new-team');else if(teamAdmin)setAdminTab(current=>['members','roles','assignments','projects'].includes(current)?current:'members')},[session?.token,session?.user?.is_super_admin]);
   useEffect(()=>{
-    if(superAdmin&&!['team-admin','roles'].includes(view))setView('team-admin');
+    if(superAdmin&&!['team-admin','roles','settings'].includes(view))setView('team-admin');
     if(!superAdmin && session && (
       (!teamAdmin && ['team-admin','roles'].includes(view)) ||
       (view==='releases' && !hasAnyPermission(session,'release.manage')) ||
@@ -399,31 +407,83 @@ function App(){
     ))setView('sdlc');
   },[session,superAdmin,teamAdmin,view]);
   const scopeKey=JSON.stringify([session?.user?.id,superAdmin,teamAdmin,scopeRevision]);
-  if(!session)return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><div className="login-gate-page" dir={direction}><AdminLoginModal mode={loginMode} gate onSuccess={completeLogin} onSwitchMode={setLoginMode}/></div></DirectionProvider></Theme>;
-  const palette=<div className="theme-color-picker">
-    <button type="button" className={`theme-color-btn ${accentColor==='green'?'active':''}`} style={{background:'var(--green-9)'}} onClick={()=>setAccentColor('green')} title={t('theme_green')} aria-label={t('theme_green')}/>
-    <button type="button" className={`theme-color-btn ${accentColor==='blue'?'active':''}`} style={{background:'var(--blue-9)'}} onClick={()=>setAccentColor('blue')} title={t('theme_blue')} aria-label={t('theme_blue')}/>
-    <button type="button" className={`theme-color-btn ${accentColor==='orange'?'active':''}`} style={{background:'var(--orange-9)'}} onClick={()=>setAccentColor('orange')} title={t('theme_orange')} aria-label={t('theme_orange')}/>
-    <button type="button" className={`theme-color-btn ${accentColor==='red'?'active':''}`} style={{background:'var(--red-9)'}} onClick={()=>setAccentColor('red')} title={t('theme_red')} aria-label={t('theme_red')}/>
-    <button type="button" className={`theme-color-btn ${accentColor==='purple'?'active':''}`} style={{background:'var(--purple-9)'}} onClick={()=>setAccentColor('purple')} title={t('theme_purple')} aria-label={t('theme_purple')}/>
-  </div>;
   const userBadge=<MyProfile key={scopeKey} session={session}/>;
-  const navigation=<>
+﻿  const [shortcutOpen,setShortcutOpen]=useState(false);
+  const [focusProject,setFocusProject]=useState('');
+  const [focusTask,setFocusTask]=useState('');
+  // User-selectable accent colour (orange is the TaskLoom default).
+  const [accentColor,setAccentColor]=useState(()=>localStorage.getItem('taskloom-accent-color')||'orange');
+  useEffect(()=>{localStorage.setItem('taskloom-accent-color',accentColor)},[accentColor]);
+  const [appearanceOpen,setAppearanceOpen]=useState(false);
+  const ACCENTS=['orange','red','blue','green','purple'];
+
+  // Global shortcuts: Ctrl/Cmd+B sidebar, Ctrl/Cmd+J theme, ? shortcut help.
+  useEffect(()=>{
+    function onKey(event){
+      const mod=event.ctrlKey||event.metaKey;
+      if(!mod)return;
+      const key=event.key.toLowerCase();
+      if(event.key==='?'){event.preventDefault();setShortcutOpen(true);return}
+      else if(key==='b'){event.preventDefault();setMenuCollapsed(value=>!value)}
+      else if(key==='j'){event.preventDefault();setTheme(nextTheme(theme))}
+      else if(key==='escape'){setFocusTask('')}
+    }
+    window.addEventListener('keydown',onKey);
+    return ()=>window.removeEventListener('keydown',onKey);
+  },[theme]);
+
+  // Notifications are stored per user in the database and served by /api/notifications.
+  function openNotificationTask(notification){
+    if(!notification?.taskId)return;
+    if(!hasAnyPermission(session,'sdlc.view'))return;
+    setFocusProject(notification.projectId||'');
+    setFocusTask(notification.taskId);
+    setView('sdlc');
+  }
+
+  const navGroups=useMemo(()=>{
+    if(superAdmin){
+      const items=panelTabs.map(([tabId,label,Icon])=>({id:`panel-${tabId}`,label,Icon,active:view==='team-admin'&&adminTab===tabId,onSelect:()=>{setDrawerOpen(false);setAdminTab(tabId);setView('team-admin')}}));
+      items.push({id:'settings',label:t('settings_nav'),Icon:Settings,active:view==='settings',onSelect:()=>{setDrawerOpen(false);setView('settings')}});
+      return [{id:'administration',label:adminArea,items}];
+    }
+    const byId=Object.fromEntries(sdlcMenu.map(([id,label,Icon])=>[id,{id,label,Icon}]));
+    const pick=ids=>ids.filter(id=>byId[id]).map(id=>byId[id]);
+    const groups=[
+      {id:'workspace',label:t('nav_group_workspace'),items:pick(['overview','projects','tasks','create-task'])},
+      {id:'engineering',label:t('nav_group_engineering'),items:pick(['sdlc','executions','releases'])},
+    ];
+    const adminItems=panelTabs.map(([tabId,label,Icon])=>({id:`panel-${tabId}`,label,Icon,active:view==='team-admin'&&adminTab===tabId,onSelect:()=>{setDrawerOpen(false);setAdminTab(tabId);setView('team-admin')}}));
+    adminItems.push({id:'settings',label:t('settings_nav'),Icon:Settings,active:view==='settings',onSelect:()=>{setDrawerOpen(false);setView('settings')}});
+    groups.push({id:'administration',label:t('nav_group_administration'),items:adminItems,special:true});
+    return groups.map(group=>({...group,items:group.items.map(item=>item.onSelect?item:{...item,active:view===item.id,onSelect:()=>{setDrawerOpen(false);if(item.id!=='sdlc')setFocusProject('');setView(item.id)}})}));
+  },[superAdmin,panelTabs,sdlcMenu,view,adminTab,adminArea,t]);
+
+  const navigation= <>
       <div className="admin-menu-header"><span className="admin-menu-mark"><Bot size={19}/></span><div className="admin-menu-name"><strong>Taskloom</strong><small className="admin-menu-role"><RoleIcon size={11} aria-hidden="true"/>{roleLabel}</small></div>{compact
           ? <Dialog.Close className="admin-menu-toggle" aria-label={t('close_menu')}><X size={21}/></Dialog.Close>
-          : <button type="button" className="admin-menu-toggle" onClick={()=>setMenuCollapsed(value=>!value)} aria-label={menuCollapsed?t('open_menu'):t('close_menu')} aria-expanded={!menuCollapsed} title={menuCollapsed?t('open_menu'):t('close_menu')}><Menu size={20}/></button>}</div>
+          : <button type="button" className="admin-menu-toggle" onClick={()=>setMenuCollapsed(value=>!value)} aria-label={menuCollapsed?t('shell_expand'):t('shell_collapse')} aria-expanded={!menuCollapsed} title={menuCollapsed?t('shell_expand'):t('shell_collapse')}><Menu size={20}/></button>}</div>
       <nav className="admin-menu-nav" aria-label={t('dashboard_sections')}>
-        {(superAdmin||teamAdmin)&&<span className="admin-menu-section">{adminArea}</span>}
-        {(superAdmin||teamAdmin)&&panelTabs.map(([tabId,label,Icon])=><button key={tabId} type="button" className={`admin-menu-item ${view==='team-admin'&&adminTab===tabId?'active':''}`} aria-current={view==='team-admin'&&adminTab===tabId?'page':undefined} title={label} onClick={()=>{setDrawerOpen(false);setAdminTab(tabId);setView('team-admin')}}><Icon size={19}/><span>{label}</span></button>)}
-        {!superAdmin&&<span className="admin-menu-section admin-menu-section-secondary">{workspaceArea}</span>}
-        {sdlcMenu.map(([id,label,Icon])=><button key={id} type="button" className={`admin-menu-item ${view===id?'active':''}`} aria-current={view===id?'page':undefined} title={label} onClick={()=>{setDrawerOpen(false);setView(id)}}><Icon size={19}/><span>{label}</span></button>)}
+        {navGroups.map((group,groupIndex)=><div key={group.id} className="tl-nav-group" data-group={group.id}>
+          {!menuCollapsed&&<span className="tl-section-label">{group.label}</span>}
+          {group.items.map(item=>{
+            const Icon=item.Icon;
+            const active=item.active;
+            return <button key={item.id} type="button" className={`admin-menu-item ${active?'active':''}`} aria-current={active?'page':undefined} title={item.label} onClick={item.onSelect}>
+              <Icon size={17} aria-hidden="true"/><span>{item.label}</span>
+            </button>;
+          })}
+        </div>)}
       </nav>
-      {compact&&<div className="menu-preferences">{userBadge}{palette}</div>}
+      {compact&&<div className="menu-preferences">{userBadge}</div>}
     </>;
-  return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><div className={`taskloom-browser ${!compact&&menuCollapsed?'admin-menu-collapsed':''}`} dir={direction}>
+
+
+  if(!session)return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><div className="login-gate-page" dir={direction}><AdminLoginModal mode={loginMode} gate onSuccess={completeLogin} onSwitchMode={setLoginMode}/></div></DirectionProvider></Theme>;
+  return <Theme accentColor={accentColor} grayColor="sage" radius="large" appearance={theme} panelBackground="solid"><DirectionProvider dir={direction}><DialogHost/><ToastProvider><div className={`taskloom-browser ${!compact&&menuCollapsed?'admin-menu-collapsed':''}`} dir={direction}>
     <header className="app-topbar">
       {compact&&<Dialog.Root open={drawerOpen} onOpenChange={setDrawerOpen}>
-        <Dialog.Trigger className="admin-menu-toggle" aria-label={t('open_menu')}><Menu size={21}/></Dialog.Trigger>
+        <Dialog.Trigger className="admin-menu-toggle" aria-label={t('shell_open_menu')}><Menu size={21}/></Dialog.Trigger>
         <Dialog.Overlay className="menu-backdrop"/>
         <Dialog.Content className="admin-menu mobile-menu" dir={direction} aria-describedby={undefined}>
           <Dialog.Title className="sr-only">{t('main_menu')}</Dialog.Title>
@@ -431,25 +491,49 @@ function App(){
         </Dialog.Content>
       </Dialog.Root>}
       <div className="app-topbar-title">
-        <span className="app-topbar-icon"><Sparkles size={17}/></span><nav className="app-breadcrumb" aria-label={t('nav_breadcrumb')}><span className="app-breadcrumb-area">{breadcrumbArea}</span><ChevronLeft size={14} className="app-breadcrumb-sep" aria-hidden="true"/><strong className="app-breadcrumb-page" aria-current="page">{breadcrumbPage}</strong></nav>
+        <nav className="app-breadcrumb" aria-label={t('nav_breadcrumb')}><span className="app-breadcrumb-area">{breadcrumbArea}</span><ChevronLeft size={14} className="app-breadcrumb-sep" aria-hidden="true"/><strong className="app-breadcrumb-page" aria-current="page">{breadcrumbPage}</strong></nav>
       </div>
       <div className="app-topbar-actions">
-        <Clock/>
-        {!compact&&palette}
-        <button className="theme-toggle" type="button" onClick={()=>setTheme(nextTheme(theme))} aria-label={theme==='dark'?t('enable_light_theme'):t('enable_dark_theme')} aria-pressed={theme==='dark'}>{theme==='dark'?<Sun size={16}/>:<Moon size={16}/>}<span>{theme==='dark'?t('light'):t('dark')}</span></button>
+        <div className="tl-popover-wrap">
+          <button type="button" className="tl-icon-btn" aria-label={t('appearance_title')} aria-expanded={appearanceOpen} title={t('appearance_title')} onClick={()=>setAppearanceOpen(v=>!v)}>
+            <Palette size={16}/>
+          </button>
+          {appearanceOpen&&<><div className="tl-popover-backdrop" onClick={()=>setAppearanceOpen(false)}/><div className="tl-popover tl-appearance" role="dialog" aria-label={t('appearance_title')}>
+            <div className="tl-popover-head"><span>{t('appearance_title')}</span><button type="button" className="tl-icon-btn" onClick={()=>setAppearanceOpen(false)} aria-label={t('dialog_cancel_button')}><X size={14}/></button></div>
+            <div className="tl-appearance-body">
+              <div className="tl-appearance-row">
+                <span>{t('settings_theme')}</span>
+                <button type="button" className="tl-btn" onClick={()=>setTheme(nextTheme(theme))}>{theme==='dark'?<Sun size={14}/>:<Moon size={14}/>}{theme==='dark'?t('light'):t('dark')}</button>
+              </div>
+              <div className="tl-appearance-row tl-appearance-accent">
+                <span>{t('appearance_accent')}</span>
+                <div className="tl-accent-swatches">
+                  {ACCENTS.map(color=><button key={color} type="button"
+                    className={`tl-accent-swatch ${accentColor===color?'active':''}`}
+                    style={{background:`var(--${color}-9)`}}
+                    onClick={()=>setAccentColor(color)}
+                    title={t(`theme_${color}`)} aria-label={t(`theme_${color}`)} aria-pressed={accentColor===color}/>)}
+                </div>
+              </div>
+            </div>
+          </div></>}
+        </div>
         <LanguageSelector className="language-selector"/>
+        <NotificationsBell onOpenTask={openNotificationTask}/>
         {!compact&&userBadge}
         <button type="button" className="topbar-logout-btn" onClick={logout} title={t('team_logout')} aria-label={t('team_logout')}><LogOut size={15}/><span>{t('team_logout')}</span></button>
       </div>
     </header>
     {!compact&&<aside className="admin-menu" aria-label={t('main_menu')}>{navigation}</aside>}
-    {view!=='tasks'&&<div className="dashboard-pane" key={scopeKey}>{view==='create-task'?<CreateTaskPage onCreated={()=>setView('sdlc')}/>:view==='sdlc'?<SDLCDashboard session={session} refreshSession={refreshSession}/>:view==='releases'?<ReleaseManagement/>:view==='roles'?<SdlcRoles t={t} canManage={superAdmin}/>:view==='team-admin'?<TeamAdminPanel session={session} tab={adminTab} onTabChange={setAdminTab}/>:<DashboardOverview/>}</div>}
+    {view!=='tasks'&&<div className="dashboard-pane" key={scopeKey}>{view==='create-task'?<CreateTaskPage onCreated={()=>setView('sdlc')}/>:view==='sdlc'?<SDLCDashboard session={session} refreshSession={refreshSession} initialProject={focusProject} initialTab={focusProject?'tasks':''} focusTask={focusTask} onFocusTaskDone={()=>setFocusTask('')}/>:view==='executions'?<ExecutionsPage/>:view==='projects'?<ProjectsPage onOpen={id => { setFocusProject(id || ''); setView('sdlc'); }}/>:view==='releases'?<ReleaseManagement/>:view==='roles'?<SdlcRoles t={t} canManage={superAdmin}/>:view==='settings'?<SettingsPage theme={theme} accentColor={accentColor} onAccent={setAccentColor} onToggleTheme={()=>setTheme(nextTheme(theme))} onLanguage={code=>{if(code!==language){localStorage.setItem('taskloom.language',code);location.reload();}}}/>:view==='team-admin'?<TeamAdminPanel session={session} tab={adminTab} onTabChange={setAdminTab}/>:<DashboardOverview onNavigate={setView}/>}</div>}
     <div className="tasks-shell" hidden={view!=='tasks'}>
-      <nav className="workspace-tabbar" aria-label={t('main_work_tabs')}>{workspaces.map(item=><button type="button" key={item.id} className={`workspace-tab ${activeWorkspace===item.id?'active':''}`} onClick={()=>setActiveWorkspace(item.id)} aria-selected={activeWorkspace===item.id}><i className={item.status||'draft'}/><span>{item.title}</span>{workspaces.length>1&&<X className="workspace-tab-close" size={14} onClick={e=>closeWorkspace(item.id,e)} aria-label={tf('main_close_named', item.title)}/>}</button>)}<button type="button" className="workspace-tab-add" onClick={addWorkspace} title={t('main_new_work_tab')} aria-label={t('main_new_work_tab')}><Plus size={17}/></button></nav>
+      <nav className="workspace-tabbar" aria-label={t('main_work_tabs')}>{workspaces.map(item=><button type="button" key={item.id} className={`workspace-tab ${activeWorkspace===item.id?'active':''}`} onClick={()=>setActiveWorkspace(item.id)} aria-selected={activeWorkspace===item.id}><i className={item.status||'draft'}/><span>{item.title}</span>{workspaces.length>1&&<X className="workspace-tab-close" size={14} onClick={e=>closeWorkspace(item.id,e)} aria-label={tf('main_close_named', item.title)}/>}</button>)}<button type="button" className="workspace-tab-add" onClick={addWorkspace} title={t('main_new_task')} aria-label={t('main_new_task')}><Plus size={15}/></button></nav>
       {workspaces.map(item=><div className="workspace-pane" key={item.id} hidden={activeWorkspace!==item.id}><TaskWorkspace workspaceId={item.id} active={view==='tasks'&&activeWorkspace===item.id} onIdentityChange={(title,status)=>updateIdentity(item.id,title,status)}/></div>)}
     </div>
-  </div></DirectionProvider></Theme>;
+    <ShortcutHelp open={shortcutOpen} onClose={()=>setShortcutOpen(false)}/>
+  </div></ToastProvider></DirectionProvider></Theme>;
 }
+
 createRoot(document.getElementById('root')).render(
   <TranslationProvider>
     <App/>

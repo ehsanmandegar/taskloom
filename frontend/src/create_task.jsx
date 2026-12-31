@@ -11,6 +11,7 @@ import { useTranslation } from './translation_context';
 import { taskDiscoveryApi } from './create_task.js';
 import { isSuperAdmin, isTeamAdmin, loadSession } from './auth.js';
 import { stageLabel } from './sdlc_automation.js';
+import ConversationInspector from './conversation_inspector.jsx';
 import { DEFAULT_STAGE_CATALOG, projectCatalog, enabledStages, canSplitTask } from './workflow_stages.js';
 import PrioritySelect from './priority_select.jsx';
 import JiraProjectPicker from './jira_project_picker.jsx';
@@ -140,7 +141,7 @@ export default function CreateTaskPage({ onCreated }) {
   const [history, setHistory] = useState([]);
   const [jiraPending, setJiraPending] = useState(true);
   const [historyPending, setHistoryPending] = useState(false);
-  const [historyOpen, setHistoryOpen] = useState(true);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [archivedHistory, setArchivedHistory] = useState([]);
@@ -183,6 +184,12 @@ export default function CreateTaskPage({ onCreated }) {
   const [draftTitle, setDraftTitle] = useState('');
   const [draftText, setDraftText] = useState('');
   const [done, setDone] = useState(false);
+  const [jiraPromptTarget, setJiraPromptTarget] = useState('description');
+  const [createJiraAtApprove, setCreateJiraAtApprove] = useState(false);
+  const [reviewJiraProject, setReviewJiraProject] = useState(null);
+  const [reviewIssueTypes, setReviewIssueTypes] = useState([]);
+  const [reviewIssueTypesLoading, setReviewIssueTypesLoading] = useState(false);
+  const [reviewIssueType, setReviewIssueType] = useState('');
 
   const selectedProject = projects.find(project => project.id === projectId);
   const splitAllowed = canSplitTask(selectedProject);
@@ -236,16 +243,38 @@ export default function CreateTaskPage({ onCreated }) {
   }, []);
 
   useEffect(() => {
+    if (step !== 'jira' || jiraRelevant !== 'yes') return undefined;
+    let cancelled = false;
+    taskDiscoveryApi.jiraStatus(true)
+      .then(status => {
+        if (cancelled) return;
+        const mode = normalizeJiraAuthMode(status?.auth_mode);
+        setJiraStatus(status);
+        setJira(current => ({
+          ...current,
+          url: status?.url || current.url,
+          username: mode === 'basic' ? (status?.username || '') : current.username,
+          auth_mode: mode,
+        }));
+        setJiraConnectionOpen(!status?.connected);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [step, jiraRelevant]);
+
+  useEffect(() => {
     if (step !== 'runner' || combos.length) return;
     setCombosLoading(true);
     taskDiscoveryApi.combos()
       .then(data => {
-        // AIFA also advertises audio, image and embedding endpoints in /models.
-        const rows = (data?.combos || []).filter(combo =>
-          !/^aifa-(?:asr|stt|tts|text-to-image|edit-image|embed)(?:-|$)/i.test(combo.model));
+        const rows = data?.combos || [];
         setCatalogWarning(data?.notes?.find(note => note.startsWith("AIFA:")) || "");
-        setCombos(rows);
-        setComboId(current => current || (rows.find(combo => combo.available)?.id || rows[0]?.id || ''));
+        const isChatModel = combo => !/^aifa-(?:asr|stt|tts|esr|text-to-image|edit-image|embed)(?:-|$)/i.test(combo.model || '');
+        const choices = rows.map(combo => isChatModel(combo) ? combo : { ...combo, available: false });
+        setCombos(choices);
+        const preferred = choices.find(combo => combo.available);
+        setComboId(current => choices.some(combo => combo.id === current && combo.available)
+          ? current : preferred?.id || '');
       })
       .catch(err => setError(err.message))
       .finally(() => setCombosLoading(false));
@@ -285,6 +314,36 @@ export default function CreateTaskPage({ onCreated }) {
     const node = chatRef.current;
     if (node && step === 'chat') node.scrollTop = node.scrollHeight;
   }, [step, session?.messages?.length, pendingMessage, busy]);
+
+  const reviewJiraTarget = reviewJiraProject?.key || '';
+
+  useEffect(() => {
+    if (step !== 'review' || !createJiraAtApprove || !reviewJiraTarget) {
+      setReviewIssueTypesLoading(false);
+      setReviewIssueTypes([]);
+      return undefined;
+    }
+    let cancelled = false;
+    setReviewIssueTypesLoading(true);
+    taskDiscoveryApi.jiraIssueTypes(reviewJiraTarget)
+      .then(rows => {
+        if (cancelled) return;
+        const list = Array.isArray(rows) ? rows.filter(item => item?.name) : [];
+        setReviewIssueTypes(list);
+        setReviewIssueType(current => {
+          if (current && list.some(item => item.name === current)) return current;
+          const preferred = list.find(item => !item.subtask && item.name.toLowerCase() === 'task');
+          return (preferred || list.find(item => !item.subtask) || list[0])?.name || '';
+        });
+      })
+      .catch(err => {
+        if (cancelled) return;
+        setReviewIssueTypes([]);
+        setError(err.message);
+      })
+      .finally(() => { if (!cancelled) setReviewIssueTypesLoading(false); });
+    return () => { cancelled = true; };
+  }, [step, createJiraAtApprove, reviewJiraTarget]);
 
 
   useEffect(() => {
@@ -574,7 +633,16 @@ export default function CreateTaskPage({ onCreated }) {
     setBusy(true); setError('');
     try {
       await taskDiscoveryApi.updateDraft(session.id, { title: draftTitle.trim(), final_text: draftText.trim() });
-      const updated = await taskDiscoveryApi.approve(session.id, splitAllowed && splitTask);
+      const options = { split_task: splitAllowed && splitTask };
+      if (session?.jira_mode === 'existing' || session?.jira_mode === 'new') {
+        options.jira_prompt_target = jiraPromptTarget;
+      }
+      if (session?.jira_mode === 'skip' && createJiraAtApprove) {
+        options.create_jira_issue = true;
+        options.jira_project_key = reviewJiraTarget;
+        options.jira_issue_type = reviewIssueType;
+      }
+      const updated = await taskDiscoveryApi.approve(session.id, options);
       setSession(updated);
       setDone(true);
       setStep('review');
@@ -740,6 +808,7 @@ export default function CreateTaskPage({ onCreated }) {
           </span>}
           <ChevronDown className="create-task-jira-chevron" size={16} aria-hidden="true" />
         </button>
+        {!jiraConnected && jiraStatus?.error && <p role="alert" className="create-task-muted">{jiraStatus.error}</p>}
         <div id={jiraPanelId} className="create-task-jira-panel" hidden={!jiraConnectionExpanded}>
         <form className="create-task-jira-form" onSubmit={connectJira}>
           <label htmlFor="jira-url">{t('create_task_jira_url')}</label>
@@ -826,7 +895,8 @@ export default function CreateTaskPage({ onCreated }) {
         <button type="button" className="create-task-submit" disabled={busy || !selectedCombo || !selectedCombo.available} onClick={continueWithRunner}>{t('create_task_continue')} <ForwardArrow size={15} /></button>
       </>}
 
-      {step === 'chat' && session && <>
+      {step === 'chat' && session && <div className="create-task-workspace">
+        <div className="create-task-workspace-main">
         <h2><MessageCircle size={16} /> {t('create_task_step_chat')}</h2>
         <p className="create-task-muted">{t('create_task_chat_hint')}</p>
         <div className="create-task-context">
@@ -855,7 +925,9 @@ export default function CreateTaskPage({ onCreated }) {
           <button type="submit" className="create-task-submit" disabled={busy || dictating || !message.trim()}><Send size={14} /> {t('create_task_send')}</button>
         </form>
         {canCreate && <button type="button" className="create-task-secondary" disabled={busy || dictating || !(session.messages || []).some(item => item.role === 'assistant')} onClick={generateFinal}><Sparkles size={14} /> {busy ? t('create_task_loading') : t('create_task_generate_final')}</button>}
-      </>}
+        </div>
+        <ConversationInspector session={session} projectId={projectId} selectedCombo={selectedCombo} stageCatalog={stageCatalog} stageLabel={stageLabel} stages={stages} />
+      </div>}
 
       {canCreate && step === 'review' && <>
         <h2><ClipboardCheck size={16} /> {t('create_task_step_review')}</h2>
@@ -871,7 +943,40 @@ export default function CreateTaskPage({ onCreated }) {
             <small>{t(splitAllowed ? 'split_task_option' : 'split_task_requirements')}</small>
           </span>
         </label>
-        <button type="button" className="create-task-submit" disabled={busy || !draftTitle.trim() || draftText.trim().length < 10} onClick={approve}>
+        {(session?.jira_mode === 'existing' || session?.jira_mode === 'new') && <div className="create-task-jira-prompt-target">
+          <h2>{t('create_task_jira_prompt_target')}</h2>
+          <p className="create-task-muted">{t('create_task_jira_prompt_target_hint')}</p>
+          <div className="create-task-modes" role="radiogroup" aria-label={t('create_task_jira_prompt_target')}>
+            <label className={jiraPromptTarget === 'description' ? 'selected' : ''}><input type="radio" name="jira-prompt-target" checked={jiraPromptTarget === 'description'} disabled={busy} onChange={() => setJiraPromptTarget('description')} /> {t('create_task_jira_prompt_target_description')}</label>
+            <label className={jiraPromptTarget === 'comment' ? 'selected' : ''}><input type="radio" name="jira-prompt-target" checked={jiraPromptTarget === 'comment'} disabled={busy} onChange={() => setJiraPromptTarget('comment')} /> {t('create_task_jira_prompt_target_comment')}</label>
+          </div>
+        </div>}
+        {session?.jira_mode === 'skip' && jiraConnected && <div className="create-task-approve-jira">
+          <label className="task-split-option">
+            <input type="checkbox" aria-label={t('create_task_create_jira_on_approve')} checked={createJiraAtApprove} disabled={busy} onChange={event => setCreateJiraAtApprove(event.target.checked)} />
+            <span className="task-split-option-body">
+              <strong>{t('create_task_create_jira_on_approve')}</strong>
+              <small>{t('create_task_create_jira_on_approve_hint')}</small>
+            </span>
+          </label>
+          {createJiraAtApprove && <div className="create-task-new-jira">
+            <div className="create-task-row">
+              <JiraProjectPicker connection={jiraStatus} disabled={busy}
+                selected={reviewJiraProject} onChange={setReviewJiraProject} />
+              <div>
+                <label htmlFor="review-jira-issue-type">{t('create_task_jira_issue_type')}</label>
+                {reviewIssueTypesLoading && <Skeleton variant="field" />}
+                <select hidden={reviewIssueTypesLoading} id="review-jira-issue-type" value={reviewIssueType} onChange={event => setReviewIssueType(event.target.value)} disabled={!reviewJiraTarget || reviewIssueTypesLoading || reviewIssueTypes.length === 0}>
+                  {reviewIssueTypes.length === 0
+                    ? <option value="">{reviewIssueTypesLoading ? t('create_task_loading') : t('create_task_jira_issue_type_placeholder')}</option>
+                    : reviewIssueTypes.map(type => <option key={type.id || type.name} value={type.name}>{type.name}</option>)}
+                </select>
+              </div>
+            </div>
+            {!reviewJiraTarget && <p className="create-task-muted">{t('create_task_jira_project_required')}</p>}
+          </div>}
+        </div>}
+        <button type="button" className="create-task-submit" disabled={busy || !draftTitle.trim() || draftText.trim().length < 10 || (session?.jira_mode === 'skip' && createJiraAtApprove && (!reviewJiraTarget || !reviewIssueType))} onClick={approve}>
           {busy ? t('create_task_approving') : t('create_task_approve')}
         </button>
       </>}

@@ -1,0 +1,143 @@
+﻿/* ==========================================================================
+   TaskLoom pages — calm application of the design language to existing pages
+   ========================================================================== */
+
+/* ---- Page hero: flat heading instead of gradient box ---- */
+.page-hero {
+  padding: 0 0 16px;
+  margin-bottom: 18px;
+  border: 0;
+  border-bottom: 1px solid var(--tl-border);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.page-hero::before { display: none; }
+.page-hero-main { gap: 6px; }
+.page-hero-meta { gap: 8px; }
+.page-hero-kicker { color: var(--tl-text-faint); font: 700 var(--tl-fs-xs)/1.6 var(--tl-font); letter-spacing: 0; }
+.page-hero-pill {
+  height: 22px;
+  padding: 0 8px;
+  border-color: var(--tl-border);
+  background: var(--tl-surface-raised);
+  color: var(--tl-text-muted);
+  font: 600 var(--tl-fs-xs)/1.4 var(--tl-font);
+}
+.page-hero-main h1 { color: var(--tl-text); font: 700 var(--tl-fs-2xl)/1.3 var(--tl-font); }
+.page-hero-main p { color: var(--tl-text-muted); font-size: var(--tl-fs-md); line-height: 1.7; }
+
+/* ---- Task/conversation cards ---- */
+.create-task-page { max-width: 1180px; }
+.create-task-page-chat { height: calc(100dvh - var(--tl-topbar-height) - 2px); }
+
+.create-task-card {
+  border: 1px solid var(--tl-border);
+  border-radius: var(--tl-radius-lg);
+  background: var(--tl-surface-raised);
+  box-shadow: none;
+}
+.create-task-steps li {
+  border-color: var(--tl-border);
+  background: var(--tl-surface-raised);
+  color: var(--tl-text-faint);
+  font-size: var(--tl-fs-xs);
+}
+.create-task-steps li span { background: var(--tl-surface-sunken); color: var(--tl-text-muted); }
+.create-task-steps li.active { border-color: var(--tl-brand); background: var(--tl-brand-soft); color: var(--tl-brand-ink); }
+.create-task-steps li.active span { background: var(--tl-brand); color: var(--tl-brand-contrast); }
+.create-task-steps li.done { border-color: var(--tl-border); color: var(--tl-text-muted); }
+.create-task-steps li.done span { background: var(--tl-status-success-soft); color: var(--tl-status-success-ink); }
+
+/* Inputs inside cards follow the token borders */
+.create-task-card input:not([type="radio"]):not([type="checkbox"]),
+.create-task-card textarea,
+.create-task-card select,
+.create-task-card .priority-select-trigger {
+  border-color: var(--tl-border);
+  background-color: var(--tl-surface);
+  color: var(--tl-text);
+}
+.create-task-card input:focus, .create-task-card textarea:focus, .create-task-card select:focus {
+  border-color: var(--tl-brand);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tl-brand) 18%, transparent);
+}
+.create-task-submit { background: var(--tl-brand); border-color: var(--tl-brand); color: var(--tl-brand-contrast); border-radius: var(--tl-radius-sm); }
+.create-task-submit:hover:not(:disabled) { filter: brightness(0.96); }
+
+.create-task-chat { border-color: var(--tl-border); background: var(--tl-surface); border-radius: var(--tl-radius-md); }
+.create-task-chat article { border-color: var(--tl-border); background: var(--tl-surface-raised); border-radius: var(--tl-radius-md); }
+.create-task-chat article.user { border-color: var(--tl-brand-soft-strong); background: var(--tl-brand-soft); }
+
+.create-task-error { border-radius: var(--tl-radius-sm); }
+
+/* ---- SDLC dashboard page shell ---- */
+.sdlc-dashboard { background: transparent; }
+.sdlc-pipeline-stages, .sdlc-task-list, .sdlc-panel {
+  border-color: var(--tl-border);
+  border-radius: var(--tl-radius-lg);
+  background: var(--tl-surface-raised);
+}
+
+/* ---- Release + team admin panels ---- */
+.rm-panel, .team-admin-card, .team-admin-hero {
+  border-color: var(--tl-border);
+  box-shadow: none;
+}
+
+/* Disabled primary button: visible but clearly inactive */
+.create-task-submit:disabled {
+  background: var(--tl-surface-sunken);
+  border-color: var(--tl-border);
+  color: var(--tl-text-faint);
+  opacity: 1;
+}
+
+/* ---- SDLC dashboard ---- */
+.sdlc-stats-grid { gap: 12px; margin-bottom: 20px; }
+.sdlc-stat-card {
+  border: 1px solid var(--tl-border);
+  border-radius: var(--tl-radius-lg);
+  background: var(--tl-surface-raised);
+  box-shadow: none;
+  padding: 14px 16px;
+}
+.sdlc-stat-card > svg { color: var(--tl-brand); }
+.sdlc-stat-card span { color: var(--tl-text-muted); font-size: var(--tl-fs-xs); }
+.sdlc-stat-card strong { color: var(--tl-text); font: 700 var(--tl-fs-xl)/1.3 var(--tl-font); }
+.sdlc-tabs { gap: 2px; border-bottom: 1px solid var(--tl-border); padding-bottom: 0; }
+.sdlc-tab { padding: 10px 12px; font: 500 var(--tl-fs-md)/1.4 var(--tl-font); color: var(--tl-text-muted); }
+.sdlc-tab:hover { color: var(--tl-text); }
+.sdlc-tab.active { color: var(--tl-brand-ink); border-color: var(--tl-brand); font-weight: 600; }
+.sdlc-btn { border-radius: var(--tl-radius-sm); }
+.sdlc-btn-primary { background: var(--tl-brand); border-color: var(--tl-brand); color: var(--tl-brand-contrast); }
+.sdlc-btn-primary:hover:not(:disabled) { box-shadow: none; transform: none; filter: brightness(0.96); }
+.sdlc-btn-secondary { background: var(--tl-surface-raised); border-color: var(--tl-border); color: var(--tl-text); }
+
+/* ---- Tasks workspace shell ---- */
+.tasks-shell {
+  border-color: var(--tl-border);
+  border-radius: var(--tl-radius-lg);
+  background: var(--tl-surface);
+  box-shadow: none;
+}
+.tasks-shell .workspace-tabbar { border-radius: var(--tl-radius-lg) var(--tl-radius-lg) 0 0; }
+.tasks-shell .app > header { background: var(--tl-surface); border-bottom: 1px solid var(--tl-border); }
+.tasks-shell .app { background: transparent; }
+
+/* ---- Tasks workspace (legacy delivery console) token pass ---- */
+.app > header { background: var(--tl-surface); border-bottom: 1px solid var(--tl-border); backdrop-filter: none; }
+.brand b { color: var(--tl-text); }
+.brand small { color: var(--tl-text-faint); }
+.tabs { border-bottom-color: var(--tl-border); }
+.tabs button { font: 500 var(--tl-fs-md)/1.4 var(--tl-font); color: var(--tl-text-muted); }
+.tabs button.active { color: var(--tl-brand-ink); border-color: var(--tl-brand); font-weight: 600; }
+.tabs b { background: var(--tl-brand-soft); color: var(--tl-brand-ink); }
+.delivery button { border-color: var(--tl-border); background: var(--tl-surface-raised); color: var(--tl-text); border-radius: var(--tl-radius-sm); }
+.delivery .push { background: var(--tl-brand); border-color: var(--tl-brand); color: var(--tl-brand-contrast); }
+.todo-item { border-color: var(--tl-border); background: var(--tl-surface); border-radius: var(--tl-radius-sm); }
+.todo-item button, .todo-composer button { border-color: var(--tl-border); border-radius: var(--tl-radius-sm); }
+.todo-composer button { background: var(--tl-brand); border-color: var(--tl-brand); color: var(--tl-brand-contrast); }
+.todo-item .todo-delete { color: var(--tl-status-danger-ink); border-color: var(--red-7); }
+.hint, .hint-inline, label small { color: var(--tl-text-faint); }

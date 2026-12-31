@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -64,6 +64,12 @@ async function openChatStep() {
   return screen.findByPlaceholderText('create_task_chat_placeholder');
 }
 
+async function openHistory() {
+  const header = await screen.findByRole('button', {name: /discovery_recent/});
+  if (header.getAttribute('aria-expanded') === 'false') fireEvent.click(header);
+  return header;
+}
+
 beforeEach(() => {
   vi.resetAllMocks();
   localStorage.clear();
@@ -120,6 +126,17 @@ describe('Jira connection box', () => {
     fireEvent.click(header);
     expect(header.getAttribute('aria-expanded')).toBe('false');
     expect(panel.hidden).toBe(true);
+  });
+
+  it('verifies the saved connection when the Jira step opens and shows an expired credential', async () => {
+    api.jiraStatus.mockImplementation(async verify => verify
+      ? { connected: false, auth_mode: 'cookie', cookie_saved: true, account: '',
+          url: 'https://jira.example', error: 'Jira session cookie is invalid or expired.' }
+      : { connected: true, auth_mode: 'cookie', cookie_saved: true, account: 'Ehsan', url: 'https://jira.example' });
+    await openJiraStep();
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('invalid or expired'));
+    expect(api.jiraStatus).toHaveBeenCalledWith(true);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('collapses and shows the verified account after saving a connection', async () => {
@@ -366,6 +383,7 @@ it('resumes a private draft without creating another session', async () => {
   render(<CreateTaskPage />);
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  await openHistory();
   fireEvent.click(await screen.findByRole('button', {name: /^Saved analysis/}));
   await screen.findByText('Previous answer');
   expect(api.session).toHaveBeenCalledWith('saved');
@@ -380,6 +398,15 @@ it('renders unfinished conversations as cards with their step and time and can c
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
 
+  const header = await screen.findByRole('button', {name: /discovery_recent/});
+  const panel = document.getElementById(header.getAttribute('aria-controls'));
+  expect(header.getAttribute('aria-expanded')).toBe('false');
+  expect(panel?.hidden).toBe(true);
+
+  fireEvent.click(header);
+  expect(header.getAttribute('aria-expanded')).toBe('true');
+  expect(panel?.hidden).toBe(false);
+
   const card = await screen.findByRole('button', {name: /^Saved analysis/});
   expect(card.className).toContain('create-task-history-card');
   expect(card.textContent).toContain('discovery_status_chat_ready');
@@ -387,9 +414,6 @@ it('renders unfinished conversations as cards with their step and time and can c
   expect(time?.getAttribute('dateTime')).toBe('2026-01-01T10:30:00Z');
   expect(time?.textContent.trim().length).toBeGreaterThan(0);
 
-  const header = screen.getByRole('button', {name: /discovery_recent/});
-  const panel = document.getElementById(header.getAttribute('aria-controls'));
-  expect(panel?.hidden).toBe(false);
   fireEvent.click(header);
   expect(header.getAttribute('aria-expanded')).toBe('false');
   expect(panel?.hidden).toBe(true);
@@ -404,6 +428,7 @@ it('archives an unfinished conversation and restores it from the archive dialog'
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
 
+  await openHistory();
   fireEvent.click(await screen.findByRole('button', {name: /discovery_archive_named/}));
   await waitFor(() => expect(screen.queryByRole('button', {name: /^Saved analysis/})).toBeNull());
   expect(api.setArchived).toHaveBeenLastCalledWith('saved', true);
@@ -427,6 +452,7 @@ it('only requests automatic part pushes when the user checks the review option',
   render(<CreateTaskPage />);
   await screen.findByRole('option', {name: 'Demo'});
   fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  await openHistory();
   fireEvent.click(await screen.findByRole('button', {name: /^Review design/}));
   const option = await screen.findByRole('checkbox', {name: 'split_task_option'});
   expect(option.checked).toBe(false);
@@ -434,7 +460,7 @@ it('only requests automatic part pushes when the user checks the review option',
   expect(option.closest('label')?.textContent).toContain('split_task_option');
   fireEvent.click(option);
   fireEvent.click(screen.getByRole('button', {name: 'create_task_approve'}));
-  await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan', true));
+  await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan', {split_task: true}));
 });
 
 it('lets a developer chat without Jira or task approval and passes the selected profile', async () => {
@@ -456,6 +482,29 @@ it('lets a developer chat without Jira or task approval and passes the selected 
     runner: 'codex', provider: 'aifa', model: 'assistance-model', codex_profile: 'aifa-assistance',
   });
   expect(screen.queryByText('create_task_generate_final')).toBeNull();
+});
+
+it('shows AIFA audio, speech and embedding endpoints instead of hiding them', async () => {
+  api.projects.mockResolvedValue([{ ...project, can_create_task: false }]);
+  const endpoints = [
+    ['AIFA-asr-telegram', 'aifa-asr-telegram'], ['AIFA-asr', 'aifa'], ['AIFA-stt-s', 'aifa'],
+    ['AIFA-tts', 'aifa'], ['AIFA-tts-large', 'aifa'], ['AIFA-text-to-image', 'aifa'],
+    ['AIFA-edit-image', 'aifa'], ['AIFA-Embed-S', 'aifa'],
+  ];
+  api.combos.mockResolvedValue({ combos: endpoints.map(([model, profile]) => ({
+    id: 'id:' + model, label: 'codex · ' + model, available: true,
+    runtime: 'codex', provider: 'aifa', model, codex_profile: profile,
+  })) });
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', { name: 'Demo' });
+  fireEvent.change(screen.getByLabelText('project'), { target: { value: 'p1' } });
+  await screen.findByText('create_task_no_sources');
+  fireEvent.click(screen.getByRole('button', { name: /create_task_continue/ }));
+  await screen.findByLabelText('create_task_runner');
+  const options = screen.getAllByRole('option').map(node => node.textContent);
+  endpoints.forEach(([model]) => expect(options.some(text => text.includes(model))).toBe(true));
+  expect(screen.getAllByRole('option').every(option => option.disabled)).toBe(true);
+  expect(screen.getByRole('button', { name: /create_task_continue/ }).disabled).toBe(true);
 });
 
 describe('Voice input', () => {
@@ -586,4 +635,52 @@ describe('Voice input', () => {
     expect(api.transcribe).not.toHaveBeenCalled();
     expect(api.chat).not.toHaveBeenCalled();
   });
+});
+
+
+it('asks where the final prompt goes in Jira when an issue is already linked', async () => {
+  api.projects.mockResolvedValue([{...project, workflow:{stages:['analysis', 'backend']}}]);
+  api.projectSources.mockResolvedValue({sources:[]});
+  api.history.mockResolvedValue([{id: 'plan', title: 'Review design', status: 'reviewing'}]);
+  api.session.mockResolvedValue({id: 'plan', project_id: 'p1', priority: 'medium', status: 'reviewing',
+    jira_mode: 'existing', messages: [], draft: {title: 'Design', final_text: 'Update buttons and headers'}});
+  api.approve.mockResolvedValue({id: 'plan', pipeline_task_id: 'SDLC-1001'});
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', {name: 'Demo'});
+  fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  await openHistory();
+  fireEvent.click(await screen.findByRole('button', {name: /^Review design/}));
+  const comment = await screen.findByRole('radio', {name: 'create_task_jira_prompt_target_comment'});
+  fireEvent.click(comment);
+  fireEvent.click(screen.getByRole('button', {name: 'create_task_approve'}));
+  await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan',
+    {split_task: false, jira_prompt_target: 'comment'}));
+});
+
+it('can create a new Jira issue while approving a Jira-less conversation', async () => {
+  api.projects.mockResolvedValue([{...project, workflow:{stages:['analysis', 'backend']}}]);
+  api.projectSources.mockResolvedValue({sources:[]});
+  api.history.mockResolvedValue([{id: 'plan', title: 'Review design', status: 'reviewing'}]);
+  api.jiraStatus.mockResolvedValue({connected: true, url: 'https://jira.test', auth_mode: 'token', token_saved: true});
+  api.jiraProjects.mockResolvedValue([{key: 'SHOP', name: 'Shop'}]);
+  api.jiraIssueTypes.mockResolvedValue([{id: '1', name: 'Task'}]);
+  api.session.mockResolvedValue({id: 'plan', project_id: 'p1', priority: 'medium', status: 'reviewing',
+    jira_mode: 'skip', messages: [], draft: {title: 'Design', final_text: 'Update buttons and headers'}});
+  api.approve.mockResolvedValue({id: 'plan', pipeline_task_id: 'SDLC-1001'});
+  render(<CreateTaskPage />);
+  await screen.findByRole('option', {name: 'Demo'});
+  fireEvent.change(screen.getByLabelText('project'), {target: {value: 'p1'}});
+  await openHistory();
+  fireEvent.click(await screen.findByRole('button', {name: /^Review design/}));
+  const toggle = await screen.findByRole('checkbox', {name: 'create_task_create_jira_on_approve'});
+  fireEvent.click(toggle);
+  const combobox = await screen.findByRole('combobox', {name: 'create_task_jira_project'});
+  fireEvent.click(combobox);
+  fireEvent.click(await screen.findByRole('option', {name: 'SHOP — Shop'}));
+  const issueType = await screen.findByLabelText('create_task_jira_issue_type');
+  await waitFor(() => expect(issueType.value).toBe('Task'));
+  fireEvent.click(screen.getByRole('button', {name: 'create_task_approve'}));
+  await waitFor(() => expect(api.approve).toHaveBeenCalledWith('plan', {
+    split_task: false, create_jira_issue: true, jira_project_key: 'SHOP', jira_issue_type: 'Task',
+  }));
 });

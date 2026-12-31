@@ -30,7 +30,13 @@ class FileLock:
     def try_acquire(self) -> bool:
         """Take the lock without waiting; False when another handle holds it."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        handle = open(self.path, "a+b")
+        try:
+            handle = open(self.path, "a+b")
+        except PermissionError:
+            # Windows raises PermissionError for a sharing violation from another
+            # handle as well as for an ACL denial; a foreign lock holder must read
+            # as "busy" here, never crash the caller.
+            return False
         try:
             if os.name == "nt":
                 handle.seek(0)

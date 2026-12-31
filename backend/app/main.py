@@ -60,6 +60,7 @@ from pydantic import BaseModel
 
 from . import personal_credentials, personal_git
 from . import codex_gateway
+from . import notifications
 
 scheduler_worker: asyncio.Task | None = None
 
@@ -2456,7 +2457,9 @@ def discovery_http_error(exc: Exception) -> HTTPException:
 
 
 @app.get("/api/integrations/jira", dependencies=[Depends(_require_sdlc_session)])
-async def jira_connection_status():
+async def jira_connection_status(verify: bool = Query(False)):
+    if verify:
+        return await task_discovery_service.jira_status_verified()
     return task_discovery_service.jira_status()
 
 
@@ -2672,9 +2675,17 @@ async def update_discovery_draft(session_id: str, body: DiscoveryDraftRequest, _
 
 @app.post("/api/task-discovery/sessions/{session_id}/approve", dependencies=[Depends(_require_analyst)], response_model=TaskDiscoverySession)
 async def approve_discovery_task(session_id: str, _: str = Depends(require_admin),
-                                 split_task: bool = Body(False, embed=True)):
+                                 split_task: bool = Body(False, embed=True),
+                                 jira_prompt_target: str = Body("", embed=True),
+                                 create_jira_issue: bool = Body(False, embed=True),
+                                 jira_project_key: str = Body("", embed=True),
+                                 jira_issue_type: str = Body("", embed=True)):
     try:
-        return await task_discovery_service.approve(session_id, split_task=split_task)
+        return await task_discovery_service.approve(
+            session_id, split_task=split_task, jira_prompt_target=jira_prompt_target,
+            create_jira_issue=create_jira_issue, jira_project_key=jira_project_key,
+            jira_issue_type=jira_issue_type,
+        )
     except (DiscoveryError, DiscoveryNotFound, DiscoveryConflict, jira_integration.JiraError) as exc:
         raise discovery_http_error(exc) from exc
 
@@ -5001,6 +5012,54 @@ async def remove_mcp_server_from_stage(project_id: str, stage: str, server_name:
         "removed": server_name
     }
 
+
+# ------------------------------------------------------------------ notifications
+def _notification_user(request: Request) -> dict[str, Any]:
+    """Authenticated account for the bell menu, or 401 when auth is enabled."""
+    session = _require_sdlc_session(request)
+    if session is None:
+        raise HTTPException(401, "Login is required for notifications.")
+    return session["user"]
+
+
+@app.get("/api/notifications")
+async def get_notifications(request: Request, page: int = Query(1, ge=1),
+                             page_size: int = Query(5, ge=1, le=50)):
+    user = _notification_user(request)
+    tasks = [task.model_dump() for task in await sdlc_task_manager.list_tasks()]
+    try:
+        await asyncio.to_thread(notifications.sync_for_tasks, tasks)
+    except Exception as exc:  # the list still works if the sync write fails
+        logging.getLogger("taskloom.notifications").warning("sync failed: %s", exc)
+    return await asyncio.to_thread(notifications.list_for_user, user, page=page, page_size=page_size)
+
+
+@app.post("/api/notifications/{notification_id}/read")
+async def read_notification(notification_id: str, request: Request):
+    user = _notification_user(request)
+    await asyncio.to_thread(notifications.mark_read, str(user["id"]), notification_id)
+    return {"ok": True}
+
+
+@app.post("/api/notifications/read-all")
+async def read_all_notifications(request: Request):
+    user = _notification_user(request)
+    await asyncio.to_thread(notifications.mark_all_read, str(user["id"]))
+    return {"ok": True}
+
+
+@app.delete("/api/notifications/{notification_id}")
+async def remove_notification(notification_id: str, request: Request):
+    user = _notification_user(request)
+    await asyncio.to_thread(notifications.delete_one, str(user["id"]), notification_id)
+    return {"ok": True}
+
+
+@app.delete("/api/notifications")
+async def remove_all_notifications(request: Request):
+    user = _notification_user(request)
+    await asyncio.to_thread(notifications.delete_all, str(user["id"]))
+    return {"ok": True}
 
 # Register the frontend fallback after every API route.
 dist = Path(__file__).parents[2] / "frontend" / "dist"

@@ -653,8 +653,7 @@ test('normal members get stage-review controls from scoped RBAC permissions', ()
   assert.match(auth, /session\.access/);
   assert.match(reviews, /canDecide = false/);
   assert.match(reviews, /review\.decision === 'pending' && \(member\?\.id === review\.member_id \|\| canDecide\)/);
-  assert.match(dashboard, /canDecide=\{hasPermission\(session, 'human_review\.respond', \{/);
-  assert.match(dashboard, /projectId: selectedTask\.project_config_id, stageId: selectedTask\.stage_review\.stage/);
+  assert.match(dashboard, /canDecide=\{canActOnStage\(selectedTask\.project_config_id, selectedTask\.stage_review\.stage,\s*'human_review\.respond'\)\}/);
 });
 
 test('sidebar menu is tailored to the active panel role', () => {
@@ -667,18 +666,20 @@ test('sidebar menu is tailored to the active panel role', () => {
   assert.match(source, /\['members',t\('team_members'\),Users\]/);
   assert.match(source, /\['roles',t\('team_roles_and_permissions'\),KeyRound\]/);
   assert.match(source, /\['assignments',t\('team_project_stage_scope'\),Link2\]/);
-  assert.match(source, /\{\(superAdmin\|\|teamAdmin\)&&<span className="admin-menu-section">\{adminArea\}<\/span>\}/);
-  assert.match(source, /\{!superAdmin&&<span className="admin-menu-section admin-menu-section-secondary">\{workspaceArea\}<\/span>\}/);
-  assert.match(source, /const workspaceArea=t\('workspace_label'\)/);
-  assert.match(source, /\{!superAdmin&&sdlcMenu\.map/);
+  // Sidebar is now grouped: Workspace / Engineering / Administration
+  assert.match(source, /navGroups/);
+  assert.match(source, /nav_group_workspace/);
+  assert.match(source, /nav_group_engineering/);
+  assert.match(source, /nav_group_administration/);
+  assert.match(source, /className="tl-nav-group"/);
   assert.match(source, /<TeamAdminPanel session=\{session\} tab=\{adminTab\} onTabChange=\{setAdminTab\}\/>/);
 });
 
 test('super admin sidebar hides the workspace menu and keeps the system panel open', () => {
   const source = readFileSync(new URL('./main.jsx', import.meta.url), 'utf8');
 
-  assert.match(source, /const sdlcMenu=superAdmin\?\[\]:\[/);
-  assert.match(source, /if\(superAdmin&&view!=='team-admin'\)setView\('team-admin'\)/);
+  assert.match(source, /const sdlcMenu=superAdmin\?\[\['roles'/);
+  assert.match(source, /if\(superAdmin&&!\['team-admin','roles','settings'\]\.includes\(view\)\)setView\('team-admin'\)/);
   assert.match(source, /const isSuper=isSuperAdmin\(next\);const target=isSuper\?'super'/);
   for (const view of ['overview', 'tasks', 'create-task', 'sdlc', 'releases']) {
     assert.match(source, new RegExp(`\\['${view}',t\\(`));

@@ -944,3 +944,182 @@ def test_voice_input_only_returns_editable_text(api, monkeypatch):
     assert client.post(url, headers=headers, content=b"sample").json() == {"detail": "voice_auth"}
     monkeypatch.setattr(voice_input, "MAX_BYTES", 3)
     assert client.post(url, headers=headers, content=b"sample").status_code == 413
+
+
+def test_existing_issue_comment_target_keeps_description_and_posts_a_comment(api, monkeypatch):
+    client, service, tasks = api
+    updates = []
+    comments = []
+
+    async def fake_connect(*args, **kwargs):
+        return {"account": "alice", "email": "", "account_id": "a1"}
+
+    async def fake_get(base, username, secret, key, auth_mode="auto"):
+        return issue()
+
+    async def fake_update(base, username, secret, key, summary, description, auth_mode="auto"):
+        updates.append((key, summary, description))
+        return {**issue(), "summary": summary, "description": description}
+
+    async def fake_comment(secrets, key, url, text):
+        comments.append((key, url, text))
+
+    monkeypatch.setattr(jira_integration, "connect", fake_connect)
+    monkeypatch.setattr(jira_integration, "get_issue", fake_get)
+    monkeypatch.setattr(jira_integration, "update_issue", fake_update)
+    monkeypatch.setattr(jira_integration, "add_comment", fake_comment)
+    monkeypatch.setattr(service, "_run_analyst", _fake_analyst({"title": "Cart checkout"}, final=True))
+
+    session = client.post("/api/task-discovery/sessions", json={"project_id": "shop"}).json()
+    client.put("/api/integrations/jira", json={"url": BASE, "token": TOKEN})
+    client.post(f"/api/task-discovery/sessions/{session['id']}/jira/select", json={"key": "SHOP-7"})
+    client.post(f"/api/task-discovery/sessions/{session['id']}/runner", json={
+        "runner": "native", "provider": "ollama", "model": "qwen3",
+    })
+    client.post(f"/api/task-discovery/sessions/{session['id']}/final")
+    approved = client.post(f"/api/task-discovery/sessions/{session['id']}/approve",
+                           json={"jira_prompt_target": "comment"})
+    assert approved.status_code == 200, approved.text
+    body = approved.json()
+    assert body["jira_prompt_target"] == "comment"
+    assert updates and updates[0][2] == "Users need a cart."
+    assert comments and comments[0][0] == "SHOP-7"
+    assert comments[0][2].startswith("# Cart checkout")
+    task = asyncio.run(tasks.load_task(body["pipeline_task_id"]))
+    assert task.jira_issue_key == "SHOP-7"
+
+
+def test_new_issue_comment_target_creates_the_issue_then_posts_the_prompt_as_a_comment(api, monkeypatch):
+    client, service, _ = api
+    created = []
+    comments = []
+
+    async def fake_connect(*args, **kwargs):
+        return {"account": "alice", "email": "", "account_id": "a1"}
+
+    async def fake_create(base, username, secret, project_key, summary, description, issue_type, auth_mode="auto"):
+        created.append((project_key, summary, description, issue_type))
+        return issue("SHOP-99")
+
+    async def fake_comment(secrets, key, url, text):
+        comments.append((key, text))
+
+    monkeypatch.setattr(jira_integration, "connect", fake_connect)
+    monkeypatch.setattr(jira_integration, "create_issue", fake_create)
+    monkeypatch.setattr(jira_integration, "add_comment", fake_comment)
+    monkeypatch.setattr(service, "_run_analyst", _fake_analyst({"title": "Cart checkout"}, final=True))
+
+    session = client.post("/api/task-discovery/sessions", json={"project_id": "shop"}).json()
+    client.put("/api/integrations/jira", json={"url": BASE, "token": TOKEN})
+    client.post(f"/api/task-discovery/sessions/{session['id']}/jira/new", json={
+        "request": "Users need a cart before checkout.", "project_key": "SHOP", "issue_type": "Task",
+    })
+    client.post(f"/api/task-discovery/sessions/{session['id']}/runner", json={
+        "runner": "native", "provider": "ollama", "model": "qwen3",
+    })
+    client.post(f"/api/task-discovery/sessions/{session['id']}/final")
+    approved = client.post(f"/api/task-discovery/sessions/{session['id']}/approve",
+                           json={"jira_prompt_target": "comment"})
+    assert approved.status_code == 200, approved.text
+    assert created and created[0][0] == "SHOP" and created[0][2] == ""
+    assert comments and comments[0][0] == "SHOP-99" and comments[0][1].startswith("# Cart checkout")
+
+
+def test_skipped_jira_can_create_a_new_issue_at_approval_and_still_link_the_pipeline_task(api, monkeypatch):
+    client, service, tasks = api
+    created = []
+
+    async def fake_connect(*args, **kwargs):
+        return {"account": "alice", "email": "", "account_id": "a1"}
+
+    async def fake_create(base, username, secret, project_key, summary, description, issue_type, auth_mode="auto"):
+        created.append((project_key, summary, description, issue_type))
+        return issue("SHOP-77")
+
+    monkeypatch.setattr(jira_integration, "connect", fake_connect)
+    monkeypatch.setattr(jira_integration, "create_issue", fake_create)
+    monkeypatch.setattr(service, "_run_analyst", _fake_analyst({"title": "Simple change"}, final=True))
+
+    session = client.post("/api/task-discovery/sessions", json={"project_id": "shop"}).json()
+    client.put("/api/integrations/jira", json={"url": BASE, "token": TOKEN})
+    client.post(f"/api/task-discovery/sessions/{session['id']}/jira/skip")
+    client.post(f"/api/task-discovery/sessions/{session['id']}/runner", json={
+        "runner": "native", "provider": "ollama", "model": "qwen3",
+    })
+    client.post(f"/api/task-discovery/sessions/{session['id']}/final")
+    approved = client.post(f"/api/task-discovery/sessions/{session['id']}/approve", json={
+        "create_jira_issue": True, "jira_project_key": "shop", "jira_issue_type": "Task",
+    })
+    assert approved.status_code == 200, approved.text
+    body = approved.json()
+    assert body["jira_mode"] == "new"
+    assert body["jira_issue"]["key"] == "SHOP-77"
+    assert created and created[0][0] == "SHOP" and created[0][1] == "Simple change"
+    task = asyncio.run(tasks.load_task(body["pipeline_task_id"]))
+    assert task.jira_issue_key == "SHOP-77"
+    assert task.jira_issue_url == f"{BASE}/browse/SHOP-77"
+    assert task.discovery_session_id == session["id"]
+
+
+def test_skipped_jira_needs_a_project_key_to_create_the_issue_at_approval(api, monkeypatch):
+    client, service, _ = api
+    monkeypatch.setattr(service, "_run_analyst", _fake_analyst({"title": "Simple change"}, final=True))
+    session = client.post("/api/task-discovery/sessions", json={"project_id": "shop"}).json()
+    client.post(f"/api/task-discovery/sessions/{session['id']}/jira/skip")
+    client.post(f"/api/task-discovery/sessions/{session['id']}/runner", json={
+        "runner": "native", "provider": "ollama", "model": "qwen3",
+    })
+    client.post(f"/api/task-discovery/sessions/{session['id']}/final")
+    response = client.post(f"/api/task-discovery/sessions/{session['id']}/approve",
+                           json={"create_jira_issue": True, "jira_project_key": ""})
+    assert response.status_code == 409
+
+
+def test_jira_status_stops_reporting_connected_after_the_credential_is_rejected(api, monkeypatch):
+    client, service, _ = api
+
+    async def fake_connect(*args, **kwargs):
+        return {"account": "alice", "email": "", "account_id": "a1"}
+
+    async def expired(*args, **kwargs):
+        raise jira_integration.JiraError("Jira session cookie is invalid or expired.", 401)
+
+    monkeypatch.setattr(jira_integration, "connect", fake_connect)
+    monkeypatch.setattr(jira_integration, "search", expired)
+
+    assert client.put("/api/integrations/jira", json={
+        "url": BASE, "auth_mode": "cookie", "secret": "JSESSIONID=abc",
+    }).status_code == 200
+    assert client.get("/api/integrations/jira").json()["connected"] is True
+
+    failed = client.get("/api/integrations/jira/issues?query=cart")
+    assert failed.status_code == 400
+    status = client.get("/api/integrations/jira").json()
+    assert status["connected"] is False
+    assert "invalid or expired" in status["error"]
+
+
+def test_jira_status_verify_checks_the_saved_credential_and_clears_it_after_reconnecting(api, monkeypatch):
+    client, service, _ = api
+    calls = []
+
+    async def fake_connect(*args, **kwargs):
+        return {"account": "alice", "email": "", "account_id": "a1"}
+
+    monkeypatch.setattr(jira_integration, "connect", fake_connect)
+    assert client.put("/api/integrations/jira", json={"url": BASE, "token": TOKEN}).status_code == 200
+
+    async def expired(*args, **kwargs):
+        calls.append(1)
+        raise jira_integration.JiraError("Jira access token is invalid or expired.", 401)
+
+    monkeypatch.setattr(jira_integration, "connect", expired)
+    verified = client.get("/api/integrations/jira?verify=true").json()
+    assert calls and verified["connected"] is False
+    assert "invalid or expired" in verified["error"]
+    assert client.get("/api/integrations/jira").json()["connected"] is False
+
+    monkeypatch.setattr(jira_integration, "connect", fake_connect)
+    assert client.put("/api/integrations/jira", json={"url": BASE, "token": TOKEN}).status_code == 200
+    assert client.get("/api/integrations/jira?verify=true").json()["connected"] is True
+    assert "error" not in client.get("/api/integrations/jira").json()
