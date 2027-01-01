@@ -19,6 +19,22 @@ env_path = Path(__file__).resolve().parents[2] / ".env"
 if env_path.exists():
     load_dotenv(env_path)
 
+
+def _safe_console_streams() -> None:
+    """Never let a non-ASCII log line (stage summaries are localized) crash the server.
+
+    On Windows the redirected stdout/stderr default to cp1252; a print() of a Persian
+    summary raised UnicodeEncodeError and marked a finished stage as failed.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
+_safe_console_streams()
+
 from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse

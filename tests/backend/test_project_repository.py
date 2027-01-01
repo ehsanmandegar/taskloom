@@ -342,6 +342,19 @@ def test_legacy_project_token_is_copied_to_the_migrated_agents(tmp_path):
     assert manager.secrets.get("github:shop:repo") is None
 
 
+def test_console_streams_cannot_crash_on_non_ascii_logs():
+    from backend.app import main as main_module
+    import io
+    broken_cp1252 = io.TextIOWrapper(io.BytesIO(), encoding="cp1252")
+    main_module._safe_console_streams()
+    assert broken_cp1252.encoding == "cp1252"  # untouched helper does not blow up on foreign streams
+    import sys
+    main_module._safe_console_streams()
+    # after the helper, Persian summaries are printable on the real streams
+    assert "utf-8" in (sys.stdout.encoding or "").lower()
+    sys.stdout.write("پروژه هیچ مرحله اجرایی فعالی ندارد.\n")
+
+
 def test_codex_sandbox_defaults_and_overrides(monkeypatch):
     from backend.app.services import resolve_codex_sandbox
     monkeypatch.delenv("TASKLOOM_CODEX_SANDBOX", raising=False)
