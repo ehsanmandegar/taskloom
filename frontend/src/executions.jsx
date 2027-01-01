@@ -1,6 +1,6 @@
 ﻿import React, {useCallback, useEffect, useMemo, useState} from 'react';
 import {
-  Activity, AlertTriangle, Bot, CheckCircle2, ChevronRight, Clock, Filter, PlayCircle,
+  Activity, AlertTriangle, UserRound, Bot, CheckCircle2, ChevronRight, Clock, Filter, PlayCircle,
   RefreshCw, Search, Square, Terminal, XCircle,
 } from 'lucide-react';
 import { useTranslation } from './translation_context';
@@ -105,10 +105,15 @@ export default function ExecutionsPage() {
     return base;
   }, [tasks]);
 
+  const [eventQuery,setEventQuery] = useState('');
+  const [expanded,setExpanded] = useState(false);
+  const currentId = selected?.base_task?.task_id || selected?.id;
+  useEffect(()=>{setExpanded(false);setEventQuery('')},[currentId]);
   const selectedEvents = useMemo(() => {
     if (!selected) return [];
-    return [...(selected.timeline || [])].sort((a, b) => new Date(b.at) - new Date(a.at));
-  }, [selected]);
+    const term=eventQuery.trim().toLowerCase();
+    return (selected.timeline || []).filter(event=>[event.message,event.actor,event.kind].some(value=>String(value||'').toLowerCase().includes(term))).sort((a, b) => new Date(b.at) - new Date(a.at));
+  }, [selected,eventQuery]);
 
   const fmtTime = value => {
     if (!value) return '—';
@@ -221,17 +226,20 @@ export default function ExecutionsPage() {
             <div><span>{t('exec_updated')}</span><strong>{fmtTime(selected.updated_at)}</strong></div>
           </div>
 
+          {(String(selected.base_task?.error||'').length>2000 || String(selected.base_task?.live_output||'').length>4000) &&
+            <button type="button" className="tl-btn" aria-expanded={expanded} onClick={()=>setExpanded(!expanded)}>{t(expanded?'log_collapse':'log_expand')}</button>}
           {selected.base_task?.error && <pre className="exec-error-block" dir="ltr" role="alert">
-            <AlertTriangle size={14} /> {String(selected.base_task.error).slice(0, 2000)}
+            <AlertTriangle size={14} /> {expanded ? String(selected.base_task.error) : String(selected.base_task.error).slice(0, 2000)}
           </pre>}
           {selected.base_task?.live_output && <div className="exec-live">
             <div className="exec-log-head"><Terminal size={14} aria-hidden="true" /><span>{t('exec_live_output')}</span></div>
-            <pre className="exec-live-output" dir="ltr">{String(selected.base_task.live_output).slice(-4000)}</pre>
+            <pre className="exec-live-output" dir="ltr">{expanded ? String(selected.base_task.live_output) : String(selected.base_task.live_output).slice(-4000)}</pre>
           </div>}
 
           <div className="exec-log-head"><Terminal size={14} aria-hidden="true" /><span>{t('exec_log')}</span><Badge tone="idle">{selectedEvents.length}</Badge></div>
+          <input className="tl-log-search" type="search" aria-label={t('log_search')} placeholder={t('log_search')} value={eventQuery} onChange={event=>setEventQuery(event.target.value)}/>
           {selectedEvents.length === 0
-            ? <div className="tl-empty"><Clock size={20} aria-hidden="true" /><strong>{t('exec_no_events')}</strong></div>
+            ? <div className="tl-empty"><Clock size={20} aria-hidden="true" /><strong>{t(eventQuery?'cmd_empty':'exec_no_events')}</strong></div>
             : <ol className="exec-log">
               {selectedEvents.map((event, index) => {
                 const tone = /fail|error/i.test(event.kind) ? 'danger'
@@ -245,7 +253,7 @@ export default function ExecutionsPage() {
                       <span dir="auto">{event.message}</span>
                     </div>
                     <div className="exec-log-meta">
-                      <span>{event.actor === 'human' ? <Bot size={11} aria-hidden="true" /> : <Bot size={11} aria-hidden="true" />}{event.actor}</span>
+                      <span>{event.actor === 'human' ? <UserRound size={11} aria-hidden="true" /> : <Bot size={11} aria-hidden="true" />}{event.actor}</span>
                       {event.stage && <span>{event.stage}</span>}
                       {event.duration_seconds != null && <span><Clock size={11} aria-hidden="true" />{fmtDuration(event.duration_seconds)}</span>}
                       <time dateTime={event.at}>{fmtTime(event.at)}</time>

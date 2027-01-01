@@ -2,7 +2,7 @@
 import {useLive} from './use_live.jsx';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  AlertCircle, ArrowRight, CheckCircle2, ClipboardList, Eye, FileCode, GitBranch, LayoutDashboard,
+  Folder, AlertCircle, ArrowRight, CheckCircle2, ClipboardList, Eye, FileCode, GitBranch, LayoutDashboard,
   MessageCircle, Pause, Play, RefreshCw, XCircle,
 } from 'lucide-react';
 import { useTranslation } from './translation_context';
@@ -29,7 +29,7 @@ function statusFallback(status, t) {
   return status || t('dashboard_status_unknown');
 }
 
-export default function DashboardOverview({onNavigate}) {
+export default function DashboardOverview({onNavigate,onTask,canChat=true}) {
   const { t, language, formatNumber } = useTranslation();
   const [tasks, setTasks] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -119,7 +119,10 @@ export default function DashboardOverview({onNavigate}) {
   };
 
   const heading = t('dashboard_overview_heading');
+  const inspect = task => onTask && (task.base_task?.task_id || task.id)
+    ? onTask({taskId:task.base_task?.task_id || task.id,projectId:task.project_config_id}) : goto('sdlc');
   const statCards = [
+    { key:'projects', label:t('projects'), value:projects.length, Icon:Folder, tone:'idle' },
     { key: 'total', label: t('dashboard_stats_total'), value: stats.total, Icon: ClipboardList, tone: 'idle' },
     { key: 'active', label: t('dashboard_stats_active'), value: stats.active, Icon: Play, tone: 'info' },
     { key: 'human', label: t('dashboard_stats_human'), value: stats.human, Icon: Eye, tone: 'warning' },
@@ -142,7 +145,7 @@ export default function DashboardOverview({onNavigate}) {
           <RefreshCw size={15} className={loading ? 'spin' : ''} aria-hidden="true" />
           {loading ? t('release_refreshing') : t('release_refresh')}
         </button>
-        {goto && <button type="button" className="tl-btn tl-btn-primary" onClick={() => goto('create-task')}>
+        {canChat && onNavigate && <button type="button" className="tl-btn tl-btn-primary" onClick={() => goto('create-task')}>
           <MessageCircle size={15} aria-hidden="true" />{t('create_task')}
         </button>}
       </div>
@@ -176,7 +179,7 @@ export default function DashboardOverview({onNavigate}) {
             {needsAttention.map(task => {
               const danger = ['failed', 'blocked'].includes(task.sdlc_status);
               return <li key={task.id || taskId(task)}>
-                <button type="button" className="tl-attention-row" onClick={() => goto && goto('sdlc')}>
+                <button type="button" className="tl-attention-row" onClick={() => inspect(task)}>
                   <StatusDot tone={danger ? 'danger' : 'warning'} pulse={!danger} />
                   <span className="tl-attention-main">
                     <strong dir="auto">{taskTitle(task)}</strong>
@@ -205,7 +208,7 @@ export default function DashboardOverview({onNavigate}) {
               const tone = toneForStatus(task.sdlc_status);
               const label = statusId?.startsWith('stage:') ? t('dashboard_status_stage_running') : statusFallback(task.sdlc_status, t);
               return <li key={task.base_task?.task_id || task.id}>
-                <button type="button" className="tl-activity-row" onClick={() => goto && goto('sdlc')}>
+                <button type="button" className="tl-activity-row" onClick={() => inspect(task)}>
                   <StatusDot tone={tone} pulse={ACTIVE_STATUSES.includes(task.sdlc_status)} />
                   <span className="tl-activity-main">
                     <strong dir="auto">{taskTitle(task)}</strong>

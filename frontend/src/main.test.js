@@ -551,8 +551,8 @@ test('super admin panel creates a team together with its manager credentials', (
   assert.match(panel, /t\('team_admin_password'\)/);
   assert.match(panel, /setNotice\(tf\('team_team_created', created\.name/);
   assert.match(styles, /\.team-admin-item-title\s*\{/);
-  assert.match(panel, /row\.owner_display_name \|\| row\.owner_username/);
-  assert.match(panel, /if \(created\.owner\)/);
+  assert.match(panel, /row\.owner_display_name \|\| owner\?\.display_name \|\| username/);
+  assert.match(panel, /await refreshTeams\(created\.id\);\s+await refreshAdminUsers\(\);\s+setNotice\(tf\(.*created\.owner\?\.username \|\| ownerUsername/);
   assert.match(panel, /function refreshAdminUsers\(\)/);
 });
 

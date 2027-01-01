@@ -90,6 +90,7 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
   const label = tf('team_enter_panel_named', activeRole.label);
   const form = (
       <form className="team-admin-login" aria-label={label} onSubmit={submit}>
+        {gate&&<div className="tl-login-brand" dir="ltr">TaskLoom</div>}
         <div className="team-admin-login-head">
           <span className="team-admin-login-icon"><ActiveIcon size={21}/></span>
           <div>
@@ -127,9 +128,23 @@ export function AdminLoginModal({ mode = 'admin', onClose = () => {}, onSuccess,
   return <ModalShell label={label} onClose={onClose}>{form}</ModalShell>;
 }
 
+function DirectorySearch({query,setQuery,total,count}) {
+  return <div className="tl-directory-search">
+    <input type="search" value={query} aria-label={t('directory_search')} placeholder={t('directory_search')}
+      onChange={event=>setQuery(event.target.value)}/>
+    <output dir="ltr">{formatNumber(count)} / {formatNumber(total)}</output>
+  </div>;
+}
+
+function directoryMatches(query,...values) {
+  const clean=value=>String(value??'').toLowerCase().replace(/ي/g,'ی').replace(/ك/g,'ک').replace(/[\s\u200c]+/g,'');
+  return values.some(value=>clean(value).includes(clean(query)));
+}
+
 function TeamDirectory({teams, adminUsers, usersPending, projectTeams, teamView, openManagerEdit}) {
+  const [query,setQuery]=useState('');
   if (!teams.length) return null;
-  const rows = teams.map(row => {
+  const rows = teams.filter(row=>directoryMatches(query,row.name,row.slug,row.id,row.owner_display_name,row.owner_username)).map(row => {
     const owner = adminUsers.find(user => user.id === row.owner_user_id);
     const username = row.owner_username || owner?.username;
     const name = row.owner_display_name || owner?.display_name || username || '\u2014';
@@ -167,8 +182,11 @@ function TeamDirectory({teams, adminUsers, usersPending, projectTeams, teamView,
       <td>{row.description || '\u2014'}</td><td>{edit}</td>
     </tr>;
   });
-  if (teamView === 'grid') return <div className="projects-grid team-directory">{rows}</div>;
-  return <div className="tl-panel team-directory">
+  return <>
+    <DirectorySearch query={query} setQuery={setQuery} total={teams.length} count={rows.length}/>
+    {!rows.length ? <p className="team-admin-empty">{t('directory_empty')}</p>
+    : teamView === 'grid' ? <div className="projects-grid team-directory">{rows}</div>
+    : <div className="tl-panel team-directory">
     <table className="projects-table" aria-label={t('team_teams_title')}>
       <thead><tr>
         {['team_team_name', 'team_role_team_admin', 'team_users', 'projects', 'team_description'].map(key =>
@@ -177,7 +195,8 @@ function TeamDirectory({teams, adminUsers, usersPending, projectTeams, teamView,
       </tr></thead>
       <tbody>{rows}</tbody>
     </table>
-  </div>;
+  </div>}
+  </>;
 }
 
 function useDirectoryView(section, viewer) {
@@ -204,7 +223,9 @@ function ViewToggle({label, view, onChange}) {
 function AdminDirectory({section, viewer, label, icon, hint, firstColumn, children}) {
   const [view, changeView] = useDirectoryView(section, viewer);
   const items = React.Children.toArray(children);
-  const rows = items.filter(item => item.type === AdminItemCard);
+  const [query,setQuery]=useState('');
+  const records = items.filter(item => item.type === AdminItemCard);
+  const rows = records.filter(({props})=>directoryMatches(query,props.searchName||props.title,props.subtitle,props.searchId));
   const fields = React.Children.toArray(rows[0]?.props.children);
   const hasActions = rows.some(row => row.props.actions);
   return <>
@@ -212,7 +233,8 @@ function AdminDirectory({section, viewer, label, icon, hint, firstColumn, childr
       <h2>{icon}{label}{hint}</h2>
       <ViewToggle label={label} view={view} onChange={changeView}/>
     </div>
-    {!rows.length ? children : view === 'grid' ? <div className="team-admin-cards">{rows}</div> :
+    {records.length>0 && <DirectorySearch query={query} setQuery={setQuery} total={records.length} count={rows.length}/>}
+    {!records.length ? children : !rows.length ? <p className="team-admin-empty">{t('directory_empty')}</p> : view === 'grid' ? <div className="team-admin-cards">{rows}</div> :
       <div className="tl-panel admin-directory-table">
         <table className="projects-table" aria-label={label}>
           <thead><tr>
@@ -961,7 +983,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <AdminDirectory key="users" section="users" viewer={viewer} label={t('team_users_title')}
               icon={<UserRound size={17}/>} firstColumn={t('team_user')} hint={<InfoHint className="team-admin-title-hint" label={t('team_users_title')}>{t('team_users_unique_note')}</InfoHint>}>
               {adminUsers.map(user => (
-                <AdminItemCard key={user.id} title={user.display_name || user.username} subtitle={user.username}
+                <AdminItemCard key={user.id} searchId={user.id} title={user.display_name || user.username} subtitle={user.username}
                   actions={
                     <button
                       type="button"
@@ -1023,7 +1045,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <AdminDirectory key="members" section="members" viewer={viewer} label={t('team_team_members_title')}
               icon={<Users size={17}/>} firstColumn={t('team_user')}>
               {members.map(member => (
-                <AdminItemCard key={member.user_id} title={member.display_name || member.username} subtitle={member.username}
+                <AdminItemCard key={member.user_id} searchId={member.user_id} title={member.display_name || member.username} subtitle={member.username}
                   actions={<>
                     <button type="button" onClick={() => toggleMember(member)} title={member.is_active ? t('disable') : t('enable')}>{member.is_active ? <X size={14}/> : <Check size={14}/>}</button>
                     <button type="button" onClick={() => { setResetTarget(member); setNewPassword(''); }} title={t('team_set_password')}><Lock size={14}/></button>
@@ -1055,7 +1077,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <AdminDirectory key="roles" section="roles" viewer={viewer} label={t('team_team_roles_title')}
               icon={<KeyRound size={17}/>} firstColumn={t('team_role_name')}>
               {roles.map(role => (
-                <AdminItemCard key={role.id} active={selectedRoleId === role.id}
+                <AdminItemCard key={role.id} searchName={role.name} searchId={role.id} active={selectedRoleId === role.id}
                   title={<button type="button" className="tl-link admin-role-select" aria-pressed={selectedRoleId === role.id}
                     onClick={() => setSelectedRoleId(role.id)}>
                     {role.is_system && <ShieldCheck size={15}/>}{role.name}
@@ -1108,7 +1130,7 @@ export default function TeamAdminPanel({ session, tab: controlledTab, onTabChang
             <AdminDirectory key="scopes" section="scopes" viewer={viewer} label={t('team_current_scopes')}
               icon={<Link2 size={17}/>} firstColumn={t('team_user')}>
               {assignments.map(assignment => (
-                <AdminItemCard key={assignment.id} title={assignment.display_name || assignment.username} subtitle={assignment.username}
+                <AdminItemCard key={assignment.id} searchId={[assignment.project_id,assignment.stage_id,assignment.user_id].join(" ")} title={assignment.display_name || assignment.username} subtitle={assignment.username}
                   actions={<button type="button" onClick={() => deleteAssignment(assignment)} title={t('delete')}><Trash2 size={14}/></button>}>
                   <AdminItemField label={t('team_role')} wide>{assignment.role_name}</AdminItemField>
                   <AdminItemField label={t('create_task_step_project')}>

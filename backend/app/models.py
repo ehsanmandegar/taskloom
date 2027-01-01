@@ -392,6 +392,18 @@ class StageRunner(str, Enum):
     hermes = "hermes"
 
 
+class CodexSandbox(str, Enum):
+    """How much freedom the Codex CLI gets inside a task worktree.
+
+    auto: let Taskloom decide (an explicit TASKLOOM_CODEX_SANDBOX, else danger-full-access on
+    Windows where `workspace-write` is effectively read-only, else workspace-write).
+    """
+    auto = "auto"
+    workspace_write = "workspace-write"
+    danger_full_access = "danger-full-access"
+    read_only = "read-only"
+
+
 class RepositoryMode(str, Enum):
     none = "none"          # the stage uses its own project_path; nothing is created or cloned
     create = "create"      # from scratch: Taskloom creates a private GitHub repo on the first push
@@ -492,7 +504,8 @@ class AgentConfig(BaseModel):
     reasoning_effort: ReasoningEffort = ""
     provider_override: str | None = Field(default=None, max_length=50)  # "ollama", "codex", "claude"
     model_override: str | None = Field(default=None, max_length=200)    # specific model name
-    
+    codex_sandbox: CodexSandbox = CodexSandbox.auto  # per-stage override for the Codex CLI sandbox
+
     # Per-Stage MCP Configuration (NEW!)
     mcp_servers: list[str] = Field(default_factory=list)  # List of MCP server names for this stage
     mcp_failure_mode: McpFailureMode = McpFailureMode.warning  # How to handle MCP failures
@@ -692,6 +705,7 @@ class ProjectAISettings(BaseModel):
     default_model: str = "qwen3:4b"
     codex_profile: str = ""
     reasoning_effort: ReasoningEffort = ""
+    codex_sandbox: CodexSandbox = CodexSandbox.auto
     stage_providers: dict[str, StageProviderConfig] = Field(default_factory=dict)
     ollama_endpoint: str = "http://localhost:11434"
     codex_endpoint: str = ""

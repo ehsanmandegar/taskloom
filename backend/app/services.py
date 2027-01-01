@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Callable
 from zipfile import BadZipFile, ZipFile
 
-from .models import AgentType, ChatMessage, GitProvider, McpFailureMode, McpStatus, RunStatus, TaskRequest, TaskState, SDLCTask, SDLCProjectConfig, AgentResult, ModelInfo, ProjectModelSettings, Change, AgentConfig, StageReview, StageProviderConfig
+from .models import AgentType, ChatMessage, GitProvider, McpFailureMode, McpStatus, RunStatus, TaskRequest, TaskState, SDLCTask, SDLCProjectConfig, AgentResult, ModelInfo, ProjectModelSettings, Change, AgentConfig, StageReview, StageProviderConfig, CodexSandbox
 from . import live, db, paths, cli_accounts
 
 
@@ -1091,9 +1091,27 @@ def agent_executable(agent_type: AgentType) -> str:
     return executable
 
 
+def resolve_codex_sandbox(sandbox: "CodexSandbox | str | None" = None) -> str:
+    """The Codex CLI sandbox mode to run with.
+
+    Location order: an explicit stage/project value (not auto) -> TASKLOOM_CODEX_SANDBOX ->
+    auto. "auto" picks danger-full-access on Windows, where Codex's workspace-write sandbox has
+    no way to execute shell commands at all; every other platform keeps workspace-write.
+    """
+    from .models import CodexSandbox
+    value = getattr(sandbox, "value", sandbox) or ""
+    if value in ("", "auto"):
+        value = (os.environ.get("TASKLOOM_CODEX_SANDBOX") or "").strip().lower()
+    if value == "auto" or not value:
+        value = "danger-full-access" if os.name == "nt" else "workspace-write"
+    if value in {row.value for row in CodexSandbox} and value != "auto":
+        return value
+    return "danger-full-access" if os.name == "nt" else "workspace-write"
+
+
 def initial_agent_args(agent_type: AgentType, executable: str, prompt: str,
                        extra_dirs: list[str] | None = None, allowed_tools: list[str] | None = None,
-                       model: str | None = None) -> list[str]:
+                       model: str | None = None, sandbox: "CodexSandbox | str | None" = None) -> list[str]:
     if agent_type == AgentType.claude:
         # --add-dir lets the agent read the other SDLC stages' repositories (it is variadic, so it
         # must come before another option, never directly before the prompt).
@@ -1115,7 +1133,7 @@ def initial_agent_args(agent_type: AgentType, executable: str, prompt: str,
         ]
     # Codex: pass model via --model flag when explicitly specified
     model_args = ["--model", model] if model and model not in ("codex", "") else []
-    return [executable, "exec", "--sandbox", "workspace-write", "--color", "never", "--json", *model_args, prompt]
+    return [executable, "exec", "--sandbox", resolve_codex_sandbox(sandbox), "--color", "never", "--json", *model_args, prompt]
 
 
 def resume_agent_args(agent_type: AgentType, executable: str, session_id: str, prompt: str) -> list[str]:

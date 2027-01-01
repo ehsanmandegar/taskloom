@@ -17,7 +17,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function openTask({changes = {}, analysis = false, session, project = {}} = {}) {
+async function openTask({owners = [], changes = {}, analysis = false, session, project = {}} = {}) {
 
   const task = {
     title: 'Plan the release', base_task: {id:'t', task_id:'T-8'}, project_config_id:'beta',
@@ -38,7 +38,7 @@ async function openTask({changes = {}, analysis = false, session, project = {}} 
       requests.push([url, JSON.parse(opts.body)]);
       return {ok:false, json:async () => ({detail:'Task has changed'})};
     }
-    const data = url.endsWith('/projects') ? projects : url.endsWith('/stages') ? catalog
+    const data = url.endsWith('/stage-owners') ? owners : url.endsWith('/projects') ? projects : url.endsWith('/stages') ? catalog
       : url.endsWith('/tasks/T-8') ? task : url.includes('/tasks') ? [task] : [];
     return {ok:true, json:async () => data};
   }));
@@ -273,4 +273,13 @@ it('posts a scoped stage comment without publishing to Jira by default', async (
   await ui.findByRole('alert');
   expect(requests).toEqual([['/api/sdlc/tasks/T-8/comments',{stage:'scrum',body:'Reviewed scope',jira:false}]]);
   expect(field.value).toBe('  Reviewed scope  ');
+});
+
+it('keeps the stage owner notice inside the padded status section', async () => {
+  const {dialog} = await openTask({
+    session:{token:'test',user:{id:'u1'},memberships:[],permissions:['sdlc.view']},
+    owners:[{project_id:'beta',stage_id:'scrum',user_id:'u1',display_name:'Sprint owner'}],
+  });
+  const note=dialog.querySelector('.task-status-panel > .sdlc-owner-note[role="note"]');
+  expect(note?.textContent).toContain('Sprint owner');
 });

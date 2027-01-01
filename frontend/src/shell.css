@@ -225,3 +225,32 @@
 .app-topbar-actions .topbar-user { padding-inline: 8px; font: 600 var(--tl-fs-sm)/1 var(--tl-font); color: var(--tl-text); }
 .app-topbar-actions .topbar-logout-btn { padding-inline: 10px; font: 600 var(--tl-fs-sm)/1 var(--tl-font); color: var(--tl-text-muted); }
 .app-topbar-actions .topbar-logout-btn:hover { background: var(--red-3); color: var(--tl-status-danger-ink); }
+
+/* Workspace navigation and search */
+.tl-command-trigger,.tl-command-field,.tl-command [role=option] {
+  display:flex;align-items:center;gap:10px;font:inherit;color:var(--tl-text-muted);
+}
+.tl-command-trigger {
+  height:32px;padding-inline:9px;cursor:pointer;background:var(--tl-surface);
+  border:1px solid var(--tl-border);border-radius:var(--tl-radius-sm);
+}
+.tl-command-trigger kbd {font:12px var(--tl-font-mono)}
+.tl-command-trigger:hover {background:var(--tl-surface-hover);color:var(--tl-text)}
+.tl-command {
+  width:min(580px,94vw);max-height:85dvh;overflow:auto;align-self:start;margin-block-start:8dvh;
+  background:var(--tl-surface-raised);color:var(--tl-text);border:1px solid var(--tl-border);
+  border-radius:var(--tl-radius-lg);box-shadow:var(--tl-shadow-lg);font:14px/1.65 var(--tl-font);
+}
+.tl-command-field {padding:12px 16px;border-bottom:1px solid var(--tl-border)}
+.tl-command-field input {flex:1;min-width:0;background:transparent;color:var(--tl-text);font:inherit;border:0;outline:none}
+.tl-command-field:focus-within {border-color:var(--tl-brand)}
+.tl-command [role=listbox] {padding:6px;max-height:54dvh;overflow:auto}
+.tl-command [role=option] {
+  background:transparent;border:0;width:100%;text-align:start;cursor:pointer;
+  border-radius:var(--tl-radius-sm);padding:10px;overflow-wrap:anywhere;color:var(--tl-text);
+}
+.tl-command [role=option]:hover {background:var(--tl-surface-hover)}
+.tl-command [aria-selected=true] {background:var(--tl-brand-soft);color:var(--tl-brand-ink)}
+.tl-command small {margin-inline-start:auto;color:var(--tl-text-muted)}
+.tl-command p {padding-inline:18px}
+@media(max-width:900px){.tl-command-trigger kbd{display:none}.tl-command-trigger{padding-inline:6px}}

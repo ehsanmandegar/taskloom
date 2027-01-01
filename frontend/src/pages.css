@@ -141,3 +141,83 @@
 .todo-composer button { background: var(--tl-brand); border-color: var(--tl-brand); color: var(--tl-brand-contrast); }
 .todo-item .todo-delete { color: var(--tl-status-danger-ink); border-color: var(--red-7); }
 .hint, .hint-inline, label small { color: var(--tl-text-faint); }
+
+/* Shared access and workspace surfaces */
+.login-gate-page {
+  background:radial-gradient(ellipse at 50% 0%,var(--tl-brand-soft),transparent 56%),var(--tl-surface);
+}
+.login-gate-page > .team-admin-login {
+  max-width:490px;padding:clamp(18px,4vw,36px);background:var(--tl-surface-raised);
+  border:1px solid var(--tl-border);border-radius:var(--tl-radius-xl);box-shadow:var(--tl-shadow-md);
+}
+.tl-login-brand {display:flex;align-items:center;justify-content:center;gap:9px;color:var(--tl-text);font:700 22px/1.4 system-ui}
+.tl-login-brand::before {
+  content:"";width:24px;height:24px;background:var(--tl-brand);border-radius:6px;
+  clip-path:polygon(0 0,100% 0,100% 28%,64% 28%,64% 100%,36% 100%,36% 28%,0 28%);
+}
+.login-gate-page .team-admin-login-role {border-radius:var(--tl-radius-md);background:var(--tl-surface);box-shadow:none}
+.login-gate-page .team-admin-login-role.active {background:var(--tl-brand-soft);border-color:var(--tl-brand);color:var(--tl-brand-ink)}
+.login-gate-page .team-admin-login-role strong {font:600 13px/1.6 var(--tl-font)}
+.login-gate-page .team-admin-login-head p {font:14px/1.8 var(--tl-font)}
+.login-gate-page .team-admin-login input:not([type=checkbox]):not([type=radio]) {min-height:44px;font-size:16px}
+.taskloom-browser .page-hero-meta:has(.page-hero-pill) {display:none}
+.taskloom-browser .page-hero h1 {font:700 22px/1.6 var(--tl-font)}
+.taskloom-browser .page-hero p {color:var(--tl-text-muted);font:14px/1.8 var(--tl-font)}
+.taskloom-browser :is(.dashboard-stats,.exec-stats) {
+  gap:1px;background:var(--tl-border);border:1px solid var(--tl-border);border-radius:var(--tl-radius-lg);overflow:hidden;
+}
+.taskloom-browser :is(.dashboard-stats,.exec-stats) .tl-stat {
+  border:0;border-radius:0;box-shadow:none;background:var(--tl-surface-raised);
+}
+.sdlc-modal-overlay:has(> .sdlc-task-detail-modal[data-ui="M3"]) {
+  display:flex;align-items:stretch;justify-content:flex-end;padding:0;
+}
+.sdlc-modal-overlay > .sdlc-task-detail-modal[data-ui="M3"] {
+  margin:0;width:min(860px,100vw);height:100dvh;max-height:100dvh;border-radius:0;box-shadow:var(--tl-shadow-lg);
+}
+@media(prefers-reduced-motion:reduce){
+  .radix-themes *,.radix-themes *::before,.radix-themes *::after {animation-duration:0.01ms!important;animation-iteration-count:1!important;transition-duration:0.01ms!important}
+}
+.tl-task-tools {display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:12px}
+.taskloom-browser .projects-toolbar {display:flex;gap:10px;flex-wrap:wrap}
+.taskloom-browser .projects-search {flex:1 1 200px;min-width:0}
+.tl-log-search {font:14px var(--tl-font);width:100%;padding:9px 12px;color:var(--tl-text);background:var(--tl-surface);border:1px solid var(--tl-border);border-radius:var(--tl-radius-sm)}
+.exec-page :is(.exec-error-block,.exec-live-output) {max-height:42dvh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 var(--tl-font-mono)}
+.create-task-workspace[data-inspector=false] {grid-template-columns:minmax(0,1fr)}
+.create-task-page-chat .create-task-workspace-main {display:flex;flex-direction:column;min-width:0;gap:8px}
+.create-task-page-chat .create-task-workspace-main .create-task-chat {height:clamp(220px,43dvh,720px);flex:none;overflow:auto}
+.tl-chat-bar {display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.tl-chat-bar bdi {font:12px var(--tl-font-mono);color:var(--tl-text-muted);overflow-wrap:anywhere}
+.tl-chat-bar button {margin-inline-start:auto}
+@media(max-width:900px){.create-task-workspace[data-inspector=true]>.ci{max-height:35dvh;overflow:auto}}
+.stage-rail-label { text-align:start; line-height:1.55 }
+.stage-rail-label small { display:block; font-size:12px; color:var(--tl-tone-ink) }
+.tl-runs { margin-block-end:24px; color:var(--tl-text); font:14px/1.7 var(--tl-font) }
+.tl-runs details { border-bottom:1px solid var(--tl-border) }
+.tl-runs summary {
+  display:grid;grid-template-columns:16px minmax(0,1fr) minmax(110px,auto) minmax(68px,auto);
+  align-items:center;gap:10px;padding-block:12px;cursor:pointer;overflow-wrap:anywhere;
+}
+.tl-runs summary::before { content:'+'; color:var(--tl-text-muted); text-align:center }
+.tl-runs details[open] summary::before { content:'−' }
+.tl-runs summary span { display:inline-flex;align-items:center;gap:6px;color:var(--tl-tone-ink);font-size:13px }
+.tl-runs summary>bdi { text-align:end;font-variant-numeric:tabular-nums }
+.tl-runs dl { display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));padding:12px;background:var(--tl-surface);border-radius:var(--tl-radius-md);margin:0 0 12px }
+.tl-runs dt { color:var(--tl-text-muted);font-size:12px }
+.tl-runs dd { margin:0;overflow-wrap:anywhere }
+.tl-runs p { white-space:pre-wrap;overflow-wrap:anywhere;max-height:30dvh;overflow:auto }
+@media(max-width:540px){
+  .tl-runs summary {grid-template-columns:16px 1fr auto;gap:5px}
+  .tl-runs summary strong {grid-column:2/-1}
+  .tl-runs summary span {grid-column:2}
+}
+.team-admin-page .team-admin-hero {background:transparent;border:0;border-bottom:1px solid var(--tl-border);border-radius:0;padding:0 0 18px;gap:12px;box-shadow:none}
+.team-admin-page .team-admin-hero::before,.team-admin-page .team-admin-kicker {display:none}
+.team-admin-page .team-admin-hero h1 {font:700 22px/1.55 var(--tl-font)}
+.team-admin-page .team-admin-card {background:var(--tl-surface-raised);border:1px solid var(--tl-border);border-radius:var(--tl-radius-lg);box-shadow:none}
+.team-directory-head {flex-wrap:wrap}
+.tl-directory-search {display:flex;align-items:center;gap:10px;margin-block:12px}
+.tl-directory-search input {flex:1;min-width:0;padding:9px 12px;font:14px var(--tl-font);color:var(--tl-text);background:var(--tl-surface);border:1px solid var(--tl-border);border-radius:var(--tl-radius-sm)}
+.tl-directory-search output {font:13px var(--tl-font-mono);color:var(--tl-text-muted)}
+.team-admin-page .admin-directory-table {overflow:auto}
+.team-admin-page .projects-table tbody tr:hover {background:var(--tl-surface-hover)}

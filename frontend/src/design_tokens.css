@@ -49,6 +49,8 @@
   --tl-space-6: 24px;
   --tl-space-8: 32px;
   --tl-space-10: 40px;
+  --tl-panel-inset: var(--tl-space-4);
+  --tl-panel-block: var(--tl-space-3);
 
   /* ---- Shadows (very subtle) ---- */
   --tl-shadow-xs: 0 1px 2px rgba(16, 24, 20, 0.05);
@@ -92,6 +94,10 @@
   --tl-sidebar-width: 236px;
   --tl-sidebar-width-collapsed: 60px;
   --tl-topbar-height: 56px;
+}
+
+@media (max-width: 620px) {
+  .radix-themes { --tl-panel-inset: var(--tl-space-3); }
 }
 
 /* Compact the sidebar footprint once collapsed. */

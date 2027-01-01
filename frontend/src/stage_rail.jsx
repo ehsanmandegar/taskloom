@@ -2,7 +2,7 @@
 import {CheckCircle2, Circle, Clock, PlayCircle, XCircle} from 'lucide-react';
 import {useTranslation} from './translation_context';
 import {stageLabel} from './sdlc_automation.js';
-import {pipelineColumn, pipelineStatus} from './workflow_stages.js';
+
 import './stage_rail.css';
 
 const COLUMN_META = {
@@ -42,7 +42,7 @@ export default function StageRail({rows, catalog, onPick, onDropTask}) {
         <button type="button" className="stage-rail-btn" onClick={() => onPick?.(node.stage)}
           title={`${node.label} · ${node.total}`}>
           <span className="stage-rail-icon" aria-hidden="true"><Icon size={15} /></span>
-          <span className="stage-rail-label">{node.label}</span>
+          <span className="stage-rail-label">{node.label}<small>{node.total ? t('cell_'+node.summary) : t('exec_state_idle')}</small></span>
           <span className="stage-rail-count">{formatNumber(node.total)}</span>
         </button>
         {index < nodes.length - 1 && <span className="stage-rail-link" aria-hidden="true" />}

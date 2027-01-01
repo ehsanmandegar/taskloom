@@ -29,6 +29,7 @@ import { loadSharedStages } from './workflow_stages.jsx';
 import { workflowFlow } from './workflow_flow.js';
 import WorkflowFlow from './workflow_flow.jsx';
 import SDLCPipelineView from './sdlc_pipeline_view.jsx';
+import StageRuns from './stage_runs.jsx';
 import StageRail from './stage_rail.jsx';
 import { useToast } from './ui_kit.jsx';
 import { ProjectStageReviews, ReviewDirectory, ReviewQueue, StageReviewDecision } from './stage_reviews.jsx';
@@ -192,6 +193,28 @@ export default function SDLCDashboard({session, refreshSession, initialProject =
   const canCreateTask = taskProjects.length > 0;
   const [selectedStatus, setSelectedStatus] = useState('');
   const [selectedStage, setSelectedStage] = useState('');
+  const [taskSort,setTaskSort] = useState('');
+  const filterKey = 'taskloom.filters.' + JSON.stringify([session?.user?.id, (session?.memberships || []).filter(m=>m.is_active!==false).map(m=>m.team_id).sort(), selectedProject]);
+  function savedFilters() {
+    try { return JSON.parse(localStorage.getItem(filterKey)) } catch { return null }
+  }
+  const [saved,setSaved] = useState(savedFilters);
+  useEffect(()=>setSaved(savedFilters()),[filterKey]);
+  function saveFilters() {
+    const next = {selectedStatus, selectedStage, searchQuery, taskSort};
+    try {
+      localStorage.setItem(filterKey,JSON.stringify(next));
+      setSaved(next);
+      toast.success(t('view_saved'));
+    } catch { toast.error(t('view_error')) }
+  }
+  function applyFilters() {
+    if (!saved || !Object.values(saved).every(value=>typeof value==='string')) return;
+    setSelectedStatus(saved.selectedStatus||'');
+    setSelectedStage(saved.selectedStage||'');
+    setSearchQuery(saved.searchQuery||'');
+    setTaskSort(saved.taskSort||'');
+  }
   const [searchQuery, setSearchQuery] = useState('');
   const [showProjectForm, setShowProjectForm] = useState(false);
   const [savingProject, setSavingProject] = useState(false);
@@ -416,6 +439,11 @@ export default function SDLCDashboard({session, refreshSession, initialProject =
     (!selectedStatus || pipelineColumn(task) === selectedStatus) &&
     (!selectedStage || pipelineTaskStage(task, projects) === selectedStage)
   );
+  if (taskSort==='recent') filteredTasks.sort((a,b)=>Date.parse(b.updated_at)-Date.parse(a.updated_at));
+  if (taskSort==='priority') {
+    const rank = {critical:4,high:3,medium:2,low:1};
+    filteredTasks.sort((a,b)=>(rank[b.priority]||2)-(rank[a.priority]||2));
+  }
   const projectsById = new Map(visibleProjects.map(project => [project.id, project]));
   const taskProject = projectsById.get(selectedTask?.project_config_id);
   const projectStageLabel = (task, id) => projectsById.get(task.project_config_id)?.agents?.[id]?.stage_name?.trim()
@@ -1310,7 +1338,7 @@ export default function SDLCDashboard({session, refreshSession, initialProject =
             </div>
             {projectFilter}
           </div>
-          <StageRail rows={rows} catalog={stageCatalog} onPick={stage => setSelectedStage(current => current === stage ? '' : stage)} onDropTask={async (taskId, stage) => { const ok = await handleTransition(taskId, stage); if (ok) toast.success(t('dnd_moved')); else toast.error(t('dnd_failed')); }} />
+          <StageRail rows={rows} catalog={stageCatalog} onPick={stage => {setSelectedStage(stage);setSelectedStatus('');setSearchQuery('');setActiveTab('tasks')}} onDropTask={async (taskId, stage) => { const ok = await handleTransition(taskId, stage); if (ok) toast.success(t('dnd_moved')); else toast.error(t('dnd_failed')); }} />
           <SDLCPipelineView rows={rows} catalog={stageCatalog} renderGroup={renderPipelineGroup} />
         </div>
       )}
@@ -1323,6 +1351,17 @@ export default function SDLCDashboard({session, refreshSession, initialProject =
             <p>{t('all_tasks_full_details')}</p>
           </div>
           
+          <div className="tl-task-tools">
+            <select className="tl-btn" aria-label={t('sort_tasks')} value={taskSort} onChange={event=>setTaskSort(event.target.value)}>
+              <option value="">{t('sort_default')}</option>
+              <option value="recent">{t('sort_recent')}</option>
+              <option value="priority">{t('sort_priority')}</option>
+            </select>
+            {session?.user?.id && <>
+              <button type="button" className="tl-btn" onClick={saveFilters}>{t('view_save')}</button>
+              {saved && <button type="button" className="tl-btn" onClick={applyFilters}>{t('view_apply')}</button>}
+            </>}
+          </div>
           {filteredTasks.length === 0 ? (
             <div className="sdlc-empty-list">
               <ClipboardList size={48} />
@@ -1800,6 +1839,7 @@ export default function SDLCDashboard({session, refreshSession, initialProject =
                   <div className="sdlc-review-row"><span>{t('sdlc_last_update')}</span><span>{formatDate(selectedTask.updated_at)}</span></div>
                 </div>
 
+                <StageRuns task={selectedTask} stages={taskStages} label={taskLabel}/>
                 <Timeline events={selectedTask.timeline} />
 
               </Tabs.Content>

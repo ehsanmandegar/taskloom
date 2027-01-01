@@ -410,7 +410,11 @@ async def run_cli_stage(stage: str, task: SDLCTask, project: SDLCProjectConfig, 
     before = await asyncio.to_thread(stage_snapshot, workdir)
     token = _command_started_handler.set(record_agent_process(pid_file, stage) if pid_file else None)
     try:
-        args = initial_agent_args(agent_type, executable, prompt, readable_dirs(stage, project, config, workdir, task), SDLC_ALLOWED_TOOLS, model=model_name)
+        sandbox = (config.codex_sandbox
+                   if getattr(config, "codex_sandbox", None) and config.codex_sandbox.value != "auto"
+                   else project.ai_settings.codex_sandbox)
+        args = initial_agent_args(agent_type, executable, prompt, readable_dirs(stage, project, config, workdir, task),
+                                  SDLC_ALLOWED_TOOLS, model=model_name, sandbox=sandbox)
         effort = project.ai_settings.effort_for_stage(stage, config)
         if effort and runner == StageRunner.claude:
             args[2:2] = ["--effort", effort]

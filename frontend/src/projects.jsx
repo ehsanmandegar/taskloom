@@ -13,20 +13,23 @@ const HUMAN = ['human_review', 'human_qa', 'pending_approval'];
 function projectState(tasks) {
   if (!tasks.length) return 'idle';
   if (tasks.some(t => t.sdlc_status === 'failed')) return 'failed';
-  if (tasks.some(t => ACTIVE.includes(t.sdlc_status))) return 'active';
+  if (tasks.some(t => ACTIVE.includes(t.sdlc_status))) return 'running';
   if (tasks.some(t => HUMAN.includes(t.sdlc_status))) return 'waiting';
   return 'done';
 }
 
 export default function ProjectsPage({onOpen}) {
-  const {t, formatNumber} = useTranslation();
+  const {t, formatNumber, language} = useTranslation();
   const [projects, setProjects] = useState([]);
   const [tasks, setTasks] = useState([]);
   const [owners, setOwners] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
-  const [view, setView] = useState('grid');
+  const [status,setStatus] = useState('');
+  const [view, setView] = useState(()=>localStorage.getItem('taskloom.projectView')==='list'?'list':'grid');
+  useEffect(()=>{localStorage.setItem('taskloom.projectView',view)},[view]);
+  const fmt = new Intl.DateTimeFormat(language==='fa'?'fa-IR':'en-US',{dateStyle:'medium',timeStyle:'short'});
 
   const load = useCallback(async ({quiet = false} = {}) => {
     if (!quiet) setLoading(true);
@@ -64,10 +67,12 @@ export default function ProjectsPage({onOpen}) {
       .filter(project => !q || `${project.name} ${project.description || ''}`.toLowerCase().includes(q))
       .map(project => {
         const list = byProject[project.id] || [];
-        return {...project, tasks: list, state: projectState(list)};
+        const last = list.reduce((max,task)=>Math.max(max,Date.parse(task.updated_at)||0),0);
+        return {...project, tasks: list, state: projectState(list),latest:last?fmt.format(last):'—'};
       })
+      .filter(project=>!status || project.state===status)
       .sort((a, b) => b.tasks.length - a.tasks.length);
-  }, [projects, byProject, query]);
+  }, [projects, byProject, query, status, language]);
 
   const membersFor = projectId => {
     const names = new Set();
@@ -88,7 +93,7 @@ export default function ProjectsPage({onOpen}) {
     return repos.slice(0, 4);
   };
 
-  const tone = {active: 'info', waiting: 'warning', failed: 'danger', done: 'success', idle: 'idle'};
+  const tone = {running: 'info', waiting: 'warning', failed: 'danger', done: 'success', idle: 'idle'};
 
   return <main className="tl-page-headless projects-page" aria-label={t('projects')}>
     <header className="tl-page-head">
@@ -110,16 +115,20 @@ export default function ProjectsPage({onOpen}) {
     <div className="projects-toolbar">
       <div className="projects-search">
         <Search size={14} aria-hidden="true" />
-        <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('search_tasks')} aria-label={t('search_tasks')} />
+        <input value={query} onChange={e => setQuery(e.target.value)} placeholder={t('project_search')} aria-label={t('project_search')} />
       </div>
-      <div className="projects-view-toggle" role="group" aria-label={t('projects_view')}>
-        <button type="button" className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} aria-label={t('projects_view_grid')}><Grid2x2 size={15} /></button>
-        <button type="button" className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} aria-label={t('projects_view_list')}><List size={15} /></button>
+      <select className="tl-btn" value={status} aria-label={t('project_status')} onChange={event=>setStatus(event.target.value)}>
+        <option value="">{t('all_statuses')}</option>
+        {Object.keys(tone).map(key=><option key={key} value={key}>{t('exec_state_'+key)}</option>)}
+      </select>
+      <div className="projects-view-toggle" role="group" aria-label={t('projects_view_mode')}>
+        <button type="button" aria-pressed={view === 'grid'} className={view === 'grid' ? 'active' : ''} onClick={() => setView('grid')} aria-label={t('projects_view_grid')}><Grid2x2 size={15} /></button>
+        <button type="button" aria-pressed={view === 'list'} className={view === 'list' ? 'active' : ''} onClick={() => setView('list')} aria-label={t('projects_view_list')}><List size={15} /></button>
       </div>
     </div>
 
     {loading && projects.length === 0 ? <Skeleton variant="cards" count={6} /> : rows.length === 0
-      ? <div className="tl-empty"><Folder size={22} aria-hidden="true" /><strong>{t('projects_empty')}</strong></div>
+      ? <div className="tl-empty"><Folder size={22} aria-hidden="true" /><strong>{t(query||status?'cmd_empty':'projects_empty')}</strong></div>
       : view === 'grid'
         ? <div className="projects-grid">
           {rows.map(project => <article key={project.id} className="tl-panel project-card">
@@ -146,6 +155,7 @@ export default function ProjectsPage({onOpen}) {
                 <span className="project-card-chips">{reposFor(project).map(repo => <span key={repo.stage} className="project-chip" dir="ltr">{repo.name}</span>)}</span>
               </div>}
             </div>
+            <div className="project-card-meta">{t('project_latest')} · {project.latest}</div>
             <footer className="project-card-foot">
               <span className="project-card-meta">{Object.keys(project.agents || {}).length} {t('projects_agents')}</span>
               <button type="button" className="tl-link" onClick={() => onOpen && onOpen(project.id)}>{t('projects_open')}</button>
@@ -155,13 +165,13 @@ export default function ProjectsPage({onOpen}) {
         : <div className="tl-panel">
           <table className="projects-table">
             <thead><tr>
-              <th>{t('project')}</th><th>{t('exec_state_idle')}</th><th>{t('dashboard_stats_total')}</th><th>{t('projects_agents')}</th><th />
+              <th>{t('project')}</th><th>{t('project_status')}</th><th>{t('project_latest')}</th><th>{t('dashboard_stats_total')}</th><th>{t('projects_agents')}</th><th />
             </tr></thead>
             <tbody>
               {rows.map(project => <tr key={project.id}>
                 <td><strong>{project.name}</strong><small>{project.description || ''}</small></td>
                 <td><Badge tone={tone[project.state]} dot>{t(`exec_state_${project.state}`)}</Badge></td>
-                <td>{formatNumber(project.tasks.length)}</td>
+                <td>{project.latest}</td><td>{formatNumber(project.tasks.length)}</td>
                 <td>{Object.keys(project.agents || {}).length}</td>
                 <td><button type="button" className="tl-link" onClick={() => onOpen && onOpen(project.id)}>{t('projects_open')}</button></td>
               </tr>)}

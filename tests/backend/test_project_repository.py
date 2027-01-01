@@ -342,6 +342,28 @@ def test_legacy_project_token_is_copied_to_the_migrated_agents(tmp_path):
     assert manager.secrets.get("github:shop:repo") is None
 
 
+def test_codex_sandbox_defaults_and_overrides(monkeypatch):
+    from backend.app.services import resolve_codex_sandbox
+    monkeypatch.delenv("TASKLOOM_CODEX_SANDBOX", raising=False)
+    # explicit values always win
+    assert resolve_codex_sandbox("workspace-write") == "workspace-write"
+    assert resolve_codex_sandbox("read-only") == "read-only"
+    assert resolve_codex_sandbox("danger-full-access") == "danger-full-access"
+    # auto: env var, else platform default
+    monkeypatch.setenv("TASKLOOM_CODEX_SANDBOX", "workspace-write")
+    assert resolve_codex_sandbox("auto") == "workspace-write"
+    monkeypatch.delenv("TASKLOOM_CODEX_SANDBOX", raising=False)
+    import os
+    assert resolve_codex_sandbox(None) == ("danger-full-access" if os.name == "nt" else "workspace-write")
+
+
+def test_codex_exec_gets_the_resolved_sandbox():
+    args = initial_agent_args(AgentType.codex, "codex", "do it", sandbox="danger-full-access")
+    assert args[:4] == ["codex", "exec", "--sandbox", "danger-full-access"]
+    args = initial_agent_args(AgentType.codex, "codex", "do it", sandbox="workspace-write")
+    assert args[:4] == ["codex", "exec", "--sandbox", "workspace-write"]
+
+
 def test_claude_gets_the_other_stages_folders_as_readable_dirs(tmp_path):
     args = initial_agent_args(AgentType.claude, "claude.exe", "do it", ["E:/a", "E:/b"])
 

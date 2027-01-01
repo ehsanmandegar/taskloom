@@ -653,6 +653,7 @@ export default function CreateTaskPage({ onCreated }) {
   const stages = enabledStages(selectedProject);
   const canGoBack = ['jira', 'runner', 'chat', 'review'].includes(step) && !done;
   const noProjects = step === 'project' && !loadingProjects && projects.length === 0;
+  const [showInspector,setShowInspector] = useState(()=>window.innerWidth>900);
   const chatLayout = step === 'chat' && !done;
 
   return <main className={`create-task-page${chatLayout ? ' create-task-page-chat' : ''}`}>
@@ -895,9 +896,13 @@ export default function CreateTaskPage({ onCreated }) {
         <button type="button" className="create-task-submit" disabled={busy || !selectedCombo || !selectedCombo.available} onClick={continueWithRunner}>{t('create_task_continue')} <ForwardArrow size={15} /></button>
       </>}
 
-      {step === 'chat' && session && <div className="create-task-workspace">
+      {step === 'chat' && session && <div className="create-task-workspace" data-inspector={showInspector}>
         <div className="create-task-workspace-main">
-        <h2><MessageCircle size={16} /> {t('create_task_step_chat')}</h2>
+        <div className="tl-chat-bar">
+          <h2><MessageCircle size={16} /> {t('create_task_analyst')}</h2>
+          {selectedCombo?.model && <bdi dir="ltr">{selectedCombo.model}</bdi>}
+          <button type="button" className="tl-btn" aria-expanded={showInspector} onClick={()=>setShowInspector(value=>!value)}>{t('ci_title')}</button>
+        </div>
         <p className="create-task-muted">{t('create_task_chat_hint')}</p>
         <div className="create-task-context">
           <span>{t('project')}: <b>{session.project_name || projectId}</b></span>
@@ -926,7 +931,7 @@ export default function CreateTaskPage({ onCreated }) {
         </form>
         {canCreate && <button type="button" className="create-task-secondary" disabled={busy || dictating || !(session.messages || []).some(item => item.role === 'assistant')} onClick={generateFinal}><Sparkles size={14} /> {busy ? t('create_task_loading') : t('create_task_generate_final')}</button>}
         </div>
-        <ConversationInspector session={session} projectId={projectId} selectedCombo={selectedCombo} stageCatalog={stageCatalog} stageLabel={stageLabel} stages={stages} />
+        {showInspector && <ConversationInspector session={session} projectId={projectId} selectedCombo={selectedCombo} stageCatalog={stageCatalog} stageLabel={stageLabel} stages={stages} />}
       </div>}
 
       {canCreate && step === 'review' && <>

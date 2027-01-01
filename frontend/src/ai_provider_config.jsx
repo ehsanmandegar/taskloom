@@ -117,6 +117,16 @@ export default function AIProviderConfig({ project, aiSettings, onSettingsChange
         ...aiSettings, default_provider: row.provider, default_model: row.model,
         codex_profile: row.codex_profile, reasoning_effort: row.reasoning_effort
       }, stages.filter(stage => forStage(aiSettings, stage).inherit_from_project))} />
+      {(base.provider === 'codex') && <div className="ai-form-group">
+        <label htmlFor="codex-sandbox">{t('ai_config_codex_sandbox')}</label>
+        <select id="codex-sandbox" dir="ltr" value={aiSettings.codex_sandbox || 'auto'}
+          onChange={event => onSettingsChange({...aiSettings, codex_sandbox: event.target.value})}>
+          <option value="auto">{t('ai_config_codex_sandbox_auto')}</option>
+          <option value="workspace-write">workspace-write</option>
+          <option value="danger-full-access">danger-full-access</option>
+          <option value="read-only">read-only</option>
+        </select>
+      </div>}
       {(base.provider === 'ollama' || aiSettings[endpoint]) && <div className="ai-form-group">
         <label htmlFor={endpoint}>{t('ai_config_' + endpoint)}</label>
         <input id={endpoint} type="text" dir="ltr" value={aiSettings[endpoint] || 'http://localhost:11434'}
